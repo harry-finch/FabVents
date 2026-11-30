@@ -98,6 +98,44 @@ export interface ConcentricLayout {
   orient: boolean;
 }
 
+export type MeshCell = 'hexagon' | 'square' | 'triangle' | 'rhombus';
+
+/** Maillage : cellules d'un réseau régulier réduites de la demi-nervure,
+ *  arrondies du congé. */
+export interface MeshLayout {
+  mode: 'mesh';
+  cell: MeshCell;
+  /** Diamètre du cercle inscrit dans la cellule, nervure comprise (mm). */
+  pitch: number;
+  /** Nervure (mm), base du canal Taille. */
+  rib: number;
+  /** Congé (mm) ; le canal Forme le mène jusqu'au cercle inscrit. */
+  fillet: number;
+  angle: number;
+  /** Angle aigu du losange (degrés, 30 à 90). */
+  acute: number;
+  offset_x: number;
+  offset_y: number;
+}
+
+export type PolarCount = 'fixed' | 'doubling';
+export type PolarOrient = 'none' | 'radial' | 'tangential';
+
+/** Rayons : anneaux dont les perforations tombent sur des rayons communs. */
+export interface PolarLayout {
+  mode: 'polar';
+  spokes: number;
+  count: PolarCount;
+  /** Écart entre anneaux (mm), base du canal Espacement. */
+  pitch: number;
+  start: number;
+  /** Rotation ajoutée à chaque anneau (degrés). */
+  twist: number;
+  orient: PolarOrient;
+  offset_x: number;
+  offset_y: number;
+}
+
 /** Angle d'or (degrés), divergence par défaut de la disposition Fibonacci. */
 export const GOLDEN = 137.50776405003785;
 
@@ -172,9 +210,11 @@ export interface ScriptSlider {
 
 export type Layout =
   | GridLayout
+  | MeshLayout
   | RandomLayout
   | SpiralLayout
   | ConcentricLayout
+  | PolarLayout
   | FibonacciLayout
   | CrossHatchLayout
   | PathLayout
@@ -182,21 +222,24 @@ export type Layout =
   | FlowLayout
   | ScriptLayout;
 export type LayoutMode = Layout['mode'];
-export const LAYOUT_MODES: LayoutMode[] = ['grid', 'random', 'spiral', 'concentric', 'fibonacci', 'cross_hatch', 'path', 'voronoi', 'flow', 'script'];
+export const LAYOUT_MODES: LayoutMode[] = ['grid', 'mesh', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path', 'voronoi', 'flow', 'script'];
 
 /** La disposition donne-t-elle la forme des perforations (cellules, rubans) ? */
-export const shapesHoles = (l: Layout) => l.mode === 'voronoi' || l.mode === 'flow';
+export const shapesHoles = (l: Layout) => l.mode === 'voronoi' || l.mode === 'flow' || l.mode === 'mesh';
 
 /** Valeur de base du canal Taille : nervure, largeur de ruban ou taille de la forme. */
 export function baseSize(p: Project): number {
   const l = p.layout;
-  return l.mode === 'voronoi' ? l.rib : l.mode === 'flow' ? l.width : p.shape.size;
+  return l.mode === 'voronoi' || l.mode === 'mesh' ? l.rib : l.mode === 'flow' ? l.width : p.shape.size;
 }
 
 /** Champ du moteur qui porte la valeur de base du canal Taille. */
 export function baseSizeField(l: Layout): string {
-  return l.mode === 'voronoi' ? 'layout.rib' : l.mode === 'flow' ? 'layout.width' : 'shape.size';
+  return l.mode === 'voronoi' || l.mode === 'mesh' ? 'layout.rib' : l.mode === 'flow' ? 'layout.width' : 'shape.size';
 }
+
+/** Le canal Angle agit-il ? (Pas sur les cellules du maillage.) */
+export const followsAngle = (l: Layout) => l.mode !== 'mesh';
 
 /** Valeur de base du canal Angle : direction des lignes fluides, sinon rotation de la forme. */
 export function baseAngle(p: Project): number {
@@ -205,7 +248,13 @@ export function baseAngle(p: Project): number {
 
 /** Valeur de base du canal Espacement (null : la disposition ne le suit pas). */
 export function baseSpacing(l: Layout): number | null {
-  return l.mode === 'grid' || l.mode === 'cross_hatch' || l.mode === 'script' ? null : l.spacing;
+  if (l.mode === 'grid' || l.mode === 'cross_hatch' || l.mode === 'script' || l.mode === 'mesh') return null;
+  return l.mode === 'polar' ? l.pitch : l.spacing;
+}
+
+/** Champ du moteur qui porte la valeur de base du canal Espacement. */
+export function baseSpacingField(l: Layout): string {
+  return l.mode === 'polar' ? 'layout.pitch' : 'layout.spacing';
 }
 
 export type ShapeKind =
@@ -414,6 +463,8 @@ export interface Stats {
   removed_feature: number;
   merged: number;
   shape_dropped: number;
+  /** Cellules du maillage ramenées à leur cercle inscrit (congé trop grand). */
+  fillet_limited: number;
 }
 
 export interface Report {

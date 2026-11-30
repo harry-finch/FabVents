@@ -15,7 +15,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { NO_SCATTER, shapesHoles, type AlternateMode, type EdgeMode, type FlowEnds, type GridPattern, type Outline, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { NO_SCATTER, shapesHoles, type AlternateMode, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
@@ -30,7 +30,7 @@
   }
 
   /** Champ de la disposition courante (le champ n'est montré que pour les modes qui l'ont). */
-  function setL(field: string, v: number | boolean) {
+  function setL(field: string, v: number | boolean | string) {
     store.edit((q) => {
       (q.layout as unknown as Record<string, unknown>)[field] = v;
     }, `layout.${field}`);
@@ -245,6 +245,53 @@
         <NumField label={t('layout.rowTwist')} hint={t('layout.twistHint')} kind="angle" field="layout.row_twist" value={l.row_twist} onchange={(v) => setL('row_twist', v)} />
         <NumField label={t('layout.colTwist')} kind="angle" field="layout.col_twist" value={l.col_twist} onchange={(v) => setL('col_twist', v)} />
       </Disclosure>
+    {:else if l.mode === 'mesh'}
+      <p class="sub" use:tip={t('layout.mesh.cellHint')}>{t('layout.mesh.cell')}</p>
+      <Segmented
+        label={t('layout.mesh.cell')}
+        value={l.cell}
+        options={[
+          { id: 'hexagon', label: t('layout.mesh.hexagon'), hint: t('layout.mesh.hexagonHint') },
+          { id: 'square', label: t('layout.mesh.square'), hint: t('layout.mesh.squareHint') },
+          { id: 'triangle', label: t('layout.mesh.triangle'), hint: t('layout.mesh.triangleHint') },
+          { id: 'rhombus', label: t('layout.mesh.rhombus'), hint: t('layout.mesh.rhombusHint') },
+        ]}
+        onchange={(v: MeshCell) => setL('cell', v)}
+      />
+      <NumField label={t('layout.mesh.pitch')} hint={t('layout.mesh.pitchHint')} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
+      <NumField label={t('layout.mesh.rib')} hint={t('layout.mesh.ribHint')} field="layout.rib" min={0} value={l.rib} onchange={(v) => setL('rib', v)} />
+      <NumField label={t('layout.mesh.fillet')} hint={t('layout.mesh.filletHint')} field="layout.fillet" min={0} value={l.fillet} onchange={(v) => setL('fillet', v)} />
+      {#if l.cell === 'rhombus'}
+        <NumField label={t('layout.mesh.acute')} hint={t('layout.mesh.acuteHint')} kind="angle" field="layout.acute" min={30} max={90} value={l.acute} onchange={(v) => setL('acute', v)} />
+      {/if}
+      <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+    {:else if l.mode === 'polar'}
+      <NumField label={t('layout.polar.spokes')} hint={t('layout.polar.spokesHint')} kind="count" field="layout.spokes" min={2} max={360} value={l.spokes} onchange={(v) => setL('spokes', Math.round(v))} />
+      <Field label={t('layout.polar.count')}>
+        <Segmented
+          label={t('layout.polar.count')}
+          value={l.count}
+          options={[
+            { id: 'fixed', label: t('layout.polar.fixed'), hint: t('layout.polar.fixedHint') },
+            { id: 'doubling', label: t('layout.polar.doubling'), hint: t('layout.polar.doublingHint') },
+          ]}
+          onchange={(v: PolarCount) => setL('count', v)}
+        />
+      </Field>
+      <NumField label={t('layout.polar.pitch')} hint={t('layout.polar.pitchHint')} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
+      <NumField label={t('layout.start')} hint={t('layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
+      <NumField label={t('layout.polar.twist')} hint={t('layout.polar.twistHint')} kind="angle" field="layout.twist" value={l.twist} onchange={(v) => setL('twist', v)} />
+      <p class="sub">{t('layout.polar.orient')}</p>
+      <Segmented
+        label={t('layout.polar.orient')}
+        value={l.orient}
+        options={[
+          { id: 'none', label: t('layout.polar.orientNone'), hint: t('layout.polar.orientNoneHint') },
+          { id: 'radial', label: t('layout.polar.orientRadial'), hint: t('layout.polar.orientRadialHint') },
+          { id: 'tangential', label: t('layout.polar.orientTangential'), hint: t('layout.polar.orientTangentialHint') },
+        ]}
+        onchange={(v: PolarOrient) => setL('orient', v)}
+      />
     {:else if l.mode === 'random'}
       <NumField label={t('layout.spacing')} hint={t('layout.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
       <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
@@ -349,7 +396,7 @@
         {t(l.mode === 'fibonacci' ? 'layout.orientRadial' : 'layout.orient')}
       </label>
     {/if}
-    {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'fibonacci' || l.mode === 'cross_hatch'}
+    {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'fibonacci' || l.mode === 'cross_hatch' || l.mode === 'mesh' || l.mode === 'polar'}
       <Disclosure id="layout.advanced" label={t('layout.advanced')}>
         <NumField label={t('layout.offsetX')} hint={t('layout.offsetHint')} field="layout.offset_x" value={l.offset_x} onchange={(v) => setL('offset_x', v)} />
         <NumField label={t('layout.offsetY')} field="layout.offset_y" value={l.offset_y} onchange={(v) => setL('offset_y', v)} />
@@ -359,7 +406,7 @@
 
   <Section id="shape" title={t('shape.title')} step={3}>
     {#if shapesHoles(l)}
-      <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : 'shape.byFlow')}</p>
+      <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : l.mode === 'mesh' ? 'shape.byMesh' : 'shape.byFlow')}</p>
     {:else}
     <div class="shapes" role="radiogroup" aria-label={t('shape.type')}>
       {#each SHAPES as s (s)}

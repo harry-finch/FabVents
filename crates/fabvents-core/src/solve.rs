@@ -1,6 +1,7 @@
 //! Solveur de taux d'ouverture : cherche par dichotomie la taille de base
-//! (taille de la forme, nervure de Voronoï, largeur des rubans) ou
-//! l'espacement de base qui donne le taux d'ouverture visé, sans
+//! (taille de la forme, nervure de Voronoï ou du maillage, largeur des
+//! rubans) ou l'espacement de base (pas du maillage) qui donne le taux
+//! d'ouverture visé, sans
 //! chevauchement ni nervure plus fine que le minimum demandé. Si le taux
 //! n'est pas atteignable dans ces limites, le meilleur réglage possible est
 //! rendu et signalé (`reached: false`).
@@ -45,6 +46,7 @@ pub fn get(p: &Project, param: SolveParam) -> Option<f64> {
         SolveParam::Spacing => match &p.layout {
             Layout::Grid(g) => Some(g.pitch_x),
             Layout::CrossHatch(c) => Some(c.step),
+            Layout::Mesh(m) => Some(m.pitch),
             l => l.base_spacing(),
         },
     }
@@ -55,6 +57,7 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
     match param {
         SolveParam::Size => match &mut p.layout {
             Layout::Voronoi(l) => l.rib = v,
+            Layout::Mesh(l) => l.rib = v,
             Layout::Flow(l) => l.width = v,
             _ => p.shape.size = v,
         },
@@ -108,6 +111,8 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
             Layout::Path(l) => l.spacing = v,
             Layout::Voronoi(l) => l.spacing = v,
             Layout::Flow(l) => l.spacing = v,
+            Layout::Mesh(l) => l.pitch = v,
+            Layout::Polar(l) => l.pitch = v,
             Layout::Script(_) => {}
         },
     }
@@ -150,34 +155,57 @@ pub fn solve_open_ratio(
             bridge: m.bridge_min,
         })
     };
-    // Sens : la taille ouvre (sauf la nervure de Voronoï), l'espacement ferme.
-    let opens = param == SolveParam::Size && !matches!(p.layout, Layout::Voronoi(_));
+    // Sens : la taille ouvre (sauf une nervure), l'espacement ferme (sauf le
+    // pas du maillage, dont la nervure ne change pas).
+    let rib = matches!(p.layout, Layout::Voronoi(_) | Layout::Mesh(_));
+    let opens = match param {
+        SolveParam::Size => !rib,
+        SolveParam::Spacing => matches!(p.layout, Layout::Mesh(_)),
+    };
     let (lo_limit, hi_limit) = match (param, &p.layout) {
-        (SolveParam::Size, Layout::Voronoi(_)) => (min_bridge.max(0.05), start.max(1.0) * 8.0),
+        (SolveParam::Size, _) if rib => (min_bridge.max(0.05), start.max(1.0) * 8.0),
         (SolveParam::Size, _) => (p.fabrication.min_size.max(0.05), start.max(1.0) * 8.0),
         (SolveParam::Spacing, _) => (0.2, start.max(1.0) * 8.0),
     };
     // Valeur la plus ouvrante qui respecte encore les nervures : on part de
     // la valeur actuelle et on avance vers l'ouverture tant que c'est permis.
     let more_open = |a: f64, b: f64| if opens { a.max(b) } else { a.min(b) };
-    let (mut safe, mut unsafe_) = match probe(start) {
-        Some(pr) if pr.ok => (start, if opens { hi_limit } else { lo_limit }),
-        _ => (if opens { lo_limit } else { hi_limit }, start),
+    let limit = if let (SolveParam::Spacing, Layout::Mesh(m)) = (param, &p.layout) {
+        // Maillage : la nervure ne dépend pas du pas, tout pas la respecte.
+        // Le plus ouvert est le pas au plus grand taux (au-delà, les
+        // cellules perdues au bord l'emportent), cherché par échantillons.
+        let lo = (1.05 * m.rib).max(lo_limit);
+        let hi = (4.0 * start).max(2.0 * lo);
+        let mut best: Option<(f64, f64)> = None;
+        for k in 0..=24 {
+            let v = lo * (hi / lo).powf(k as f64 / 24.0);
+            if let Some(pr) = probe(v).filter(|pr| pr.ok) {
+                if best.is_none_or(|b| pr.ratio > b.1) {
+                    best = Some((v, pr.ratio));
+                }
+            }
+        }
+        best.ok_or("solve.no_feasible")?.0
+    } else {
+        let (mut safe, mut unsafe_) = match probe(start) {
+            Some(pr) if pr.ok => (start, if opens { hi_limit } else { lo_limit }),
+            _ => (if opens { lo_limit } else { hi_limit }, start),
+        };
+        if !probe(safe).is_some_and(|pr| pr.ok) {
+            return Err("solve.no_feasible");
+        }
+        for _ in 0..ITERATIONS {
+            let mid = 0.5 * (safe + unsafe_);
+            match probe(mid) {
+                Some(pr) if pr.ok => safe = mid,
+                _ => unsafe_ = mid,
+            }
+            if (safe - unsafe_).abs() < 1e-4 {
+                break;
+            }
+        }
+        safe
     };
-    if !probe(safe).is_some_and(|pr| pr.ok) {
-        return Err("solve.no_feasible");
-    }
-    for _ in 0..ITERATIONS {
-        let mid = 0.5 * (safe + unsafe_);
-        match probe(mid) {
-            Some(pr) if pr.ok => safe = mid,
-            _ => unsafe_ = mid,
-        }
-        if (safe - unsafe_).abs() < 1e-4 {
-            break;
-        }
-    }
-    let limit = safe;
     let at_limit = probe(limit).ok_or("solve.no_feasible")?;
     // Valeur la moins ouvrante du domaine (pour encadrer la cible).
     let closed_end = if opens { lo_limit } else { hi_limit };

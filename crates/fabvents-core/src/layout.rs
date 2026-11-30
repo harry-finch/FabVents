@@ -8,7 +8,8 @@ use crate::geom::{Vec2, DEG};
 use crate::issue::{Issue, Severity};
 use crate::project::{
     AlternateMode, Channel, Concentric, CrossHatch, Feature, Fibonacci, Flow, Grid, GridPattern,
-    Layout, PathLayout, Plate, Random, Spiral, Voronoi,
+    Layout, Mesh, MeshCell, PathLayout, Plate, Polar, PolarCount, PolarOrient, Random, Spiral,
+    Voronoi,
 };
 use crate::rng::Rng;
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
@@ -58,6 +59,7 @@ pub fn layout_seeds(
 ) -> Result<Seeds, Issue> {
     let raw = match layout {
         Layout::Voronoi(v) => return voronoi(v, plate, spacing),
+        Layout::Mesh(m) => return mesh(m, plate),
         Layout::Flow(f) => return flow(f, plate, features, spacing, field),
         Layout::Script(s) => {
             let r = crate::script::run(s, plate)?;
@@ -71,6 +73,7 @@ pub fn layout_seeds(
         Layout::Random(r) => random(r, plate, spacing)?,
         Layout::Spiral(s) => spiral(s, plate, spacing)?,
         Layout::Concentric(c) => concentric(c, plate, spacing)?,
+        Layout::Polar(r) => polar(r, plate, spacing)?,
         Layout::Fibonacci(f) => fibonacci(f, plate, spacing)?,
         Layout::Path(p) => path(p, spacing)?,
         Layout::Grid(g) => {
@@ -141,6 +144,107 @@ fn voronoi(v: &Voronoi, plate: &Plate, field: &ChannelField) -> Result<Seeds, Is
             shape: Some(out.shapes.len() as u32),
         });
         out.shapes.push(c);
+    }
+    Ok(out)
+}
+
+/// Réseau d'un maillage : vecteurs du réseau et, pour chaque cellule du
+/// motif, son centre (centre du cercle inscrit) et ses sommets relatifs
+/// (sens trigonométrique), avant rotation. Toutes les cellules ont pour
+/// rayon inscrit `pas / 2`.
+pub(crate) fn mesh_lattice(m: &Mesh) -> (Vec2, Vec2, Vec<(Vec2, Vec<Vec2>)>) {
+    let r = m.pitch / 2.0;
+    let ring = |n: usize, radius: f64, first: f64| -> Vec<Vec2> {
+        (0..n)
+            .map(|k| Vec2::from_angle((first + 360.0 * k as f64 / n as f64) * DEG) * radius)
+            .collect()
+    };
+    let s3 = 3f64.sqrt();
+    match m.cell {
+        MeshCell::Hexagon => (
+            Vec2::new(2.0 * r, 0.0),
+            Vec2::new(r, s3 * r),
+            vec![(Vec2::ZERO, ring(6, 2.0 * r / s3, 30.0))],
+        ),
+        MeshCell::Square => (
+            Vec2::new(2.0 * r, 0.0),
+            Vec2::new(0.0, 2.0 * r),
+            vec![(Vec2::ZERO, ring(4, r * 2f64.sqrt(), 45.0))],
+        ),
+        MeshCell::Triangle => {
+            // Côté 2√3·r, rangées de 3·r ; triangle pointe en bas à droite
+            // de chaque triangle pointe en haut.
+            let side = 2.0 * s3 * r;
+            (
+                Vec2::new(side, 0.0),
+                Vec2::new(side / 2.0, 3.0 * r),
+                vec![
+                    (Vec2::ZERO, ring(3, 2.0 * r, 90.0)),
+                    (Vec2::new(side / 2.0, r), ring(3, 2.0 * r, 270.0)),
+                ],
+            )
+        }
+        MeshCell::Rhombus => {
+            // Hauteur 2·r : côté 2·r / sin α ; grande diagonale horizontale.
+            let a = m.acute * DEG;
+            let side = 2.0 * r / a.sin();
+            let a1 = Vec2::from_angle(-a / 2.0) * side;
+            let a2 = Vec2::from_angle(a / 2.0) * side;
+            let v0 = (a1 + a2) * -0.5;
+            (
+                a1,
+                a2,
+                vec![(Vec2::ZERO, vec![v0, v0 + a1, v0 + a1 + a2, v0 + a2])],
+            )
+        }
+    }
+}
+
+/// Maillage : cellules du réseau, centré sur la plaque (puis décalé et
+/// tourné). Une cellule est gardée si elle peut toucher l'emprise de la
+/// plaque ; le mode de bord décide ensuite.
+fn mesh(m: &Mesh, plate: &Plate) -> Result<Seeds, Issue> {
+    let (a1, a2, motif) = mesh_lattice(m);
+    // Rayon circonscrit d'une cellule, et portée autour de l'origine.
+    let r_out = motif
+        .iter()
+        .flat_map(|(_, v)| v.iter().map(|p| p.length()))
+        .fold(0.0, f64::max);
+    let det = a1.cross(a2).abs();
+    let margin = r_out + a1.length() + a2.length();
+    let (o, reach) = center_and_reach(plate, m.offset_x, m.offset_y, margin);
+    let ni = (reach * a2.length() / det).ceil() + 1.0;
+    let nj = (reach * a1.length() / det).ceil() + 1.0;
+    let candidates = (2.0 * ni + 1.0) * (2.0 * nj + 1.0) * motif.len() as f64;
+    // Couvre aussi un pas nul ou dégénéré (division par zéro).
+    if candidates.is_nan() || candidates > MAX_CANDIDATES as f64 {
+        return Err(too_many("layout.pitch", candidates.min(1e12) as usize));
+    }
+    let (ni, nj) = (ni as i64, nj as i64);
+    let rot = m.angle * DEG;
+    let ext = plate.extent();
+    let mut out = Seeds::default();
+    for j in -nj..=nj {
+        for i in -ni..=ni {
+            let node = a1 * i as f64 + a2 * j as f64;
+            for (c, verts) in &motif {
+                let pos = o + (node + *c).rotated(rot);
+                if pos.x < -r_out
+                    || pos.y < -r_out
+                    || pos.x > ext.x + r_out
+                    || pos.y > ext.y + r_out
+                {
+                    continue;
+                }
+                out.seeds.push(Seed {
+                    pos,
+                    angle: m.angle,
+                    shape: Some(out.shapes.len() as u32),
+                });
+                out.shapes
+                    .push(verts.iter().map(|v| pos + v.rotated(rot)).collect());
+            }
+        }
     }
     Ok(out)
 }
@@ -398,6 +502,64 @@ fn concentric(c: &Concentric, plate: &Plate, field: &ChannelField) -> Result<Vec
         for q in &mut out[first..] {
             q.pos = o + (q.pos - o).normalized() * r;
         }
+    }
+    Ok(out)
+}
+
+/// Rayons : anneaux dont les perforations tombent sur des rayons communs.
+/// L'anneau `k` (le premier est l'anneau 0) tourne de `k · torsion` ; l'écart
+/// entre deux anneaux est la moyenne du canal Espacement sur les
+/// perforations de l'anneau intérieur. En doublement, le nombre de
+/// perforations double dès que l'écart le long de l'anneau dépasse le
+/// double de celui du premier anneau (hors centre) : les nouvelles tombent
+/// au milieu des anciennes.
+fn polar(pl: &Polar, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, Issue> {
+    let (spacing, _, hi) = spacing_fn(field, pl.pitch);
+    let (o, reach) = center_and_reach(plate, pl.offset_x, pl.offset_y, hi);
+    let mut n = pl.spokes.max(1) as usize;
+    let mut first_gap: Option<f64> = None;
+    let mut out: Vec<Seed> = Vec::new();
+    let mut r = pl.start;
+    let mut k = 0usize;
+    while r <= reach {
+        let ring = out.len();
+        if r < 1e-9 {
+            out.push(Seed {
+                pos: o,
+                angle: 0.0,
+                shape: None,
+            });
+        } else {
+            if pl.count == PolarCount::Doubling {
+                match first_gap {
+                    None => first_gap = Some(TAU * r / n as f64),
+                    Some(g1) => {
+                        while TAU * r / n as f64 > 2.0 * g1 * (1.0 + 1e-12) {
+                            n *= 2;
+                        }
+                    }
+                }
+            }
+            if out.len() + n > MAX_CANDIDATES {
+                return Err(too_many("layout.pitch", out.len() + n));
+            }
+            let twist = k as f64 * pl.twist;
+            for i in 0..n {
+                let a = 360.0 * i as f64 / n as f64 + twist;
+                out.push(Seed {
+                    pos: o + Vec2::from_angle(a * DEG) * r,
+                    angle: match pl.orient {
+                        PolarOrient::None => 0.0,
+                        PolarOrient::Radial => a,
+                        PolarOrient::Tangential => a + 90.0,
+                    },
+                    shape: None,
+                });
+            }
+        }
+        let placed = &out[ring..];
+        r += placed.iter().map(|s| spacing(s.pos)).sum::<f64>() / placed.len() as f64;
+        k += 1;
     }
     Ok(out)
 }

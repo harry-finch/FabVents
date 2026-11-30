@@ -2,7 +2,7 @@
 id: R-018
 titre: "Disposition Rayons (réseau polaire)"
 resume: "Anneaux dont les perforations sont alignées sur des rayons, nombre fixe ou doublé, avec torsion : grilles de haut-parleur et rosaces."
-statut: specifiee
+statut: en-cours
 jalon: v1.1
 cree: 2026-11-30
 maj: 2026-11-30

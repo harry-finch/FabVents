@@ -24,9 +24,9 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Option qui rend périodique le dégradé d'un contrôleur : ondes concentriques, bandes parallèles ou qui suivent une courbe.
 4. **[R-019 Alternance en damier sur la grille](roadmap/items/R-019-alternance-en-damier-sur-la-grille.md)** · En cours · jalon v1.1
    Rotation et décalage alternés une case sur deux, par rangée ou par colonne : vannerie de fentes, triangles alternés.
-5. **[R-017 Disposition Maillage (nid d'abeille à nervure réglée)](roadmap/items/R-017-disposition-maillage-nid-d-abeille-a-nervure.md)** · Spécifiée · jalon v1.1
+5. **[R-017 Disposition Maillage (nid d'abeille à nervure réglée)](roadmap/items/R-017-disposition-maillage-nid-d-abeille-a-nervure.md)** · En cours · jalon v1.1
    Réseau de cellules hexagonales, carrées, triangulaires ou en losange où l'on règle la nervure, pas la taille du trou.
-6. **[R-018 Disposition Rayons (réseau polaire)](roadmap/items/R-018-disposition-rayons-reseau-polaire.md)** · Spécifiée · jalon v1.1
+6. **[R-018 Disposition Rayons (réseau polaire)](roadmap/items/R-018-disposition-rayons-reseau-polaire.md)** · En cours · jalon v1.1
    Anneaux dont les perforations sont alignées sur des rayons, nombre fixe ou doublé, avec torsion : grilles de haut-parleur et rosaces.
 7. **[R-020 Nouvelles formes : anneau à ponts, losange, croix, chevron, ellipse, feuille](roadmap/items/R-020-nouvelles-formes-anneau-a-ponts-losange-croix.md)** · Spécifiée · jalon v1.1
    Six formes simples de plus, à contours exacts ; l'anneau est interrompu par des ponts pour que son centre tienne.

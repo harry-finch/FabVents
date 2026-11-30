@@ -35,6 +35,7 @@ import {
   type Vec2,
   baseAngle,
   baseSize,
+  followsAngle,
   shapesHoles,
 } from './types';
 import type { UnitSystem } from './format';
@@ -326,9 +327,12 @@ class Store {
   get tabs(): Tab[] {
     if (!this.project) return ['size', 'angle'];
     const l = this.p.layout;
-    // Canal Forme : seulement avec une forme cible (et une forme posée par la disposition non).
+    // Canal Forme : avec une forme cible (pas pour une forme posée par la
+    // disposition), ou pour le congé du maillage. Canal Angle : sans effet
+    // sur les cellules du maillage.
+    const morph = l.mode === 'mesh' || (!!this.p.shape.morph && !shapesHoles(l));
     const out: Tab[] = CHANNELS.filter(
-      (c) => (c !== 'spacing' || baseSpacing(l) != null) && (c !== 'morph' || (!!this.p.shape.morph && !shapesHoles(l))),
+      (c) => (c !== 'spacing' || baseSpacing(l) != null) && (c !== 'morph' || morph) && (c !== 'angle' || followsAngle(l)),
     );
     if (l.mode === 'path') out.push('path');
     out.push('plate');
@@ -720,13 +724,16 @@ class Store {
   setLayoutMode(mode: LayoutMode) {
     const cur = this.p.layout;
     if (cur.mode === mode) return;
-    const s = cur.mode === 'grid' ? cur.pitch_x : cur.mode === 'cross_hatch' ? cur.step : cur.mode === 'script' ? 8 : cur.spacing;
+    const s =
+      cur.mode === 'grid' ? cur.pitch_x : cur.mode === 'cross_hatch' ? cur.step : cur.mode === 'script' ? 8 : cur.mode === 'mesh' || cur.mode === 'polar' ? cur.pitch : cur.spacing;
     const off = 'offset_x' in cur ? { offset_x: cur.offset_x, offset_y: cur.offset_y } : { offset_x: 0, offset_y: 0 };
     const next: Record<LayoutMode, Layout> = {
       grid: { mode: 'grid', pattern: 'hexagonal', pitch_x: s, pitch_y: s, angle: 0, row_twist: 0, col_twist: 0, ...off },
+      mesh: { mode: 'mesh', cell: 'hexagon', pitch: Math.max(s, 4), rib: 1.5, fillet: 0.5, angle: 0, acute: 60, ...off },
       random: { mode: 'random', spacing: s, seed: 1 },
       spiral: { mode: 'spiral', pitch: s, spacing: s, start: 0, clockwise: false, orient: true, ...off },
       concentric: { mode: 'concentric', pitch: s, spacing: s, start: 0, phase: 0, orient: true, ...off },
+      polar: { mode: 'polar', spokes: 12, count: 'doubling', pitch: s, start: 0, twist: 0, orient: 'radial', ...off },
       fibonacci: { mode: 'fibonacci', spacing: s, divergence: GOLDEN, orient: false, ...off },
       cross_hatch: { mode: 'cross_hatch', step: s, line_spacing: s, angle: 45, cross: 90, ...off },
       path: { mode: 'path', paths: [], spacing: s, rows: 1, row_gap: s, orient: true },
@@ -837,6 +844,17 @@ class Store {
           l.spacing = r(l.spacing);
           l.rib = r(l.rib);
           l.fillet = r(l.fillet);
+          break;
+        case 'mesh':
+          l.pitch = r(l.pitch);
+          l.rib = r(l.rib);
+          l.fillet = r(l.fillet);
+          l.offset_x = r(l.offset_x);
+          l.offset_y = r(l.offset_y);
+          break;
+        case 'polar':
+          l.pitch = r(l.pitch);
+          l.start = r(l.start);
           break;
         case 'flow':
           l.spacing = r(l.spacing);

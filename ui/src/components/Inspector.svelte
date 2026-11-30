@@ -14,7 +14,7 @@
   import { fmtArea, fmtLen, num, pct } from '../lib/format';
   import { issueText } from '../lib/issues';
   import { isClosed, isField, isOpenPath } from '../lib/geometry';
-  import { baseAngle, baseSize, baseSizeField, baseSpacing, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
+  import { baseAngle, baseSize, baseSizeField, baseSpacing, baseSpacingField, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
 
   const key = $derived(store.selection);
   let solveTarget = $state(0.4);
@@ -84,13 +84,14 @@
     store.edit((q) => {
       const l = q.layout;
       if (ch === 'size') {
-        if (l.mode === 'voronoi') l.rib = v;
+        if (l.mode === 'voronoi' || l.mode === 'mesh') l.rib = v;
         else if (l.mode === 'flow') l.width = v;
         else q.shape.size = v;
       } else if (ch === 'angle') {
         if (l.mode === 'flow') l.angle = v;
         else q.shape.rotation = v;
-      } else if (l.mode !== 'grid' && l.mode !== 'cross_hatch' && l.mode !== 'script') l.spacing = v;
+      } else if (l.mode === 'polar') l.pitch = v;
+      else if (l.mode !== 'grid' && l.mode !== 'cross_hatch' && l.mode !== 'script' && l.mode !== 'mesh') l.spacing = v;
     }, `base.${ch}`);
   }
 
@@ -593,14 +594,14 @@
     {@const ch = store.channel}
     <Section id={`channel.${ch}`} title={t(`channels.${ch}`)}>
       {#if ch === 'morph'}
-        <p class="muted">{t('channels.morphBase')}</p>
+        <p class="muted">{t(store.p.layout.mode === 'mesh' ? 'channels.morphMesh' : 'channels.morphBase')}</p>
       {:else}
       <NumField
           label={t(`channels.base.${ch}`)}
           hint={t('channels.baseHint')}
           kind={ch === 'angle' ? 'angle' : 'length'}
           min={ch === 'angle' ? -Infinity : 0}
-          field={ch === 'size' ? baseSizeField(store.p.layout) : ch === 'angle' ? (store.p.layout.mode === 'flow' ? 'layout.angle' : 'shape.rotation') : 'layout.spacing'}
+          field={ch === 'size' ? baseSizeField(store.p.layout) : ch === 'angle' ? (store.p.layout.mode === 'flow' ? 'layout.angle' : 'shape.rotation') : baseSpacingField(store.p.layout)}
           value={baseOf(ch)}
           onchange={(v) => setBase(ch, v)}
         />

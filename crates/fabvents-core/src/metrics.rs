@@ -140,7 +140,9 @@ pub fn measure_with_overlaps(
                         overlapping[j] = true;
                     } else {
                         best = best.min(gap);
-                        if gap < min_bridge {
+                        // Au nanomètre près : une nervure réglée égale au
+                        // minimum (maillage, Voronoï) n'est pas « trop fine ».
+                        if gap < min_bridge - 1e-9 {
                             m.thin_bridges += 1;
                         }
                     }

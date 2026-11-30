@@ -74,6 +74,9 @@ pub struct Stats {
     pub removed_feature: usize,
     /// Trous fusionnés ou coupés au bord (devenus des polygones).
     pub merged: usize,
+    /// Cellules du maillage dont le congé dépasse le cercle inscrit : elles
+    /// deviennent ce cercle.
+    pub fillet_limited: usize,
 }
 
 /// Résultat d'un calcul.
@@ -378,6 +381,15 @@ impl Pipeline {
                     .field("fabrication.min_size"),
             );
         }
+        if self.stats.fillet_limited > 0 {
+            let mut i = Issue::warning("layout.fillet_limited")
+                .count(self.stats.fillet_limited)
+                .field("layout.fillet");
+            if let Layout::Mesh(m) = &p.layout {
+                i.value = Some(m.fillet);
+            }
+            issues.push(i);
+        }
         if self.stats.shape_dropped > 0 {
             issues.push(
                 Issue::warning("shape.parts_dropped")
@@ -505,6 +517,54 @@ fn cell_geometry(cell: &[Vec2], center: Vec2, rib: f64, fillet: f64) -> Option<H
     })
 }
 
+/// Perforation d'une cellule du maillage, de rayon inscrit `r` autour de
+/// `center` : réduite par homothétie de la demi-nervure et du congé (une
+/// cellule régulière garde ainsi la même nervure sur chaque côté), arrondie
+/// du congé. Un congé plus grand que le rayon inscrit de la cellule réduite
+/// donne ce cercle inscrit (second terme : vrai). `None` si la nervure
+/// remplit la cellule.
+fn mesh_geometry(
+    cell: &[Vec2],
+    center: Vec2,
+    r: f64,
+    rib: f64,
+    fillet: f64,
+) -> Option<(HoleGeometry, bool)> {
+    let r_in = r - rib / 2.0;
+    if r_in.is_nan() || r_in <= 1e-9 {
+        return None;
+    }
+    let limited = fillet > r_in * (1.0 + 1e-9);
+    let fillet = fillet.min(r_in);
+    let k = (r_in - fillet) / r;
+    if k <= 1e-9 {
+        let g = HoleGeometry {
+            core: vec![center],
+            round: r_in,
+            bound: r_in,
+            area: std::f64::consts::PI * r_in * r_in,
+        };
+        return Some((g, limited));
+    }
+    let core: Vec<Vec2> = cell.iter().map(|&v| center + (v - center) * k).collect();
+    let perimeter: f64 = (0..core.len())
+        .map(|i| core[i].distance(core[(i + 1) % core.len()]))
+        .sum();
+    let area = crate::geom::signed_area(&core)
+        + perimeter * fillet
+        + std::f64::consts::PI * fillet * fillet;
+    let bound = core.iter().map(|v| v.distance(center)).fold(0.0, f64::max) + fillet;
+    Some((
+        HoleGeometry {
+            core,
+            round: fillet,
+            bound,
+            area,
+        },
+        limited,
+    ))
+}
+
 /// Perforation d'une ligne fluide : son ruban.
 fn ribbon_geometry(
     line: &[Vec2],
@@ -574,8 +634,11 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
     // Dispersion : seulement pour les formes placées (pas les cellules ni les rubans).
     let scatter =
         (!p.layout.shapes_holes() && p.shape.scatter.is_active()).then_some(&p.shape.scatter);
+    let mesh = matches!(p.layout, Layout::Mesh(_));
     let mut holes = Vec::with_capacity(seeds.seeds.len());
     for s in &seeds.seeds {
+        // Cellule du maillage ramenée à son cercle inscrit (comptée si gardée).
+        let mut fillet_limited = false;
         // Tirages de la dispersion, attachés au germe : les canaux sont lus
         // au germe, puis la perforation varie et se déplace.
         let jitter = scatter
@@ -585,6 +648,9 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
         // Tri rapide sur le centre : en découpe au bord, on garde tout centre
         // assez proche pour que le trou entre dans la zone.
         let reach = match s.shape {
+            // Cellule du maillage : comme une forme posée, par son centre
+            // (la découpe au bord décide plus bas sur sa forme).
+            Some(_) if mesh && !clip => 0.0,
             // Cellule ou ruban : on décide sur sa forme, pas sur son centre.
             Some(_) => f64::INFINITY,
             None if clip => {
@@ -616,6 +682,31 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
                             >= p.fabrication.min_size =>
                     {
                         (0.0, g)
+                    }
+                    _ => {
+                        stats.removed_small += 1;
+                        continue;
+                    }
+                }
+            }
+            (Some(k), Layout::Mesh(m)) => {
+                // Canal Forme : du congé de base au cercle inscrit de la
+                // cellule réduite.
+                let r_in = m.pitch / 2.0 - size.max(0.0) / 2.0;
+                let t = morph_field.value(0.0, s.pos).clamp(0.0, 1.0);
+                let fillet = if m.fillet < r_in {
+                    m.fillet + t * (r_in - m.fillet)
+                } else {
+                    m.fillet
+                };
+                let cell = &seeds.shapes[k as usize];
+                match mesh_geometry(cell, s.pos, m.pitch / 2.0, size.max(0.0), fillet) {
+                    Some((g, limited))
+                        if 2.0 * (g.area / std::f64::consts::PI).sqrt()
+                            >= p.fabrication.min_size =>
+                    {
+                        fillet_limited = limited;
+                        (m.angle, g)
                     }
                     _ => {
                         stats.removed_small += 1;
@@ -676,6 +767,7 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
                 continue;
             }
         }
+        stats.fillet_limited += usize::from(fillet_limited);
         holes.push(Hole {
             center: pos,
             size,
@@ -1836,5 +1928,557 @@ mod alternate {
         assert!(has(&checker, 61.0, 52.0, 30.0));
         assert!(has(&checker, 51.0, 62.0, 30.0));
         assert!(has(&checker, 60.0, 60.0, 0.0));
+    }
+}
+
+/// Maillage (nid d'abeille à nervure réglée) et Rayons (réseau polaire).
+#[cfg(test)]
+mod mesh_and_polar {
+    use super::*;
+    use crate::export::{dxf::dxf, step::step_file, svg::svg, Drawing};
+    use crate::geom::core_distance;
+    use crate::project::*;
+    use std::f64::consts::PI;
+
+    fn mesh_project(cell: MeshCell, pitch: f64, rib: f64, fillet: f64) -> Project {
+        Project {
+            layout: Layout::Mesh(Mesh {
+                cell,
+                pitch,
+                rib,
+                fillet,
+                ..Mesh::default()
+            }),
+            plate: Plate {
+                width: 200.0,
+                height: 160.0,
+                corner_radius: 0.0,
+                margin: 0.0,
+                ..Plate::default()
+            },
+            edge: EdgeMode::Whole,
+            ..Project::default()
+        }
+    }
+
+    /// Aire d'une cellule de rayon inscrit `r`.
+    fn cell_area(cell: MeshCell, r: f64, acute: f64) -> f64 {
+        match cell {
+            MeshCell::Hexagon => 2.0 * 3f64.sqrt() * r * r,
+            MeshCell::Square => 4.0 * r * r,
+            MeshCell::Triangle => 3.0 * 3f64.sqrt() * r * r,
+            MeshCell::Rhombus => 4.0 * r * r / (acute * crate::geom::DEG).sin(),
+        }
+    }
+
+    /// Nervure de chaque perforation à sa plus proche voisine.
+    fn nearest_ribs(holes: &[Hole]) -> Vec<f64> {
+        holes
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                holes
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, b)| {
+                        *j != i && a.center.distance(b.center) < a.geom.bound + b.geom.bound + 5.0
+                    })
+                    .map(|(_, b)| {
+                        core_distance(&a.geom.core, &b.geom.core) - a.geom.round - b.geom.round
+                    })
+                    .fold(f64::INFINITY, f64::min)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn honeycomb_has_the_requested_rib_and_open_ratio() {
+        let p = mesh_project(MeshCell::Hexagon, 10.0, 1.5, 0.0);
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(
+            !f.has_errors() && f.issues.iter().all(|i| i.severity == Severity::Info),
+            "{:?}",
+            f.issues
+        );
+        assert!(f.holes.len() > 200, "{}", f.holes.len());
+        assert_eq!(f.metrics.overlaps, 0);
+        let b = f.metrics.bridge_min.unwrap();
+        assert!((b - 1.5).abs() < 1e-3, "{b}");
+        // Hors effets de bord : chaque cellule entière ouvre ((10 − 1,5) / 10)².
+        let expected = (8.5f64 / 10.0).powi(2);
+        let cell = cell_area(MeshCell::Hexagon, 5.0, 0.0);
+        for h in f.holes {
+            assert!((h.geom.area / cell / expected - 1.0).abs() < 1e-3);
+            assert_eq!(h.contour().tessellated(0.01).len(), 6);
+        }
+        let ratio = f.metrics.open_area / (f.holes.len() as f64 * cell);
+        assert!((ratio / expected - 1.0).abs() < 1e-3, "{ratio}");
+        // Les cellules pavent : leurs centres voisins sont au pas.
+        let d = f
+            .holes
+            .iter()
+            .skip(1)
+            .map(|h| h.center.distance(f.holes[0].center))
+            .fold(f64::INFINITY, f64::min);
+        assert!((d - 10.0).abs() < 1e-9, "{d}");
+    }
+
+    #[test]
+    fn every_cell_keeps_the_requested_rib() {
+        let cases = [
+            (MeshCell::Square, 60.0),
+            (MeshCell::Triangle, 60.0),
+            (MeshCell::Rhombus, 30.0),
+            (MeshCell::Rhombus, 60.0),
+            (MeshCell::Rhombus, 90.0),
+        ];
+        for (cell, acute) in cases {
+            for fillet in [0.0, 0.8] {
+                let mut p = mesh_project(cell, 8.0, 1.2, fillet);
+                if let Layout::Mesh(m) = &mut p.layout {
+                    m.acute = acute;
+                    m.angle = 17.0;
+                }
+                let mut pl = Pipeline::new();
+                let f = pl.compute(&p);
+                assert!(!f.has_errors(), "{cell:?} {:?}", f.issues);
+                assert!(f.holes.len() > 50, "{cell:?} {}", f.holes.len());
+                assert_eq!(f.metrics.overlaps, 0, "{cell:?}");
+                let b = f.metrics.bridge_min.unwrap();
+                assert!((b - 1.2).abs() < 1e-6, "{cell:?} {acute} {b}");
+                if fillet == 0.0 {
+                    let expected = (6.8f64 / 8.0).powi(2) * cell_area(cell, 4.0, acute);
+                    for h in f.holes {
+                        assert!((h.geom.area / expected - 1.0).abs() < 1e-9, "{cell:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn size_channel_varies_the_rib_without_overlap() {
+        let mut p = mesh_project(MeshCell::Hexagon, 10.0, 1.0, 0.5);
+        p.controllers.push(Controller {
+            size: Some(Influence::new(150.0, 3.0)),
+            ..Controller::new(
+                1,
+                Geometry::Point {
+                    at: Vec2::new(30.0, 80.0),
+                },
+            )
+        });
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert_eq!(f.metrics.overlaps, 0);
+        let ribs = nearest_ribs(f.holes);
+        let (lo, hi) = ribs
+            .iter()
+            .fold((f64::INFINITY, 0.0f64), |(a, b), &r| (a.min(r), b.max(r)));
+        assert!(lo >= 1.0 - 1e-9 && hi <= 3.0 + 1e-9, "{lo} {hi}");
+        assert!(hi - lo > 1.0, "la nervure varie : {lo} {hi}");
+    }
+
+    #[test]
+    fn fillet_beyond_the_inscribed_circle_warns_and_stays_valid() {
+        // Rayon inscrit de la cellule réduite : (10 − 1,5) / 2 = 4,25.
+        let p = mesh_project(MeshCell::Square, 10.0, 1.5, 6.0);
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(!f.has_errors());
+        let w = f
+            .issues
+            .iter()
+            .find(|i| i.code == "layout.fillet_limited")
+            .unwrap();
+        assert_eq!(w.severity, Severity::Warning);
+        assert_eq!(w.count, Some(f.holes.len()));
+        assert!(f
+            .holes
+            .iter()
+            .all(|h| h.geom.core.len() == 1 && (h.geom.round - 4.25).abs() < 1e-12));
+        assert!((f.metrics.bridge_min.unwrap() - 1.5).abs() < 1e-9);
+        // Exactement le cercle inscrit : pas d'avertissement.
+        let p = mesh_project(MeshCell::Square, 10.0, 1.5, 4.25);
+        assert!(Pipeline::new()
+            .compute(&p)
+            .issues
+            .iter()
+            .all(|i| i.code != "layout.fillet_limited"));
+    }
+
+    #[test]
+    fn morph_channel_rounds_up_to_the_inscribed_circle() {
+        let mut p = mesh_project(MeshCell::Hexagon, 10.0, 1.5, 0.0);
+        p.controllers.push(Controller {
+            morph: Some(Influence {
+                hard_edge: true,
+                ..Influence::new(40.0, 1.0)
+            }),
+            ..Controller::new(
+                1,
+                Geometry::Point {
+                    at: Vec2::new(100.0, 80.0),
+                },
+            )
+        });
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        // Pas d'avertissement de forme cible : le canal règle le congé.
+        assert!(
+            f.issues.iter().all(|i| i.severity == Severity::Info),
+            "{:?}",
+            f.issues
+        );
+        let near: Vec<_> = f
+            .holes
+            .iter()
+            .filter(|h| h.center.distance(Vec2::new(100.0, 80.0)) < 35.0)
+            .collect();
+        let far: Vec<_> = f
+            .holes
+            .iter()
+            .filter(|h| h.center.distance(Vec2::new(100.0, 80.0)) > 45.0)
+            .collect();
+        assert!(near
+            .iter()
+            .all(|h| h.geom.core.len() == 1 && (h.geom.round - 4.25).abs() < 1e-12));
+        assert!(far
+            .iter()
+            .all(|h| h.geom.core.len() == 6 && h.geom.round == 0.0));
+        assert!((f.metrics.bridge_min.unwrap() - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn spacing_and_angle_channels_have_no_effect() {
+        let p = mesh_project(MeshCell::Triangle, 9.0, 1.0, 0.5);
+        let base = Pipeline::new().compute(&p).fingerprint();
+        let mut q = p.clone();
+        let mut c = Controller::new(
+            1,
+            Geometry::Point {
+                at: Vec2::new(60.0, 60.0),
+            },
+        );
+        c.spacing = Some(Influence::new(80.0, 3.0));
+        c.angle = Some(Influence::new(80.0, 45.0));
+        q.controllers.push(c);
+        q.shape.rotation = 30.0;
+        q.shape.scatter.size = 0.3;
+        assert_eq!(Pipeline::new().compute(&q).fingerprint(), base);
+    }
+
+    #[test]
+    fn edge_modes_apply_to_cells() {
+        let mut p = mesh_project(MeshCell::Hexagon, 12.0, 1.5, 1.0);
+        p.plate.outline = Outline::Circle;
+        p.plate.width = 120.0;
+        p.plate.margin = 3.0;
+        let count = |e: EdgeMode| {
+            let mut q = p.clone();
+            q.edge = e;
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&q);
+            assert!(!f.has_errors());
+            (f.holes.len(), f.cuts.len(), f.metrics.open_area)
+        };
+        let (whole, wc, _) = count(EdgeMode::Whole);
+        let (center, _, _) = count(EdgeMode::Center);
+        let (clip, cc, area) = count(EdgeMode::Clip);
+        assert_eq!(wc, 0);
+        assert!(whole < center && center < clip, "{whole} {center} {clip}");
+        assert!(cc > 0);
+        // Découpé au bord : jamais plus que le disque perforable.
+        assert!(area < PI * 57.0 * 57.0);
+    }
+
+    #[test]
+    fn mesh_exports_exact_contours() {
+        let mut p = mesh_project(MeshCell::Hexagon, 10.0, 1.5, 1.0);
+        p.plate.width = 60.0;
+        p.plate.height = 50.0;
+        p.plate.margin = 3.0;
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        let n = f.holes.len();
+        assert!(n > 10);
+        let d = Drawing::new(&p, &f);
+        // Six arcs par cellule (congés), en SVG et en DXF (bulge).
+        let s = svg(&d);
+        assert_eq!(s.matches("A1 1 0 0 0").count(), 6 * n);
+        let x = dxf(&d);
+        assert_eq!(x.matches("\n 42\n").count(), 6 * n);
+        let st = step_file(&p, &f, "2026-11-30T00:00:00").unwrap();
+        assert_eq!(st.matches("MANIFOLD_SOLID_BREP").count(), 1);
+        // Un cylindre par congé.
+        assert!(st.matches("CYLINDRICAL_SURFACE").count() >= 6 * n);
+    }
+
+    #[test]
+    fn solver_targets_the_rib_or_the_pitch() {
+        let mut p = mesh_project(MeshCell::Hexagon, 10.0, 1.5, 0.5);
+        p.plate.width = 120.0;
+        p.plate.height = 80.0;
+        p.plate.margin = 4.0;
+        for (param, target) in [
+            (crate::solve::SolveParam::Size, 50.0),
+            (crate::solve::SolveParam::Spacing, 55.0),
+        ] {
+            let (q, s) = crate::solve::solve_open_ratio(&p, target, param).unwrap();
+            assert!(s.reached, "{param:?} {s:?}");
+            assert!(s.bridge_min.unwrap() >= p.fabrication.min_bridge - 1e-9);
+            assert_eq!(crate::solve::get(&q, param), Some(s.value));
+        }
+    }
+
+    #[test]
+    fn mesh_and_polar_roundtrip() {
+        for layout in [
+            Layout::Mesh(Mesh {
+                cell: MeshCell::Rhombus,
+                acute: 45.0,
+                ..Mesh::default()
+            }),
+            Layout::Polar(Polar {
+                count: PolarCount::Fixed,
+                orient: PolarOrient::Tangential,
+                twist: 3.0,
+                ..Polar::default()
+            }),
+        ] {
+            let p = Project {
+                layout,
+                ..Project::example()
+            };
+            assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+        }
+        // Écrits à la main (agent, CLI) : valeurs par défaut.
+        let m: Layout = serde_json::from_str(r#"{"mode":"mesh","cell":"triangle"}"#).unwrap();
+        assert_eq!(
+            m,
+            Layout::Mesh(Mesh {
+                cell: MeshCell::Triangle,
+                ..Mesh::default()
+            })
+        );
+        let r: Layout = serde_json::from_str(r#"{"mode":"polar","spokes":8}"#).unwrap();
+        assert_eq!(
+            r,
+            Layout::Polar(Polar {
+                spokes: 8,
+                ..Polar::default()
+            })
+        );
+    }
+
+    #[test]
+    fn out_of_range_values_are_errors() {
+        let mut p = mesh_project(MeshCell::Rhombus, 10.0, 1.5, 0.0);
+        if let Layout::Mesh(m) = &mut p.layout {
+            m.acute = 20.0;
+        }
+        let f = validate(&p);
+        assert!(f
+            .iter()
+            .any(|i| i.code == "value.out_of_range" && i.field.as_deref() == Some("layout.acute")));
+        p.layout = Layout::Polar(Polar {
+            spokes: 1,
+            ..Polar::default()
+        });
+        let f = validate(&p);
+        assert!(
+            f.iter()
+                .any(|i| i.code == "value.out_of_range"
+                    && i.field.as_deref() == Some("layout.spokes"))
+        );
+    }
+
+    fn polar_project(polar: Polar) -> Project {
+        Project {
+            layout: Layout::Polar(polar),
+            plate: Plate {
+                outline: Outline::Circle,
+                width: 160.0,
+                margin: 2.0,
+                ..Plate::default()
+            },
+            shape: Shape {
+                size: 2.0,
+                ..Shape::default()
+            },
+            edge: EdgeMode::Center,
+            ..Project::default()
+        }
+    }
+
+    /// Perforations par anneau (rayon au micron), angles polaires en degrés.
+    fn rings(holes: &[Hole], o: Vec2) -> Vec<(f64, Vec<f64>)> {
+        let mut out: Vec<(f64, Vec<f64>)> = Vec::new();
+        for h in holes {
+            let d = h.center - o;
+            let r = d.length();
+            let a = d.y.atan2(d.x).to_degrees().rem_euclid(360.0);
+            match out.iter_mut().find(|(q, _)| (q - r).abs() < 1e-6) {
+                Some((_, v)) => v.push(a),
+                None => out.push((r, vec![a])),
+            }
+        }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
+    }
+
+    fn same_angle(a: f64, b: f64) -> bool {
+        let d = (a - b).rem_euclid(360.0);
+        !(1e-3..=360.0 - 1e-3).contains(&d)
+    }
+
+    #[test]
+    fn fixed_spokes_fall_on_multiples_of_the_spoke_angle() {
+        let p = polar_project(Polar {
+            spokes: 12,
+            count: PolarCount::Fixed,
+            pitch: 7.0,
+            ..Polar::default()
+        });
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(!f.has_errors());
+        let rs = rings(f.holes, Vec2::new(80.0, 80.0));
+        assert!(rs.len() > 8);
+        // Départ 0 : une seule perforation au centre.
+        assert_eq!(rs[0].0, 0.0);
+        assert_eq!(rs[0].1.len(), 1);
+        for (_, angles) in &rs[1..] {
+            assert_eq!(angles.len(), 12);
+            for &a in angles {
+                assert!(same_angle(a, 30.0 * (a / 30.0).round()), "{a}");
+            }
+        }
+        // Pas des anneaux : 7 mm.
+        assert!(rs.windows(2).all(|w| (w[1].0 - w[0].0 - 7.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn doubling_keeps_the_gap_between_one_and_two_first_gaps() {
+        let p = polar_project(Polar {
+            spokes: 6,
+            count: PolarCount::Doubling,
+            pitch: 5.0,
+            start: 4.0,
+            ..Polar::default()
+        });
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        let rs = rings(f.holes, Vec2::new(80.0, 80.0));
+        assert!(rs[0].0 > 3.9, "pas de perforation au centre");
+        let g1 = 2.0 * PI * rs[0].0 / rs[0].1.len() as f64;
+        let mut counts = Vec::new();
+        for (i, (r, angles)) in rs.iter().enumerate() {
+            let gap = 2.0 * PI * r / angles.len() as f64;
+            assert!(gap >= g1 - 1e-9 && gap <= 2.0 * g1 + 1e-9, "{r} {gap} {g1}");
+            counts.push(angles.len());
+            for outer in &rs[i + 1..] {
+                for &a in angles {
+                    assert!(
+                        outer.1.iter().any(|&b| same_angle(a, b)),
+                        "{a} absent à {}",
+                        outer.0
+                    );
+                }
+            }
+        }
+        assert!(
+            counts.contains(&12) && counts.contains(&24) && counts.contains(&48),
+            "{counts:?}"
+        );
+    }
+
+    #[test]
+    fn twist_turns_ring_k_by_k_steps() {
+        let p = polar_project(Polar {
+            spokes: 12,
+            count: PolarCount::Fixed,
+            pitch: 8.0,
+            twist: 5.0,
+            ..Polar::default()
+        });
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        let rs = rings(f.holes, Vec2::new(80.0, 80.0));
+        for (k, (r, angles)) in rs.iter().enumerate().skip(1) {
+            assert!((r - 8.0 * k as f64).abs() < 1e-6);
+            for i in 0..12 {
+                let want = 30.0 * i as f64 + 5.0 * k as f64;
+                assert!(
+                    angles.iter().any(|&a| same_angle(a, want)),
+                    "anneau {k} : {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn polar_orientation_and_channels() {
+        let mut p = polar_project(Polar {
+            spokes: 8,
+            count: PolarCount::Fixed,
+            pitch: 10.0,
+            start: 10.0,
+            orient: PolarOrient::Tangential,
+            ..Polar::default()
+        });
+        p.shape.kind = ShapeKind::Slot { aspect: 0.4 };
+        p.shape.size = 5.0;
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        for h in f.holes {
+            let d = h.center - Vec2::new(80.0, 80.0);
+            let a = d.y.atan2(d.x).to_degrees();
+            assert!(same_angle(h.angle, a + 90.0), "{} {a}", h.angle);
+        }
+        // Canal Espacement : des anneaux plus serrés près d'un contrôleur au centre.
+        let before = f.holes.len();
+        p.controllers.push(Controller {
+            spacing: Some(Influence::new(60.0, 5.0)),
+            ..Controller::new(
+                1,
+                Geometry::Point {
+                    at: Vec2::new(80.0, 80.0),
+                },
+            )
+        });
+        let f = pl.compute(&p);
+        assert!(f.holes.len() > before, "{} {before}", f.holes.len());
+        let rs = rings(f.holes, Vec2::new(80.0, 80.0));
+        assert!(rs[1].0 - rs[0].0 < 10.0 - 1.0);
+    }
+}
+
+#[cfg(test)]
+mod mesh_and_polar_reference {
+    use super::*;
+
+    /// Empreintes figées des dispositions Maillage et Rayons (v1.1).
+    #[test]
+    fn mesh_and_polar_fingerprints_are_stable() {
+        for (json, fp, n) in [
+            (
+                r#"{"format":"fabvents.project","version":6,"name":"hex","plate":{"outline":"rectangle","width":80,"height":60,"corner_radius":4,"thickness":3,"margin":3},"layout":{"mode":"mesh","cell":"hexagon","pitch":10,"rib":1.5,"fillet":1},"edge":"whole"}"#,
+                "f8f29ea3c4eccb5e",
+                33,
+            ),
+            (
+                r#"{"format":"fabvents.project","version":6,"name":"polar","plate":{"outline":"circle","width":100,"thickness":2,"margin":3},"layout":{"mode":"polar","spokes":8,"count":"doubling","pitch":6,"start":0,"twist":4,"orient":"radial"},"shape":{"kind":{"type":"slot","aspect":0.5},"size":3.5},"edge":"whole"}"#,
+                "bdfd334d8f9b223e",
+                145,
+            ),
+        ] {
+            let p = Project::from_json(json).unwrap();
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert_eq!(f.holes.len(), n);
+            assert_eq!(f.fingerprint(), fp);
+        }
     }
 }

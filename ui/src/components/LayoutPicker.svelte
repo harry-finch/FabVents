@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Choix de la disposition : menu des sept modes, pictogramme et usage.
+  // Choix de la disposition : menu des modes, pictogramme et usage.
   import { Check, ChevronDown } from '@lucide/svelte';
   import Popover from './Popover.svelte';
   import LayoutGlyph from './LayoutGlyph.svelte';

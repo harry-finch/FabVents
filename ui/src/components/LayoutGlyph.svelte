@@ -10,11 +10,18 @@
     const r = 1.9 * Math.sqrt(k + 0.5);
     return { x: 12 + r * Math.cos(a), y: 12 + r * Math.sin(a) };
   });
+
+  // Rayons : six rayons de deux perforations, alignés.
+  const spokes = [4.6, 9.2].flatMap((r) =>
+    Array.from({ length: 6 }, (_, k) => ({ x: 12 + r * Math.cos((k * Math.PI) / 3), y: 12 + r * Math.sin((k * Math.PI) / 3) })),
+  );
 </script>
 
 <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   {#if mode === 'grid'}
     {#each [5, 12, 19] as y (y)}{#each [5, 12, 19] as x (x)}<circle cx={x} cy={y} r="1.2" fill="currentColor" stroke="none" />{/each}{/each}
+  {:else if mode === 'mesh'}
+    <path d="M12 2.8l4.5 2.6v5.2L12 13.2l-4.5-2.6V5.4zM7.5 10.6L3 13.2v5.2L7.5 21l4.5-2.6v-5.2M16.5 10.6l4.5 2.6v5.2L16.5 21 12 18.4" />
   {:else if mode === 'random'}
     {#each [[5, 6], [13, 4], [19, 9], [8, 12], [15, 14], [4, 19], [11, 20], [20, 19]] as [x, y] (`${x}-${y}`)}<circle cx={x} cy={y} r="1.2" fill="currentColor" stroke="none" />{/each}
   {:else if mode === 'spiral'}
@@ -23,6 +30,9 @@
     <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
     <circle cx="12" cy="12" r="5" />
     <circle cx="12" cy="12" r="9.5" />
+  {:else if mode === 'polar'}
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    {#each spokes as p, i (i)}<circle cx={p.x} cy={p.y} r="1.1" fill="currentColor" stroke="none" />{/each}
   {:else if mode === 'fibonacci'}
     {#each fib as p, i (i)}<circle cx={p.x} cy={p.y} r="1" fill="currentColor" stroke="none" />{/each}
   {:else if mode === 'cross_hatch'}

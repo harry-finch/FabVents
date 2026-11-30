@@ -23,6 +23,11 @@ pub const MAX_RELAX: u32 = 20;
 pub const MAX_DRAFT: f64 = 45.0;
 /// Dalles au plus par direction.
 pub const MAX_TILES: u32 = 20;
+/// Angle aigu minimal du losange du maillage (degrés).
+pub const MIN_RHOMBUS: f64 = 30.0;
+/// Nombre de rayons de la disposition Rayons.
+pub const MIN_SPOKES: u32 = 2;
+pub const MAX_SPOKES: u32 = 360;
 
 /// Erreurs et avertissements de saisie.
 pub fn validate(p: &Project) -> Vec<Issue> {
@@ -163,6 +168,29 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             if l.relax > MAX_RELAX {
                 out.push(Issue::error("value.out_of_range", "layout.relax").value(l.relax as f64));
             }
+        }
+        Layout::Mesh(l) => {
+            positive(l.pitch, "layout.pitch", &mut out);
+            non_negative(l.rib, "layout.rib", &mut out);
+            non_negative(l.fillet, "layout.fillet", &mut out);
+            finite(l.angle, "layout.angle", &mut out);
+            finite(l.offset_x, "layout.offset_x", &mut out);
+            finite(l.offset_y, "layout.offset_y", &mut out);
+            if !(l.acute.is_finite() && (MIN_RHOMBUS..=90.0).contains(&l.acute)) {
+                out.push(Issue::error("value.out_of_range", "layout.acute").value(l.acute));
+            }
+        }
+        Layout::Polar(l) => {
+            if !(MIN_SPOKES..=MAX_SPOKES).contains(&l.spokes) {
+                out.push(
+                    Issue::error("value.out_of_range", "layout.spokes").value(l.spokes as f64),
+                );
+            }
+            positive(l.pitch, "layout.pitch", &mut out);
+            non_negative(l.start, "layout.start", &mut out);
+            finite(l.twist, "layout.twist", &mut out);
+            finite(l.offset_x, "layout.offset_x", &mut out);
+            finite(l.offset_y, "layout.offset_y", &mut out);
         }
         Layout::Script(l) => {
             if l.source.len() > MAX_SCRIPT {
@@ -326,7 +354,8 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                         .value(i.target),
                 );
             }
-            if p.shape.morph.is_none() {
+            // Maillage : le canal Forme règle le congé, sans forme cible.
+            if p.shape.morph.is_none() && !matches!(p.layout, Layout::Mesh(_)) {
                 out.push(Issue::warning("shape.morph_without_target").field("shape.morph"));
             }
         }

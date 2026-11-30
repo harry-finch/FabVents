@@ -11,8 +11,8 @@
 //! personnalisé, zone perforée, trous de fixation et zones réservées,
 //! découpe au contour) ; 4 et 5 (v0.4 à v1.0, fabrication, Voronoï, lignes
 //! fluides, formes dessinées, disposition scriptée) ; 6 (v1.1, contrôleur
-//! Bruit, dispersion des formes). Les versions précédentes se lisent telles
-//! quelles.
+//! Bruit, dispersion des formes, dispositions Maillage et Rayons). Les
+//! versions précédentes se lisent telles quelles.
 
 use crate::geom::Vec2;
 use serde::{Deserialize, Serialize};
@@ -269,6 +269,8 @@ pub enum Layout {
     Voronoi(Voronoi),
     Flow(Flow),
     Script(ScriptLayout),
+    Mesh(Mesh),
+    Polar(Polar),
 }
 
 impl Layout {
@@ -284,22 +286,24 @@ impl Layout {
             Layout::Path(l) => Some(l.spacing),
             Layout::Voronoi(l) => Some(l.spacing),
             Layout::Flow(l) => Some(l.spacing),
-            Layout::Script(_) => None,
+            Layout::Polar(l) => Some(l.pitch),
+            Layout::Script(_) | Layout::Mesh(_) => None,
         }
     }
 
     /// La disposition donne-t-elle elle-même la forme des perforations
-    /// (cellules de Voronoï, rubans des lignes fluides) ? Le canal Taille y
-    /// règle alors la nervure ou la largeur du ruban.
+    /// (cellules de Voronoï ou du maillage, rubans des lignes fluides) ? Le
+    /// canal Taille y règle alors la nervure ou la largeur du ruban.
     pub fn shapes_holes(&self) -> bool {
-        matches!(self, Layout::Voronoi(_) | Layout::Flow(_))
+        matches!(self, Layout::Voronoi(_) | Layout::Flow(_) | Layout::Mesh(_))
     }
 
-    /// Valeur de base du canal Taille : nervure (Voronoï), largeur du ruban
-    /// (lignes fluides), sinon taille de la forme.
+    /// Valeur de base du canal Taille : nervure (Voronoï, maillage), largeur
+    /// du ruban (lignes fluides), sinon taille de la forme.
     pub fn base_size(&self, shape: &Shape) -> f64 {
         match self {
             Layout::Voronoi(l) => l.rib,
+            Layout::Mesh(l) => l.rib,
             Layout::Flow(l) => l.width,
             _ => shape.size,
         }
@@ -589,6 +593,118 @@ impl Default for Voronoi {
     }
 }
 
+/// Cellule du maillage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MeshCell {
+    /// Nid d'abeille : hexagones, côtés plats à gauche et à droite (rangées
+    /// horizontales, comme la grille hexagonale).
+    #[default]
+    Hexagon,
+    Square,
+    /// Triangles équilatéraux alternés (pointe en haut, pointe en bas).
+    Triangle,
+    /// Losanges, grande diagonale horizontale, angle aigu `acute`.
+    Rhombus,
+}
+
+/// Maillage : réseau régulier de cellules dont la perforation est la
+/// cellule réduite d'une demi-nervure de chaque côté et arrondie du congé.
+/// Le pas est le diamètre du cercle inscrit dans la cellule, nervure
+/// comprise : à congé nul, le taux d'ouverture vaut `((pas − nervure) / pas)²`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mesh {
+    pub cell: MeshCell,
+    /// Diamètre du cercle inscrit dans la cellule, nervure comprise (mm) :
+    /// entraxe de deux cellules voisines pour l'hexagone et le carré.
+    pub pitch: f64,
+    /// Nervure entre deux cellules (mm), base du canal Taille.
+    pub rib: f64,
+    /// Rayon des congés (mm) ; le canal Forme le mène jusqu'au cercle inscrit.
+    pub fillet: f64,
+    /// Rotation du réseau (degrés).
+    pub angle: f64,
+    /// Angle aigu du losange (degrés, 30 à 90).
+    pub acute: f64,
+    pub offset_x: f64,
+    pub offset_y: f64,
+}
+
+impl Default for Mesh {
+    fn default() -> Self {
+        Self {
+            cell: MeshCell::Hexagon,
+            pitch: 10.0,
+            rib: 1.5,
+            fillet: 0.5,
+            angle: 0.0,
+            acute: 60.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+        }
+    }
+}
+
+/// Nombre de perforations par anneau de la disposition Rayons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolarCount {
+    /// Le même nombre sur chaque anneau.
+    #[default]
+    Fixed,
+    /// Le nombre double dès que l'écart le long de l'anneau dépasse le
+    /// double de l'écart au premier anneau.
+    Doubling,
+}
+
+/// Orientation des formes de la disposition Rayons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolarOrient {
+    /// Les formes gardent la rotation de la forme.
+    None,
+    /// L'axe de la forme suit le rayon.
+    #[default]
+    Radial,
+    /// L'axe de la forme suit l'anneau.
+    Tangential,
+}
+
+/// Rayons (réseau polaire) : anneaux concentriques dont les perforations
+/// tombent sur des rayons communs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Polar {
+    /// Nombre de rayons au premier anneau (2 à 360).
+    pub spokes: u32,
+    pub count: PolarCount,
+    /// Écart entre deux anneaux (mm), base du canal Espacement.
+    pub pitch: f64,
+    /// Rayon du premier anneau (mm) ; 0 place une perforation au centre.
+    pub start: f64,
+    /// Rotation ajoutée à chaque anneau (degrés) : rayons courbes.
+    pub twist: f64,
+    pub orient: PolarOrient,
+    pub offset_x: f64,
+    pub offset_y: f64,
+}
+
+impl Default for Polar {
+    fn default() -> Self {
+        Self {
+            spokes: 12,
+            count: PolarCount::Doubling,
+            pitch: 8.0,
+            start: 0.0,
+            twist: 0.0,
+            orient: PolarOrient::Radial,
+            offset_x: 0.0,
+            offset_y: 0.0,
+        }
+    }
+}
+
 /// Disposition scriptée : un script Rhai place les germes et déclare ses
 /// curseurs (voir `script`) ; `params` garde la valeur de chaque curseur.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -697,8 +813,8 @@ pub struct Shape {
 
 /// Dispersion : variation aléatoire de chaque perforation, tirée trou par
 /// trou (attachée à la position de son germe) et reproductible par sa
-/// graine. Sans effet sur les cellules de Voronoï et les rubans des lignes
-/// fluides.
+/// graine. Sans effet sur les cellules de Voronoï et du maillage et sur
+/// les rubans des lignes fluides.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Scatter {
