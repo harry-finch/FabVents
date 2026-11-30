@@ -48,26 +48,26 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Rangées de perforations parallèles au contour de la zone utile, y compris un contour libre importé.
 16. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · Spécifiée · jalon v1.3
    Turbulence, ondulation et direction autour d'un centre pour les lignes fluides, avec un semis qui comble les zones vides.
-17. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
-   Documentation utilisateur en français et en anglais, issue du découpage de R-008.
-18. **[R-026 Voronoï étiré](roadmap/items/R-026-voronoi-etire.md)** · Spécifiée · jalon v1.3
+17. **[R-026 Voronoï étiré](roadmap/items/R-026-voronoi-etire.md)** · Spécifiée · jalon v1.3
    Cellules de Voronoï allongées dans une direction (bois, écorce), nervure exacte conservée.
-19. **[R-027 Image : gamma, seuil, niveaux et contours](roadmap/items/R-027-image-gamma-seuil-niveaux-et-contours.md)** · Spécifiée · jalon v1.3
+18. **[R-027 Image : gamma, seuil, niveaux et contours](roadmap/items/R-027-image-gamma-seuil-niveaux-et-contours.md)** · Spécifiée · jalon v1.3
    Réglages de l'image pour des logos lisibles, et mode Contours où la force des bords pilote un canal.
-20. **[R-032 Aperçu en situation sur photo](roadmap/items/R-032-apercu-en-situation-sur-photo.md)** · Spécifiée · jalon v1.3
+19. **[R-032 Aperçu en situation sur photo](roadmap/items/R-032-apercu-en-situation-sur-photo.md)** · Spécifiée · jalon v1.3
    Poser la plaque en perspective sur la photo d'un mur ou d'un meuble, avec la matière, le fond ou un rétroéclairage, et exporter l'image.
-21. **[R-028 Galerie de motifs intégrée](roadmap/items/R-028-galerie-de-motifs-integree.md)** · Spécifiée · jalon v1.3
+20. **[R-028 Galerie de motifs intégrée](roadmap/items/R-028-galerie-de-motifs-integree.md)** · Spécifiée · jalon v1.3
    Une douzaine de motifs prêts à l'emploi dans le menu Fichier, adaptés à la plaque en cours, aussi dans la CLI et le MCP.
-22. **[R-033 Couche de gravure (traits guillochés)](roadmap/items/R-033-couche-de-gravure-traits-guilloches.md)** · Spécifiée · jalon v1.4
+21. **[R-033 Couche de gravure (traits guillochés)](roadmap/items/R-033-couche-de-gravure-traits-guilloches.md)** · Spécifiée · jalon v1.4
    Nouvelle couche de traits gravés sur la plaque, avec masque en cadran, évitement des perforations, exports DXF / SVG / PNG ordonnés et temps de gravure estimé ; premier générateur : Vagues.
-23. **[R-034 Générateurs guillochés et préréglages](roadmap/items/R-034-generateurs-guilloches-et-prereglages.md)** · Spécifiée · jalon v1.4
+22. **[R-034 Générateurs guillochés et préréglages](roadmap/items/R-034-generateurs-guilloches-et-prereglages.md)** · Spécifiée · jalon v1.4
    Rosette, grain d'orge, moiré, rose des vents, soleil, spirales, spirographe et clous de Paris, avec une quinzaine de préréglages et un tirage au hasard reproductible.
-24. **[R-035 Gravure modulée par les contrôleurs (portrait guilloché)](roadmap/items/R-035-gravure-modulee-par-les-controleurs-portrait.md)** · Spécifiée · jalon v1.4
+23. **[R-035 Gravure modulée par les contrôleurs (portrait guilloché)](roadmap/items/R-035-gravure-modulee-par-les-controleurs-portrait.md)** · Spécifiée · jalon v1.4
    Les contrôleurs pilotent l'amplitude, l'écart, la phase et le mélange des traits gravés ; une image module l'amplitude pour un portrait façon billet de banque.
-25. **[R-036 Perforations le long des courbes guillochées](roadmap/items/R-036-perforations-le-long-des-courbes-guillochees.md)** · Spécifiée · jalon v1.4
+24. **[R-036 Perforations le long des courbes guillochées](roadmap/items/R-036-perforations-le-long-des-courbes-guillochees.md)** · Spécifiée · jalon v1.4
    La disposition Chemin prend pour source un générateur guilloché, lié ou non à un calque de gravure, pour des rosettes ou des spirographes de trous.
-26. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
+25. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
    Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
+26. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
+   Documentation utilisateur en français et en anglais, issue du découpage de R-008.
 
 ## Actions à faire
 
