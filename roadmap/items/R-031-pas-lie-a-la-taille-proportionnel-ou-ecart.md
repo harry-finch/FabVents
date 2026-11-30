@@ -2,7 +2,7 @@
 id: R-031
 titre: "Pas lié à la taille (proportionnel ou écart constant)"
 resume: "Le pas suit la taille des trous, en facteur ou avec une nervure constante, pour garder les proportions quand la taille change."
-statut: en-cours
+statut: a-tester
 jalon: v1.1
 cree: 2026-11-30
 maj: 2026-11-30

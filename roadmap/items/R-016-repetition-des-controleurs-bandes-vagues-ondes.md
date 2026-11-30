@@ -2,7 +2,7 @@
 id: R-016
 titre: "Répétition des contrôleurs (bandes, vagues, ondes)"
 resume: "Option qui rend périodique le dégradé d'un contrôleur : ondes concentriques, bandes parallèles ou qui suivent une courbe."
-statut: en-cours
+statut: a-tester
 jalon: v1.1
 cree: 2026-11-30
 maj: 2026-11-30

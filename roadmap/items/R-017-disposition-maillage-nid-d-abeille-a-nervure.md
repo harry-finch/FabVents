@@ -2,7 +2,7 @@
 id: R-017
 titre: "Disposition Maillage (nid d'abeille à nervure réglée)"
 resume: "Réseau de cellules hexagonales, carrées, triangulaires ou en losange où l'on règle la nervure, pas la taille du trou."
-statut: en-cours
+statut: a-tester
 jalon: v1.1
 cree: 2026-11-30
 maj: 2026-11-30

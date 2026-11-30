@@ -147,3 +147,23 @@ v0.6 validée par l'utilisateur.
 ## 2026-11-07 — Ménage du dépôt
 
 Builds retirés (`target/` : 6,5 Go, `ui/dist`, schémas Tauri générés), cache Python versionné par erreur, icônes Windows Store inutilisées, skill `github-upstream-workflow` (propre au fork de FabCAM) ; `.dmg` de la v0.7 gardé dans `dist-desktop/` (hors Git). Le logo n'est plus marqué provisoire ; la CLI s'installe par `cargo install --path crates/fabvents-cli`. Corrigé : `cargo test --workspace` échouait sur un dépôt neuf (l'application de bureau exigeait l'interface construite) ; le script de build pose une page d'attente.
+
+## 2026-11-30 — v1.1 : contrôleurs et réseaux
+
+Feuille de route étendue de R-015 à R-037 après l'examen de HoleSnap, MuralDXF et Guilloché Atelier ; spécifications validées par l'utilisateur, développement délégué lot par lot à des agents (skill `chef-orchestre`), chaque lot contrôlé (tests, clippy, `npm run check`) et commité par l'orchestrateur.
+
+**Choix.**
+- Format de projet v6 relevé une fois pour toute la série v1.1 à v1.4 ; nouveaux champs optionnels, non écrits à leur valeur par défaut. `pipeline::fingerprint` (FNV-1a au micron) et 18 empreintes de projets v1.0 figées par test : toute option désactivée doit rendre la géométrie de la v1.0.
+- Bruit de Perlin maison (aucune dépendance, aucune fonction transcendante), identique en natif et en WebAssembly (empreintes comparées par Node). Dispersion tirée par position, après les canaux.
+- Répétition : onde × atténuation, la portée reste l'enveloppe ; créneau centré sur la crête. Crêtes en aperçu par *marching squares*.
+- Triangles alternés : pavage exact seulement en grille carrée en damier (ADR-0012) — écart à la spécification, noté dans R-019.
+- Maillage : pas = diamètre du cercle inscrit nervure comprise ; cellule réduite par homothétie autour du centre inscrit puis arrondie : âme + arrondi exacts (ADR-0009).
+- Âmes en arc de cercle et en lentille (ADR-0005) : anneau à ponts (un trou par arc), feuille ; coins rentrants vifs ; ellipse en biarcs à 0,002 mm.
+- Spirale logarithmique, anneaux polygonaux (pas entre côtés parallèles), grille ondulée à pas curviligne (table d'abscisse curviligne, Simpson) : ADR-0013.
+- Pas lié à la taille : diamètre du cercle circonscrit comme référence, espacement local lu à la taille locale (ADR-0014).
+
+**Vérification.** 247 tests ; FreeCAD relit les STEP du maillage, des rayons et des six formes (un solide valide chacun). Extension Chrome indisponible : interface contrôlée par captures de Chrome sans fenêtre piloté en CDP (1440 et 1100 px, thèmes sombre et clair).
+
+**Défauts corrigés pendant la vérification.** Contrôles segmentés qui débordaient du panneau (spirale, rayons) et barre de défilement horizontale : boutons dimensionnés à leur texte, sélecteurs longs en pleine largeur ; libellés tronqués raccourcis (« Pas radial », « Pointes », « Bras », « Anneau », « Largeur pont »).
+
+**Non fait.** Vérifications de l'utilisateur (actions FabBoard), découpes réelles.

@@ -1,6 +1,6 @@
 # État du projet
 
-**Jalon** : **v1.0 — publication** en préparation (R-008) : version 1.0.0, workflow de release sur tag (`.github/workflows/release.yml`), notes dans `RELEASE-NOTES.md`. Release `v1.0.0` en brouillon sur GitHub : installeurs Windows (`.exe`, `.msi`) et Linux (`.AppImage`, `.deb`) construits par le workflow ; le `.dmg` macOS est construit en local et joint à la main, le runner macOS du workflow étant refusé (« macos-14-arm64-us-default is not supported »). Non vérifié : lancement des installeurs. La v0.7 est livrée pour essai (07/11/2026). v0.1 à v0.6 validées par l'utilisateur. Prochain jalon : v1.0 (publication), voir [ROADMAP.md](ROADMAP.md).
+**Jalon** : **v1.1 — contrôleurs et réseaux** développée (30/11/2026), à tester (actions dans FabBoard) ; v1.2 à v1.4 (générateurs organiques, raffinements et galerie, gravure et guilloché) en cours de développement, voir [ROADMAP.md](ROADMAP.md). v1.0 (publication, R-008) : release `v1.0.0` en brouillon sur GitHub, installeurs à vérifier. v0.1 à v0.6 validées, v0.7 livrée pour essai.
 
 | Élément | État |
 | --- | --- |
@@ -15,8 +15,9 @@
 | Dispositions v0.5 | **Voronoï** (taille des cellules, nervure, congé, relaxation de Lloyd pondérée, tirage) ; **lignes fluides** (écart, largeur, direction, bouts ronds ou plats) ; canaux Taille, Espacement et Angle repris (nervure / largeur, densité / écart, direction) |
 | Formes v0.6 | **Forme dessinée** (atelier : calques union / soustraction, primitives cotées, nœuds, Bézier, congés, symétries miroir et radiale, réponse au canal Taille, pivot, import SVG / DXF) ; **canal Forme** (touche 6) : morphing vers une forme cible simple ou dessinée |
 | Automatisation v0.7 | **Viser un taux d'ouverture** (Mesures : taille ou espacement, nervure mini respectée, meilleur réglage signalé) ; **préréglages** (Fichier : bibliothèque du poste, import / export, adaptés à la plaque en cours) ; disposition **Script** (Rhai, curseurs déclarés par le script) ; binaire **`fabvents`** (info, export, solve, template, serveur **MCP**) ; **application de bureau** Tauri (fenêtres natives, enregistrement sur place, fichiers récents) |
-| Fichiers | Format de projet v5 ; v1 à v4 se lisent tels quels |
-| Tests | `cargo test --workspace` : 151 tests verts ; clippy : 0 avertissement ; `npm run check` : 0 erreur ; `npm run build` |
+| Motifs v1.1 | Contrôleur **Bruit** (Perlin, octaves, graine) et **dispersion** trou par trou ; **répétition** des contrôleurs (bandes, vagues, ondes) ; **alternance** de grille (damier, rangées, colonnes ; triangles pavés) ; dispositions **Maillage** (nid d'abeille à nervure réglée, contours exacts) et **Rayons** (réseau polaire, doublement, torsion) ; formes **anneau à ponts, losange, croix, chevron, ellipse, feuille** (arcs exacts) ; **spirale logarithmique**, **anneaux polygonaux**, **grille ondulée** ; **pas lié à la taille** (proportionnel ou écart constant) |
+| Fichiers | Format de projet v6 ; v1 à v5 se lisent tels quels (empreintes de géométrie de la v1.0 figées par test) |
+| Tests | `cargo test --workspace` : 247 tests verts ; clippy : 0 avertissement ; `npm run check` : 0 erreur ; `npm run build` |
 | Vérifié | Navigateur : solveur (30 % hors d'atteinte → 25,9 % au mieux, nervure 1 mm), préréglage enregistré puis appliqué à une plaque 240 × 120 (pas × √2), script d'exemple et ses trois curseurs, exports toujours téléchargés. CLI : gabarit, solveur, exports SVG / STEP / PNG, session MCP réelle sur stdio. FreeCAD : STEP des jalons précédents |
 | Non vérifié | STEP dans Fusion 360, PrusaSlicer, SolidWorks ; DXF réels importés ; exports relus dans LightBurn ; découpe et impression d'une pièce |
 
@@ -37,4 +38,4 @@
 
 ## À suivre
 
-Actions en attente : A-001 (tester la v0.7 : application de bureau et serveur MCP), A-002 (importer un STEP dans Fusion 360 et PrusaSlicer). Ensuite : la v1.0, voir R-008 et R-009 dans [ROADMAP.md](ROADMAP.md).
+Actions en attente dans FabBoard : vérifications de la v1.1 (R-015 à R-020, R-029 à R-031), de la v1.0 (R-008) et de la v0.7. Développement en cours : v1.2 (R-021 Turing, R-022 nervures, R-023 Truchet, R-024 le long du contour), puis v1.3 et v1.4, voir [ROADMAP.md](ROADMAP.md).

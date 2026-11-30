@@ -2,7 +2,7 @@
 id: R-029
 titre: "Spirale logarithmique et anneaux polygonaux"
 resume: "Spirale qui s'ouvre de plus en plus vite, avec un espacement autosimilaire possible, et anneaux carrés, hexagonaux ou polygonaux."
-statut: en-cours
+statut: a-tester
 jalon: v1.1
 cree: 2026-11-30
 maj: 2026-11-30

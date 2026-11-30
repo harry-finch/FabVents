@@ -2,7 +2,7 @@
 id: R-019
 titre: "Alternance en damier sur la grille"
 resume: "Rotation et décalage alternés une case sur deux, par rangée ou par colonne : vannerie de fentes, triangles alternés."
-statut: en-cours
+statut: a-tester
 jalon: v1.1
 cree: 2026-11-30
 maj: 2026-11-30

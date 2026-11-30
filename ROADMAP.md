@@ -18,23 +18,23 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 
 1. **[R-008 v1.0 — Publication : builds et release GitHub](roadmap/items/R-008-v1-0-installeurs-signes-documentation-et-tests.md)** · À tester · jalon v1.0
    Release GitHub v1.0.0 en brouillon : application de bureau pour macOS (Apple Silicon), Windows et Linux, construite par un workflow sur tag, installeurs non signés.
-2. **[R-015 Contrôleur Bruit et dispersion](roadmap/items/R-015-controleur-bruit.md)** · En cours · jalon v1.1
+2. **[R-015 Contrôleur Bruit et dispersion](roadmap/items/R-015-controleur-bruit.md)** · À tester · jalon v1.1
    Un contrôleur Bruit qui fait varier doucement taille, espacement, angle ou forme sur toute la plaque, et une dispersion aléatoire trou par trou, reproductibles par leur graine.
-3. **[R-016 Répétition des contrôleurs (bandes, vagues, ondes)](roadmap/items/R-016-repetition-des-controleurs-bandes-vagues-ondes.md)** · En cours · jalon v1.1
+3. **[R-016 Répétition des contrôleurs (bandes, vagues, ondes)](roadmap/items/R-016-repetition-des-controleurs-bandes-vagues-ondes.md)** · À tester · jalon v1.1
    Option qui rend périodique le dégradé d'un contrôleur : ondes concentriques, bandes parallèles ou qui suivent une courbe.
-4. **[R-019 Alternance en damier sur la grille](roadmap/items/R-019-alternance-en-damier-sur-la-grille.md)** · En cours · jalon v1.1
+4. **[R-019 Alternance en damier sur la grille](roadmap/items/R-019-alternance-en-damier-sur-la-grille.md)** · À tester · jalon v1.1
    Rotation et décalage alternés une case sur deux, par rangée ou par colonne : vannerie de fentes, triangles alternés.
-5. **[R-017 Disposition Maillage (nid d'abeille à nervure réglée)](roadmap/items/R-017-disposition-maillage-nid-d-abeille-a-nervure.md)** · En cours · jalon v1.1
+5. **[R-017 Disposition Maillage (nid d'abeille à nervure réglée)](roadmap/items/R-017-disposition-maillage-nid-d-abeille-a-nervure.md)** · À tester · jalon v1.1
    Réseau de cellules hexagonales, carrées, triangulaires ou en losange où l'on règle la nervure, pas la taille du trou.
-6. **[R-018 Disposition Rayons (réseau polaire)](roadmap/items/R-018-disposition-rayons-reseau-polaire.md)** · En cours · jalon v1.1
+6. **[R-018 Disposition Rayons (réseau polaire)](roadmap/items/R-018-disposition-rayons-reseau-polaire.md)** · À tester · jalon v1.1
    Anneaux dont les perforations sont alignées sur des rayons, nombre fixe ou doublé, avec torsion : grilles de haut-parleur et rosaces.
-7. **[R-020 Nouvelles formes : anneau à ponts, losange, croix, chevron, ellipse, feuille](roadmap/items/R-020-nouvelles-formes-anneau-a-ponts-losange-croix.md)** · En cours · jalon v1.1
+7. **[R-020 Nouvelles formes : anneau à ponts, losange, croix, chevron, ellipse, feuille](roadmap/items/R-020-nouvelles-formes-anneau-a-ponts-losange-croix.md)** · À tester · jalon v1.1
    Six formes simples de plus, à contours exacts ; l'anneau est interrompu par des ponts pour que son centre tienne.
-8. **[R-029 Spirale logarithmique et anneaux polygonaux](roadmap/items/R-029-spirale-logarithmique-et-anneaux-polygonaux.md)** · En cours · jalon v1.1
+8. **[R-029 Spirale logarithmique et anneaux polygonaux](roadmap/items/R-029-spirale-logarithmique-et-anneaux-polygonaux.md)** · À tester · jalon v1.1
    Spirale qui s'ouvre de plus en plus vite, avec un espacement autosimilaire possible, et anneaux carrés, hexagonaux ou polygonaux.
-9. **[R-030 Grille ondulée](roadmap/items/R-030-grille-ondulee.md)** · En cours · jalon v1.1
+9. **[R-030 Grille ondulée](roadmap/items/R-030-grille-ondulee.md)** · À tester · jalon v1.1
    Les rangées de la grille suivent une sinusoïde (amplitude, longueur d'onde, déphasage), à pas constant le long de la vague.
-10. **[R-031 Pas lié à la taille (proportionnel ou écart constant)](roadmap/items/R-031-pas-lie-a-la-taille-proportionnel-ou-ecart.md)** · En cours · jalon v1.1
+10. **[R-031 Pas lié à la taille (proportionnel ou écart constant)](roadmap/items/R-031-pas-lie-a-la-taille-proportionnel-ou-ecart.md)** · À tester · jalon v1.1
    Le pas suit la taille des trous, en facteur ou avec une nervure constante, pour garder les proportions quand la taille change.
 11. **[R-021 Disposition Labyrinthe de Turing](roadmap/items/R-021-disposition-labyrinthe-de-turing.md)** · Spécifiée · jalon v1.2
    Labyrinthes, empreintes et bandes par réaction-diffusion, orientés et mis à l'échelle localement par les contrôleurs.
@@ -75,6 +75,20 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 - [ ] [A-007](roadmap/actions/A-007-installer-et-ouvrir-la-v1-0-0-sur-windows.md) Installer et ouvrir la v1.0.0 sur Windows (tester, R-008)
 - [ ] [A-008](roadmap/actions/A-008-installer-et-ouvrir-la-v1-0-0-sur-linux.md) Installer et ouvrir la v1.0.0 sur Linux (tester, R-008)
 - [ ] [A-009](roadmap/actions/A-009-relire-les-notes-de-release-v1-0-0-et-lever-le.md) Relire les notes de release v1.0.0 et lever le brouillon (valider, R-008)
+- [ ] [A-010](roadmap/actions/A-010-appliquer-un-bruit-sur-la-taille-d-une-grille.md) Appliquer un bruit sur la taille d'une grille hexagonale et juger le rendu organique. (tester, R-015)
+- [ ] [A-011](roadmap/actions/A-011-piloter-l-angle-de-fentes-par-un-bruit-et-juger.md) Piloter l'angle de fentes par un bruit et juger le rendu. (tester, R-015)
+- [ ] [A-012](roadmap/actions/A-012-disperser-l-angle-et-la-position-d-une-grille-de.md) Disperser l'angle et la position d'une grille de feuilles et juger le rendu. (tester, R-015)
+- [ ] [A-013](roadmap/actions/A-013-creer-des-bandes-alternees-de-fentes.md) Créer des bandes alternées de fentes horizontales et verticales avec une ligne prolongée en créneau, et juger le résultat. (tester, R-016)
+- [ ] [A-014](roadmap/actions/A-014-creer-des-ondes-concentriques-de-taille-autour-d.md) Créer des ondes concentriques de taille autour d'un point, et juger le résultat. (tester, R-016)
+- [ ] [A-015](roadmap/actions/A-015-faire-un-nid-d-abeille-sur-un-gabarit-de.md) Faire un nid d'abeille sur un gabarit de ventilateur de 120 mm et juger le rendu. (tester, R-017)
+- [ ] [A-016](roadmap/actions/A-016-decouper-ou-imprimer-une-petite-plaque-en.md) Découper ou imprimer une petite plaque en maillage et vérifier la nervure à l'atelier. (tester, R-017)
+- [ ] [A-017](roadmap/actions/A-017-dessiner-une-grille-de-haut-parleur-de-100-mm-en.md) Dessiner une grille de haut-parleur de 100 mm en mode Doublement et juger le rendu. (tester, R-018)
+- [ ] [A-018](roadmap/actions/A-018-composer-une-vannerie-de-fentes-et-une-mosaique.md) Composer une vannerie de fentes et une mosaïque de triangles alternés, et juger le rendu. (tester, R-019)
+- [ ] [A-019](roadmap/actions/A-019-essayer-les-six-formes-sur-une-grille-et-juger.md) Essayer les six formes sur une grille et juger leur dessin. (tester, R-020)
+- [ ] [A-020](roadmap/actions/A-020-decouper-une-plaque-d-anneaux-a-ponts-et.md) Découper une plaque d'anneaux à ponts et vérifier que les ponts tiennent. (tester, R-020)
+- [ ] [A-021](roadmap/actions/A-021-composer-une-spirale-logarithmique-autosimilaire.md) Composer une spirale logarithmique autosimilaire et des anneaux carrés sur une plaque carrée, et juger le rendu. (tester, R-029)
+- [ ] [A-022](roadmap/actions/A-022-composer-une-grille-de-fentes-ondulees-et.md) Composer une grille de fentes ondulées et orientées et juger le rendu. (tester, R-030)
+- [ ] [A-023](roadmap/actions/A-023-regler-une-grille-en-ecart-constant-faire-varier.md) Régler une grille en écart constant, faire varier la taille et vérifier que la nervure reste celle demandée. (tester, R-031)
 
 ## Livré
 
