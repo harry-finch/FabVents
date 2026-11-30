@@ -13,7 +13,8 @@ pub fn read_project(text: &str) -> Result<Project, String> {
     Project::from_json(text).map_err(|e| format!("projet illisible ({})", e.code()))
 }
 
-/// Mesures, statistiques et messages du moteur.
+/// Mesures, statistiques, messages du moteur et empreinte de la géométrie
+/// (la même que celle de l'interface, calculée en WebAssembly).
 pub fn report(project: &Project) -> Value {
     let mut pl = Pipeline::new();
     let f = pl.compute(project);
@@ -21,6 +22,7 @@ pub fn report(project: &Project) -> Value {
         "metrics": f.metrics,
         "stats": f.stats,
         "issues": f.issues,
+        "fingerprint": f.fingerprint(),
         "plate": { "width": project.plate.extent().x, "height": project.plate.extent().y, "thickness": project.plate.thickness },
     })
 }
@@ -132,10 +134,11 @@ Partez d'un projet existant (outil `fabvents_new_project`) et modifiez seulement
   - `voronoi` : `spacing` (taille des cellules), `relax`, `seed`, `rib` (nervure), `fillet` ;
   - `flow` : `spacing` (écart des lignes), `angle`, `width` (rubans), `ends` (`round`, `flat`) ;
   - `script` : `source` (script Rhai qui renvoie des points), `params` (curseurs).
-- `shape` : `kind` (`{"type":"circle"}`, `{"type":"rectangle","aspect","corner"}`, `{"type":"polygon","sides"}`, `{"type":"star","points","inner"}`, `{"type":"slot","aspect"}`, `{"type":"custom","layers":[…],"pivot":{x,y}}`), `size` (mm), `rotation`, `morph` (forme cible du canal Forme).
+- `shape` : `kind` (`{"type":"circle"}`, `{"type":"rectangle","aspect","corner"}`, `{"type":"polygon","sides"}`, `{"type":"star","points","inner"}`, `{"type":"slot","aspect"}`, `{"type":"custom","layers":[…],"pivot":{x,y}}`), `size` (mm), `rotation`, `morph` (forme cible du canal Forme), `scatter` (dispersion trou par trou, après les canaux : `{"size": part (0,2 = ± 20 %, < 1), "angle": ± degrés, "position": ± mm, "seed"}` ; sans effet en Voronoï et lignes fluides).
 - `edge` : `center`, `whole` (trous entiers seulement), `clip` (découpe au bord).
 - `fabrication` : `min_size`, `min_bridge` (nervure mini), `draft` (dépouille STEP, degrés), `tiles` ([colonnes, rangées] de l'export STEP).
-- `controllers` : `[{ "id", "geometry": {"type":"point","at":{x,y}} | {"type":"line","a","b"} | {"type":"circle","center","radius"} | …, "size"|"spacing"|"angle"|"morph": {"reach": mm, "target": valeur} }]`. Près du contrôleur, le canal va vers `target` (taille en mm, espacement en mm, angle en degrés, morphing de 0 à 1).
+- `controllers` : `[{ "id", "geometry": {"type":"point","at":{x,y}} | {"type":"line","a","b"} | {"type":"circle","center","radius"} | {"type":"noise","scale","octaves","seed","offset":{x,y}} | …, "size"|"spacing"|"angle"|"morph": {"reach": mm, "target": valeur} }]`. Près du contrôleur, le canal va vers `target` (taille en mm, espacement en mm, angle en degrés, morphing de 0 à 1).
+- Contrôleur Bruit (`noise`) : bruit lissé sur toute la plaque, sans portée (`reach` ignoré) ; `scale` = taille des motifs (mm, > 0), `octaves` de 1 à 6 ; ses maxima atteignent `target`. Options de l'influence : `contrast` (1 par défaut), `invert` (minima vers la cible), `hard_edge` (seuil), `symmetric` (angle : de `target` à son opposé), `step`, `cull`.
 - `features` : trous de fixation et zones réservées `[{ "id", "shape": {"type":"circle","center","diameter"} | {"type":"rectangle",…}, "cut": true|false, "clearance" }]`.
 
 Le moteur ne corrige jamais une valeur : lisez `issues` (code, gravité, champ). Une erreur empêche le calcul ; `bridge.thin` signale des nervures plus fines que `min_bridge`.

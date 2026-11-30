@@ -13,7 +13,7 @@
   import { tip } from '../lib/tip';
   import { fmtArea, fmtLen, num, pct } from '../lib/format';
   import { issueText } from '../lib/issues';
-  import { isClosed, isOpenPath } from '../lib/geometry';
+  import { isClosed, isField, isOpenPath } from '../lib/geometry';
   import { baseAngle, baseSize, baseSizeField, baseSpacing, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side } from '../lib/types';
 
   const key = $derived(store.selection);
@@ -72,7 +72,7 @@
     editCtrl((c) => {
       if (on) {
         c[ch] = store.defaultInfluence(ch);
-        if (c.geometry.type === 'image') c[ch]!.reach = 1;
+        if (isField(c.geometry)) c[ch]!.reach = 1;
       } else delete c[ch];
     }, `${ch}.toggle`);
     if (!on && ch === store.channel) store.select(null);
@@ -215,6 +215,47 @@
           onchange={(v) => setGeom((x) => (x.type === 'image' ? { ...x, height: v, width: (x.width * v) / x.height } : x), 'h')}
         />
         <p class="muted">{t('ctrl.imageInfo', { w: g.raster.width, h: g.raster.height })}</p>
+      {:else if g.type === 'noise'}
+        <p class="muted">{t('ctrl.noise.info')}</p>
+        <NumField
+          label={t('ctrl.noise.scale')}
+          hint={t('ctrl.noise.scaleHint')}
+          field={`controllers.${ctrl?.id}.geometry.scale`}
+          min={0}
+          value={g.scale}
+          onchange={(v) => setGeom((x) => (x.type === 'noise' ? { ...x, scale: v } : x), 'scale')}
+        />
+        <NumField
+          label={t('ctrl.noise.octaves')}
+          hint={t('ctrl.noise.octavesHint')}
+          kind="count"
+          field={`controllers.${ctrl?.id}.geometry.octaves`}
+          min={1}
+          max={6}
+          value={g.octaves}
+          onchange={(v) => setGeom((x) => (x.type === 'noise' ? { ...x, octaves: Math.round(v) } : x), 'octaves')}
+        />
+        <Field label={t('ctrl.noise.seed')} hint={t('ctrl.noise.seedHint')}>
+          <span class="val tabular">{g.seed}</span>
+          <button
+            class="btn quiet grow-right"
+            type="button"
+            use:tip={t('ctrl.reroll')}
+            onclick={() => setGeom((x) => (x.type === 'noise' ? { ...x, seed: (x.seed % 99999) + 1 } : x), 'seed')}><Dices size={14} /> {t('ctrl.rerollShort')}</button
+          >
+        </Field>
+        <NumField
+          label={t('ctrl.noise.offsetX')}
+          hint={t('ctrl.noise.offsetHint')}
+          value={g.offset?.x ?? 0}
+          onchange={(v) => setGeom((x) => (x.type === 'noise' ? { ...x, offset: { x: v, y: x.offset?.y ?? 0 } } : x), 'ox')}
+        />
+        <NumField
+          label={t('ctrl.noise.offsetY')}
+          hint={t('ctrl.noise.offsetHint')}
+          value={g.offset?.y ?? 0}
+          onchange={(v) => setGeom((x) => (x.type === 'noise' ? { ...x, offset: { x: x.offset?.x ?? 0, y: v } } : x), 'oy')}
+        />
       {/if}
 
       {#if feat}
@@ -274,7 +315,8 @@
     {#if ctrl}
       {#each channels as ch (ch)}
         {@const inf = ctrl[ch]}
-        {@const image = ctrl.geometry.type === 'image'}
+        {@const image = isField(ctrl.geometry)}
+        {@const noise = ctrl.geometry.type === 'noise'}
         <Section id={`controller.${ch}`} title={t(`channels.${ch}`)}>
           {#snippet actions()}
             <label class="check small" use:tip={t('ctrl.actsOnHint')}>
@@ -303,8 +345,18 @@
               <button class="btn quiet icon" type="button" aria-label={t('ctrl.unifyTarget')} use:tip={t('ctrl.unifyTarget')} onclick={() => store.unify(ch, 'target', inf.target)}><Equal size={14} /></button>
             </div>
             {#if image}
-              <NumField label={t('ctrl.contrast')} hint={t('ctrl.contrastHint')} kind="plain" step={0.1} min={0} max={20} value={inf.contrast ?? 1} onchange={(v) => editInf(ch, (i) => (i.contrast = v), 'contrast')} />
-              <label class="check" use:tip={t('ctrl.invertHint')}>
+              <NumField
+                label={t('ctrl.contrast')}
+                hint={noise ? t('ctrl.noise.contrastHint') : t('ctrl.contrastHint')}
+                kind="plain"
+                step={0.1}
+                min={0}
+                max={20}
+                field={`controllers.${ctrl.id}.${ch}.contrast`}
+                value={inf.contrast ?? 1}
+                onchange={(v) => editInf(ch, (i) => (i.contrast = v), 'contrast')}
+              />
+              <label class="check" use:tip={noise ? t('ctrl.noise.invertHint') : t('ctrl.invertHint')}>
                 <input
                   type="checkbox"
                   checked={!!inf.invert}
@@ -316,7 +368,7 @@
                 {t('ctrl.invert')}
               </label>
             {/if}
-            <label class="check" use:tip={image ? t('ctrl.thresholdHint') : t('ctrl.hardEdgeHint')}>
+            <label class="check" use:tip={noise ? t('ctrl.noise.thresholdHint') : image ? t('ctrl.thresholdHint') : t('ctrl.hardEdgeHint')}>
               <input
                 type="checkbox"
                 checked={inf.hard_edge}
@@ -328,7 +380,7 @@
               {image ? t('ctrl.threshold') : t('ctrl.hardEdge')}
             </label>
             {#if ch === 'angle'}
-              <label class="check" use:tip={t('ctrl.symmetricHint')}>
+              <label class="check" use:tip={noise ? t('ctrl.noise.symmetricHint') : t('ctrl.symmetricHint')}>
                 <input
                   type="checkbox"
                   checked={!!inf.symmetric}

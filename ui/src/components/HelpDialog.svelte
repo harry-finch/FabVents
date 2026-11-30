@@ -11,6 +11,7 @@
     ['L', 'help.keys.line'],
     ['C', 'help.keys.curve'],
     ['I', 'help.keys.image'],
+    ['N', 'help.keys.noise'],
     ['R', 'help.keys.ruler'],
     ['1 – 6', 'help.keys.channel'],
     ['F', 'help.keys.fit'],

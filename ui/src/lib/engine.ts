@@ -105,6 +105,11 @@ export class EngineClient {
     return this.#call({ kind: 'preview', shape });
   }
 
+  /** Aperçu d'un contrôleur sans portée (niveaux 0 à 1, ligne du haut d'abord) sur la plaque. */
+  controllerPreview(controller: string, channel: string, width: number, height: number, cols: number, rows: number): Promise<Float32Array> {
+    return this.#call<Float32Array>({ kind: 'controller-preview', controller, channel, width, height, cols, rows });
+  }
+
   /** Projet d'un gabarit de grille de ventilateur. */
   fanTemplate(size: number): Promise<string> {
     return this.#call({ kind: 'template', size });

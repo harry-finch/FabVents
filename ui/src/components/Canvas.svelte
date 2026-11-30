@@ -18,9 +18,9 @@
   import { theme } from '../lib/theme.svelte';
   import { t } from '../lib/i18n.svelte';
   import { fmtLen, numTrim, pct } from '../lib/format';
-  import { add, angleOf, dist, distSeg, dragPart, handles, insideImage, outline, reachAnchor, round2, sub, distanceTo } from '../lib/geometry';
+  import { add, angleOf, dist, distSeg, dragPart, handles, insideImage, isField, outline, reachAnchor, round2, sub, distanceTo } from '../lib/geometry';
   import { rasterCanvas } from '../lib/image';
-  import type { CtrlGeometry, Feature, FrameData, Tab, Vec2 } from '../lib/types';
+  import type { Controller, CtrlGeometry, Feature, FrameData, Tab, Vec2 } from '../lib/types';
 
   type Hit = { key: ItemKey; part: string };
   type Drag =
@@ -109,6 +109,64 @@
     colors = Object.fromEntries(TOKENS.map((k) => [k, cs.getPropertyValue(`--${k}`).trim()]));
   }
 
+  // ---- Aperçu du bruit sélectionné : niveaux calculés par le moteur,
+  // rendus entre deux jetons du thème (sans influence → valeur cible).
+
+  /** Plus grand côté de l'aperçu (échantillons). */
+  const PREVIEW_SIDE = 240;
+  let noiseView = $state.raw<{ id: number; key: string; img: HTMLCanvasElement } | null>(null);
+  let noiseSeq = 0;
+
+  /** Composantes RVB d'une couleur CSS (jeton), par un canevas d'un pixel. */
+  function rgbOf(color: string): [number, number, number] {
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2]];
+  }
+
+  $effect(() => {
+    void theme.applied;
+    const c = store.selectedController;
+    const ch = store.channel;
+    const ext = store.plateExtent();
+    if (!c || c.geometry.type !== 'noise' || !ch || !c[ch] || !(ext.x > 0 && ext.y > 0)) {
+      noiseView = null;
+      return;
+    }
+    const snap = $state.snapshot(c) as Controller;
+    const key = JSON.stringify([snap.geometry, snap[ch], ch, ext, theme.applied]);
+    if (untrack(() => noiseView?.key) === key) return;
+    const k = PREVIEW_SIDE / Math.max(ext.x, ext.y);
+    const cols = Math.max(1, Math.round(ext.x * k));
+    const rows = Math.max(1, Math.round(ext.y * k));
+    const seq = ++noiseSeq;
+    store
+      .controllerPreview(snap, ch, cols, rows)
+      .then((levels) => {
+        if (seq !== noiseSeq || levels.length !== cols * rows) return;
+        const cs = getComputedStyle(document.documentElement);
+        const lo = rgbOf(cs.getPropertyValue('--noise-low').trim());
+        const hi = rgbOf(cs.getPropertyValue('--noise-high').trim());
+        const img = document.createElement('canvas');
+        img.width = cols;
+        img.height = rows;
+        const ctx = img.getContext('2d')!;
+        const data = ctx.createImageData(cols, rows);
+        for (let i = 0; i < levels.length; i++) {
+          const w = levels[i];
+          for (let j = 0; j < 3; j++) data.data[4 * i + j] = lo[j] + (hi[j] - lo[j]) * w;
+          data.data[4 * i + 3] = 255;
+        }
+        ctx.putImageData(data, 0, 0);
+        noiseView = { id: snap.id, key, img };
+      })
+      .catch(() => {});
+  });
+
   // ---- Dessin
 
   interface Scene {
@@ -125,6 +183,8 @@
     ruler: { a: Vec2; b: Vec2 } | null;
     units: 'mm' | 'in';
     extent: Vec2;
+    /** Aperçu du bruit sélectionné (le précédent reste affiché pendant le calcul du suivant). */
+    noise: HTMLCanvasElement | null;
   }
 
   let raf = 0;
@@ -147,6 +207,7 @@
       ruler: ruler ? { a: { ...ruler.a }, b: { ...ruler.b } } : null,
       units: store.units,
       extent: store.plateExtent(),
+      noise: noiseView && store.selection?.kind === 'ctrl' && noiseView.id === store.selection.id ? noiseView.img : null,
     };
     void view.scale;
     void view.ox;
@@ -189,6 +250,19 @@
       ctx.lineWidth = 1;
       ctx.strokeStyle = colors['plate-edge'];
       ctx.stroke();
+    }
+
+    // Bruit du contrôleur sélectionné, sur la plaque, sous les perforations.
+    if (f && scene.noise && f.outline.length >= 6) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(X(f.outline[0]), Y(f.outline[1]));
+      for (let i = 2; i < f.outline.length; i += 2) ctx.lineTo(X(f.outline[i]), Y(f.outline[i + 1]));
+      ctx.closePath();
+      ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(scene.noise, X(0), Y(scene.extent.y), scene.extent.x * s, scene.extent.y * s);
+      ctx.restore();
     }
 
     // Images des contrôleurs du canal, sous les perforations.
@@ -348,7 +422,7 @@
     const o = outline(g);
 
     // Portée.
-    if (inf && g.type !== 'image') {
+    if (inf && !isField(g)) {
       const fill = sel ? colors['ctrl-active-fill'] : colors['ctrl-reach-fill'];
       const stroke = sel ? colors['ctrl-active'] : colors['ctrl-reach'];
       const r = inf.reach * s;
@@ -441,7 +515,8 @@
       ctx.fillRect(r.x - 4, r.y - 4, 8, 8);
       ctx.strokeRect(r.x - 4, r.y - 4, 8, 8);
     }
-    const anchor = toScreen(handles(g)[0]?.pos ?? { x: 0, y: 0 });
+    // Bruit (sans poignée) : étiquette au coin haut gauche de la plaque.
+    const anchor = toScreen(g.type === 'noise' ? { x: 0, y: scene.extent.y } : (handles(g)[0]?.pos ?? { x: 0, y: 0 }));
     const label = scene.tab === 'angle' ? `${numTrim(inf.target, 1)}°` : scene.tab === 'morph' ? pct(inf.target * 100) : fmtLen(inf.target, scene.units, 2);
     tag(ctx, label, anchor.x + 10, anchor.y - 22);
   }

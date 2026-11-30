@@ -159,6 +159,7 @@ impl Engine {
             "stats": frame.stats,
             "issues": frame.issues,
             "sliders": frame.sliders,
+            "fingerprint": frame.fingerprint(),
             "stages": self.pipeline.last_runs,
         })
         .to_string();
@@ -299,6 +300,43 @@ pub fn shape_preview(shape_json: &str) -> Result<String, JsError> {
     )
 }
 
+/// Aperçu d'un contrôleur sans portée (bruit) sur un canal : `cols × rows`
+/// niveaux de 0 à 1 (ligne du haut d'abord) sur le rectangle de coin bas
+/// gauche (`x`, `y`) et de `width` × `height` mm. Vide si le contrôleur
+/// n'agit pas sur le canal.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn controller_preview(
+    controller_json: &str,
+    channel: &str,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    cols: u32,
+    rows: u32,
+) -> Result<Vec<f32>, JsError> {
+    use fabvents_core::project::{Channel, Controller};
+    let ctrl: Controller =
+        serde_json::from_str(controller_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let ch = match channel {
+        "spacing" => Channel::Spacing,
+        "angle" => Channel::Angle,
+        "morph" => Channel::Morph,
+        _ => Channel::Size,
+    };
+    // Au plus 512 × 512 échantillons.
+    let (cols, rows) = (cols.clamp(1, 512) as usize, rows.clamp(1, 512) as usize);
+    Ok(fabvents_core::field::preview(
+        &ctrl,
+        ch,
+        fabvents_core::Vec2::new(x, y),
+        fabvents_core::Vec2::new(width, height),
+        cols,
+        rows,
+    ))
+}
+
 /// Script de départ d'une disposition scriptée.
 #[wasm_bindgen]
 pub fn script_example() -> String {
@@ -398,6 +436,29 @@ mod tests {
         let imported: serde_json::Value =
             serde_json::from_str(&import_outline(&svg).unwrap()).unwrap();
         assert!((imported["width"].as_f64().unwrap() - 120.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn report_carries_the_geometry_fingerprint() {
+        let mut e = Engine::new();
+        let d = e.compute(&example_project()).unwrap();
+        let report: serde_json::Value = serde_json::from_str(&d.report()).unwrap();
+        let mut pl = Pipeline::new();
+        let p = Project::example();
+        assert_eq!(report["fingerprint"], pl.compute(&p).fingerprint());
+    }
+
+    #[test]
+    fn noise_preview_is_exposed() {
+        let c = r#"{"id":1,"geometry":{"type":"noise","scale":20,"octaves":3,"seed":2},"size":{"reach":0,"target":7}}"#;
+        let v = controller_preview(c, "size", 0.0, 0.0, 100.0, 50.0, 40, 20).unwrap();
+        assert_eq!(v.len(), 800);
+        assert!(v.iter().all(|x| (0.0..=1.0).contains(x)));
+        assert!(
+            controller_preview(c, "angle", 0.0, 0.0, 100.0, 50.0, 40, 20)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

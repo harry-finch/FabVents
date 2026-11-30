@@ -2,8 +2,9 @@
 //!
 //! Chaque contrôleur donne un poids `w ∈ [0, 1]` : 1 sur le contrôleur, 0 à
 //! sa portée, transition *smoothstep* (ou seuil franc) ; pour une image, la
-//! luminance (sombre = 1, avec inversion et contraste). Les contrôleurs d'un
-//! canal se mélangent ainsi :
+//! luminance (sombre = 1, avec inversion et contraste) ; pour un bruit, sa
+//! valeur (maxima = 1, avec inversion et contraste, voir `noise`). Les
+//! contrôleurs d'un canal se mélangent ainsi :
 //!
 //! ```text
 //! cible  = Σ wᵢ·tᵢ / Σ wᵢ        (moyenne des cibles, pondérée)
@@ -16,10 +17,13 @@
 //!
 //! Options : côté unique et prolongement (ligne, courbe ouverte), intérieur
 //! rempli (tracé fermé), cible symétrique de l'autre côté du contrôleur,
-//! valeur arrondie à un pas, disparition aléatoire (canal Taille).
+//! valeur arrondie à un pas, disparition aléatoire (canal Taille). Un bruit
+//! « symétrique » va de la cible (maxima) à son opposé (minima) en passant
+//! par la valeur de base à mi-hauteur.
 
 use crate::curve::{flatten, Polyline};
 use crate::geom::{Vec2, DEG};
+use crate::noise::Noise;
 use crate::project::{Channel, Controller, CullMode, Geometry, Influence, Side};
 use crate::raster::Luma;
 use crate::rng::hash_unit;
@@ -41,6 +45,7 @@ enum Form {
         height: f64,
         luma: Option<Luma>,
     },
+    Noise(Noise),
 }
 
 /// Un contrôleur prêt à être évalué (tracés aplatis, image décodée).
@@ -104,6 +109,17 @@ impl<'a> Source<'a> {
                 height: *height,
                 luma: Luma::decode(raster),
             },
+            Geometry::Noise {
+                scale,
+                octaves,
+                seed,
+                offset,
+            } => Form::Noise(Noise {
+                scale: *scale,
+                octaves: *octaves,
+                seed: *seed,
+                offset: *offset,
+            }),
         };
         Self { ctrl, form }
     }
@@ -134,7 +150,7 @@ impl<'a> Source<'a> {
                     (d, side)
                 }
             }
-            Form::Image { .. } => (0.0, 1.0),
+            Form::Image { .. } | Form::Noise(_) => (0.0, 1.0),
         }
     }
 
@@ -162,6 +178,9 @@ impl<'a> Source<'a> {
             };
             return (w, 1.0);
         }
+        if let Form::Noise(noise) = &self.form {
+            return noise_weight(inf, noise.value(p));
+        }
         let (d, side) = self.probe(p);
         let wanted = match self.ctrl.side {
             Side::Both => 0.0,
@@ -176,7 +195,7 @@ impl<'a> Source<'a> {
 
     /// Proximité linéaire `1 − d / portée` dans la portée (poids pour une image).
     fn proximity(&self, inf: &Influence, p: Vec2) -> Option<f64> {
-        if matches!(self.form, Form::Image { .. }) {
+        if matches!(self.form, Form::Image { .. } | Form::Noise(_)) {
             let (w, _) = self.weight(inf, p);
             return (w > 0.0).then_some(w);
         }
@@ -187,6 +206,65 @@ impl<'a> Source<'a> {
         let (d, _) = self.probe(p);
         Some((1.0 - d / inf.reach).clamp(0.0, 1.0))
     }
+}
+
+/// Poids et côté d'un bruit de valeur `v ∈ [0, 1]`. Sans symétrie, comme
+/// une image : `(v − ½)·contraste + ½`, borné à `[0, 1]`, seuil à ½. Avec
+/// symétrie : l'écart à mi-hauteur `|2v − 1|·contraste` (borné), du côté
+/// des maxima (+1) ou des minima (−1).
+fn noise_weight(inf: &Influence, v: f64) -> (f64, f64) {
+    let v = if inf.invert { 1.0 - v } else { v };
+    if inf.symmetric {
+        let d = (2.0 * v - 1.0) * inf.contrast;
+        let side = if d >= 0.0 { 1.0 } else { -1.0 };
+        let w = if inf.hard_edge {
+            f64::from(u8::from(d != 0.0))
+        } else {
+            d.abs().min(1.0)
+        };
+        return (w, side);
+    }
+    let w = ((v - 0.5) * inf.contrast + 0.5).clamp(0.0, 1.0);
+    let w = if inf.hard_edge {
+        f64::from(u8::from(w >= 0.5))
+    } else {
+        w
+    };
+    (w, 1.0)
+}
+
+/// Aperçu du poids d'un contrôleur sur le canal `ch`, en `cols × rows`
+/// échantillons (ligne du haut d'abord, au centre de chaque case) du
+/// rectangle de coin bas gauche `at`, de `size` mm : niveau 0 (aucune
+/// influence) à 1 (cible). Avec un angle symétrique, ½ est la valeur de
+/// base, 0 et 1 les deux cibles opposées. Vide sans influence sur `ch`.
+pub fn preview(
+    ctrl: &Controller,
+    ch: Channel,
+    at: Vec2,
+    size: Vec2,
+    cols: usize,
+    rows: usize,
+) -> Vec<f32> {
+    let Some(inf) = ctrl.influence(ch) else {
+        return Vec::new();
+    };
+    let src = Source::new(ctrl);
+    let mut out = Vec::with_capacity(cols * rows);
+    for r in 0..rows {
+        let y = at.y + size.y * (1.0 - (r as f64 + 0.5) / rows as f64);
+        for c in 0..cols {
+            let x = at.x + size.x * (c as f64 + 0.5) / cols as f64;
+            let (w, side) = src.weight(inf, Vec2::new(x, y));
+            let level = if inf.symmetric {
+                0.5 + 0.5 * w * side
+            } else {
+                w
+            };
+            out.push(level as f32);
+        }
+    }
+    out
 }
 
 /// Atténuation avec la distance.
@@ -476,5 +554,79 @@ mod tests {
         assert_eq!(a, b);
         let n = a.iter().filter(|x| **x).count();
         assert!((800..1200).contains(&n), "{n}");
+    }
+
+    fn noise(inf: Influence, octaves: u32) -> Controller {
+        Controller {
+            size: Some(inf),
+            ..Controller::new(
+                1,
+                Geometry::Noise {
+                    scale: 17.0,
+                    octaves,
+                    seed: 2,
+                    offset: Vec2::new(3.0, -1.0),
+                },
+            )
+        }
+    }
+
+    #[test]
+    fn noise_weight_stays_in_unit_range() {
+        let mut r = crate::rng::Rng::new(1);
+        let pts: Vec<Vec2> = (0..10_000)
+            .map(|_| Vec2::new(r.range(-20.0, 320.0), r.range(-20.0, 320.0)))
+            .collect();
+        for octaves in 1..=6 {
+            for contrast in [0.0, 0.3, 1.0, 2.5, 20.0] {
+                for (invert, symmetric, hard_edge) in [
+                    (false, false, false),
+                    (true, false, false),
+                    (false, true, false),
+                    (false, false, true),
+                    (true, true, true),
+                ] {
+                    let inf = Influence {
+                        contrast,
+                        invert,
+                        symmetric,
+                        hard_edge,
+                        ..Influence::new(0.0, 8.0)
+                    };
+                    let c = noise(inf.clone(), octaves);
+                    let src = Source::new(&c);
+                    for &p in &pts {
+                        let (w, side) = src.weight(&inf, p);
+                        assert!((0.0..=1.0).contains(&w), "{w}");
+                        assert!(side == 1.0 || side == -1.0);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn noise_drives_the_value_between_base_and_target() {
+        let c = noise(Influence::new(0.0, 8.0), 3);
+        let cs = [c.clone()];
+        let vals: Vec<f64> = (0..2000)
+            .map(|i| {
+                value(
+                    &cs,
+                    Channel::Size,
+                    4.0,
+                    Vec2::new((i % 50) as f64 * 3.0, (i / 50) as f64 * 3.0),
+                )
+            })
+            .collect();
+        assert!(vals.iter().all(|v| (4.0..=8.0).contains(v)));
+        assert!(vals.iter().any(|v| *v > 7.5) && vals.iter().any(|v| *v < 4.5));
+        // Inversé : les minima du bruit atteignent la cible.
+        let mut inv = c;
+        inv.size.as_mut().unwrap().invert = true;
+        let p = Vec2::new(10.0, 10.0);
+        let a = value(&cs, Channel::Size, 4.0, p) - 4.0;
+        let b = value(&[inv], Channel::Size, 4.0, p) - 4.0;
+        assert!((a + b - 4.0).abs() < 1e-9, "{a} {b}");
     }
 }

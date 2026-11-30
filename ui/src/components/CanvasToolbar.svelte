@@ -1,8 +1,8 @@
 <script lang="ts">
   // Barre d'outils du canevas : outils (sélection, main, point, ligne,
-  // courbe, image, règle), onglet affiché (canaux Taille, Espacement, Angle,
+  // courbe, image, bruit, règle), onglet affiché (canaux Taille, Espacement, Angle,
   // et tracés du Chemin), annuler / rétablir, zoom et cadrage.
-  import { Hand, Maximize, MousePointer2, Redo2, Slash, Undo2, ZoomIn, ZoomOut, Crosshair, Spline, Image, Ruler } from '@lucide/svelte';
+  import { Hand, Maximize, MousePointer2, Redo2, Slash, Undo2, ZoomIn, ZoomOut, Crosshair, Spline, Image, Ruler, WavesHorizontal } from '@lucide/svelte';
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
@@ -53,6 +53,14 @@
       disabled={!store.channel}
       use:tip={`${t('canvas.tools.image')} (I)\n${t('canvas.toolHints.image')}`}
       onclick={pickImage}><Image size={16} /></button
+    >
+    <button
+      type="button"
+      class="tool"
+      aria-label={t('canvas.tools.noise')}
+      disabled={!store.channel}
+      use:tip={`${t('canvas.tools.noise')} (N)\n${t('canvas.toolHints.noise')}`}
+      onclick={() => store.addNoise()}><WavesHorizontal size={16} /></button
     >
     <button
       type="button"

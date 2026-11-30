@@ -84,6 +84,8 @@
       store.tool = TOOL_KEYS[k];
     } else if (k === 'i' && store.channel) {
       pickImage();
+    } else if (k === 'n' && store.channel) {
+      store.addNoise();
     } else if (k === 'f') {
       store.fit();
     } else if (TAB_KEYS[k] && store.tabs.includes(TAB_KEYS[k])) {

@@ -85,6 +85,11 @@ export function isClosed(g: CtrlGeometry): boolean {
   return g.type === 'circle' || g.type === 'ellipse' || g.type === 'polygon' || g.type === 'rect' || (g.type === 'curve' && g.closed);
 }
 
+/** Contrôleur sans portée, qui couvre une surface (image, bruit). */
+export function isField(g: CtrlGeometry): boolean {
+  return g.type === 'image' || g.type === 'noise';
+}
+
 export function isOpenPath(g: CtrlGeometry): boolean {
   return g.type === 'line' || (g.type === 'curve' && !g.closed);
 }
@@ -105,10 +110,11 @@ function ellipsePoints(center: Vec2, rx: number, ry: number, angle: number, n = 
   });
 }
 
-/** Contour d'un contrôleur : polyligne et fermeture (null pour un point). */
+/** Contour d'un contrôleur : polyligne et fermeture (null pour un point ou un bruit). */
 export function outline(g: CtrlGeometry): { pts: Vec2[]; closed: boolean } | null {
   switch (g.type) {
     case 'point':
+    case 'noise':
       return null;
     case 'line':
       return { pts: [g.a, g.b], closed: false };
@@ -155,8 +161,8 @@ export function roundedRect(c: Vec2, w: number, h: number, corner: number, segs 
 export function distanceTo(g: CtrlGeometry, p: Vec2): number {
   if (g.type === 'point') return dist(p, g.at);
   if (g.type === 'circle') return Math.abs(dist(p, g.center) - g.radius);
-  const o = outline(g)!;
-  return distPolyline(p, o.pts, o.closed);
+  const o = outline(g);
+  return o ? distPolyline(p, o.pts, o.closed) : Infinity;
 }
 
 export function insideImage(g: CtrlGeometry, p: Vec2): boolean {
@@ -193,6 +199,8 @@ export function handles(g: CtrlGeometry): { part: string; pos: Vec2 }[] {
       ];
     case 'image':
       return [{ part: 'corner', pos: { x: g.at.x + g.width, y: g.at.y + g.height } }];
+    case 'noise':
+      return [];
     case 'rect':
       return [
         { part: 'center', pos: g.center },
@@ -217,6 +225,9 @@ export function translate(g: CtrlGeometry, d: Vec2): CtrlGeometry {
       return { ...g, center: m(g.center) };
     case 'image':
       return { ...g, at: m(g.at) };
+    case 'noise':
+      // Le bruit glisse sur la plaque (décalage), sans changer d'aspect.
+      return { ...g, offset: m(g.offset ?? { x: 0, y: 0 }) };
   }
 }
 
@@ -265,6 +276,7 @@ export function reachAnchor(g: CtrlGeometry, reach: number): Vec2 | null {
     case 'polygon':
       return add(g.center, mul(dir(g.angle), g.radius + reach));
     case 'image':
+    case 'noise':
     case 'rect':
       return null;
     default: {
@@ -366,6 +378,9 @@ export function scaleGeometry(g: CtrlGeometry, kx: number, ky: number, k: number
       return { ...g, center: sp(g.center), radius: sl(g.radius) };
     case 'rect':
       return { ...g, center: sp(g.center), width: sl(g.width), height: sl(g.height), corner: sl(g.corner) };
+    case 'noise':
+      // Le bruit suit la plaque ; avec le motif, ses motifs aussi.
+      return { ...g, scale: sl(g.scale), offset: g.offset ? sp(g.offset) : undefined };
     case 'image': {
       // L'image suit la plaque par son centre et garde ses proportions.
       const c = sp({ x: g.at.x + g.width / 2, y: g.at.y + g.height / 2 });

@@ -26,9 +26,10 @@ use crate::layout::{layout_seeds, Seeds};
 use crate::metrics::{measure_with_overlaps, Metrics};
 use crate::project::{
     Channel, Controller, EdgeMode, Fabrication, Feature, FeatureShape, FlowEnds, Layout, Plate,
-    Project, Shape, ShapeKind,
+    Project, Scatter, Shape, ShapeKind,
 };
 use crate::region::Region;
+use crate::rng::hash_unit;
 use crate::shape::{HoleGeometry, PreparedShape};
 use crate::solid::{self, SolidPlan};
 use crate::validate::validate;
@@ -100,6 +101,34 @@ impl Frame<'_> {
     pub fn has_errors(&self) -> bool {
         self.issues.iter().any(|i| i.severity == Severity::Error)
     }
+
+    /// Empreinte de la géométrie (voir [`fingerprint`]).
+    pub fn fingerprint(&self) -> String {
+        fingerprint(self.holes)
+    }
+}
+
+/// Empreinte de perforations au micromètre près (centres, tailles, aires ;
+/// angles au millième de degré) : FNV-1a 64 bits, en hexadécimal. Deux
+/// calculs du même projet, en natif ou en WebAssembly, donnent la même.
+pub fn fingerprint(holes: &[Hole]) -> String {
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+    let mut eat = |v: f64| {
+        let q = (v * 1e3).round() as i64;
+        for b in q.to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01B3);
+        }
+    };
+    eat(holes.len() as f64);
+    for hole in holes {
+        eat(hole.center.x);
+        eat(hole.center.y);
+        eat(hole.size);
+        eat(hole.angle);
+        eat(hole.geom.area);
+    }
+    format!("{h:016x}")
 }
 
 #[derive(PartialEq)]
@@ -494,6 +523,29 @@ fn ribbon_geometry(
     })
 }
 
+/// Tirages de la dispersion d'une perforation : facteur de taille, angle
+/// ajouté, déplacement. Uniformes dans `[−v, v]`, indépendants, attachés à
+/// la position du germe (au micromètre) et à la graine.
+struct Jitter {
+    size: f64,
+    angle: f64,
+    offset: Vec2,
+}
+
+impl Jitter {
+    fn draw(sc: &Scatter, at: Vec2) -> Self {
+        let u = |salt: u64| 2.0 * hash_unit(sc.seed ^ salt, at) - 1.0;
+        Self {
+            size: 1.0 + sc.size * u(0x5CA7_7E55_1E00_0001),
+            angle: sc.angle * u(0x5CA7_7E5A_A600_0002),
+            offset: Vec2::new(
+                sc.position * u(0x5CA7_7E5D_0C00_0003),
+                sc.position * u(0x5CA7_7E5D_0C00_0004),
+            ),
+        }
+    }
+}
+
 fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
     let field = Field::new(&p.controllers);
     let size_field = field.channel(Channel::Size);
@@ -519,22 +571,33 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
         ..Stats::default()
     };
     let base = p.layout.base_size(&p.shape);
+    // Dispersion : seulement pour les formes placées (pas les cellules ni les rubans).
+    let scatter =
+        (!p.layout.shapes_holes() && p.shape.scatter.is_active()).then_some(&p.shape.scatter);
     let mut holes = Vec::with_capacity(seeds.seeds.len());
     for s in &seeds.seeds {
+        // Tirages de la dispersion, attachés au germe : les canaux sont lus
+        // au germe, puis la perforation varie et se déplace.
+        let jitter = scatter
+            .filter(|_| s.shape.is_none())
+            .map(|sc| Jitter::draw(sc, s.pos));
+        let pos = jitter.as_ref().map_or(s.pos, |j| s.pos + j.offset);
         // Tri rapide sur le centre : en découpe au bord, on garde tout centre
         // assez proche pour que le trou entre dans la zone.
         let reach = match s.shape {
             // Cellule ou ruban : on décide sur sa forme, pas sur son centre.
             Some(_) => f64::INFINITY,
-            None if clip => p.shape.size,
+            None if clip => {
+                p.shape.size * jitter.as_ref().map_or(1.0, |_| 1.0 + p.shape.scatter.size)
+            }
             None => 0.0,
         };
-        if plate.sdf(s.pos) > reach - margin || zone.as_ref().is_some_and(|z| z.sdf(s.pos) > reach)
-        {
+        if plate.sdf(pos) > reach - margin || zone.as_ref().is_some_and(|z| z.sdf(pos) > reach) {
             stats.removed_edge += 1;
             continue;
         }
         let size = size_field.value(base, s.pos);
+        let size = jitter.as_ref().map_or(size, |j| size * j.size);
         if s.shape.is_none() && (size < p.fabrication.min_size || size <= 0.0) {
             stats.removed_small += 1;
             continue;
@@ -572,9 +635,12 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
                 }
             }
             _ => {
-                let angle = angle_field.value(p.shape.rotation, s.pos) + s.angle;
+                let mut angle = angle_field.value(p.shape.rotation, s.pos) + s.angle;
+                if let Some(j) = &jitter {
+                    angle += j.angle;
+                }
                 let morph = morph_field.value(0.0, s.pos).clamp(0.0, 1.0);
-                (angle, prepared.geometry(size, angle, morph, s.pos))
+                (angle, prepared.geometry(size, angle, morph, pos))
             }
         };
         // Taille affichée d'une cellule ou d'un ruban : diamètre équivalent.
@@ -585,11 +651,9 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
         };
         if clip {
             // Hors de la zone, ou entièrement dans une zone réservée : rien à découper.
-            if plate.sdf(s.pos) > geom.bound - margin
-                || zone.as_ref().is_some_and(|z| z.sdf(s.pos) > geom.bound)
-                || features
-                    .iter()
-                    .any(|(r, c)| r.sdf(s.pos) < -(geom.bound + c))
+            if plate.sdf(pos) > geom.bound - margin
+                || zone.as_ref().is_some_and(|z| z.sdf(pos) > geom.bound)
+                || features.iter().any(|(r, c)| r.sdf(pos) < -(geom.bound + c))
             {
                 stats.removed_edge += 1;
                 continue;
@@ -613,7 +677,7 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
             }
         }
         holes.push(Hole {
-            center: s.pos,
+            center: pos,
             size,
             angle,
             geom,
@@ -1186,6 +1250,235 @@ mod tests {
         assert!(f.issues.iter().any(|i| i.code == "features.outside"));
     }
 
+    /// Grille hexagonale d'environ 2 000 trous de 5 mm.
+    fn hex_2000() -> Project {
+        Project {
+            plate: Plate {
+                width: 400.0,
+                height: 300.0,
+                corner_radius: 0.0,
+                margin: 2.0,
+                ..Plate::default()
+            },
+            ..Project::default()
+        }
+    }
+
+    fn noise_controller(id: u32, seed: u64) -> Controller {
+        Controller {
+            size: Some(Influence::new(0.0, 7.0)),
+            ..Controller::new(
+                id,
+                Geometry::Noise {
+                    scale: 40.0,
+                    octaves: 4,
+                    seed,
+                    offset: Vec2::ZERO,
+                },
+            )
+        }
+    }
+
+    #[test]
+    fn noise_controller_is_reproducible() {
+        let mut p = hex_2000();
+        p.controllers.push(noise_controller(1, 3));
+        let mut pl0 = Pipeline::new();
+        let f = pl0.compute(&p);
+        assert!(!f.has_errors(), "{:?}", f.issues);
+        assert!(f.holes.len() > 1900, "{}", f.holes.len());
+        let fp = f.fingerprint();
+        // Même projet, même graine : même géométrie au micron, dans un autre calcul.
+        assert_eq!(Pipeline::new().compute(&p).fingerprint(), fp);
+        // Les tailles couvrent l'intervalle base – cible, sans le dépasser.
+        let (lo, hi) = f.holes.iter().fold((f64::MAX, f64::MIN), |(a, b), h| {
+            (a.min(h.size), b.max(h.size))
+        });
+        assert!(lo >= 5.0 && hi <= 7.0, "{lo} – {hi}");
+        assert!(lo < 5.3 && hi > 6.7, "{lo} – {hi}");
+        // Une autre graine, un autre motif ; un décalage, le même motif déplacé.
+        let mut q = p.clone();
+        q.controllers[0] = noise_controller(1, 4);
+        assert_ne!(Pipeline::new().compute(&q).fingerprint(), fp);
+        let mut pl = Pipeline::new();
+        q.controllers[0] = noise_controller(1, 3);
+        let before: Vec<(Vec2, f64)> = pl
+            .compute(&q)
+            .holes
+            .iter()
+            .map(|h| (h.center, h.size))
+            .collect();
+        if let Geometry::Noise { offset, .. } = &mut q.controllers[0].geometry {
+            *offset = Vec2::new(8.0, 0.0);
+        }
+        let after = pl.compute(&q);
+        // Grille au pas de 8 mm : chaque trou prend la taille de son voisin de gauche.
+        let mut matched = 0;
+        for h in after.holes {
+            let src = h.center - Vec2::new(8.0, 0.0);
+            if let Some((_, s)) = before.iter().find(|(c, _)| c.distance(src) < 1e-6) {
+                assert!((s - h.size).abs() < 1e-9);
+                matched += 1;
+            }
+        }
+        assert!(matched > 1800, "{matched}");
+    }
+
+    #[test]
+    fn moving_the_noise_reruns_only_the_holes() {
+        let mut p = hex_2000();
+        p.controllers.push(noise_controller(1, 3));
+        let mut pl = Pipeline::new();
+        pl.compute(&p);
+        if let Geometry::Noise { scale, .. } = &mut p.controllers[0].geometry {
+            *scale = 55.0;
+        }
+        pl.compute(&p);
+        assert_eq!(pl.last_runs, [false, true, true, true, false]);
+    }
+
+    #[test]
+    fn noise_on_spacing_and_angle() {
+        let mut p = panel(Layout::Random(Random::default()));
+        p.shape.kind = ShapeKind::Slot { aspect: 0.3 };
+        p.shape.size = 5.0;
+        let mut c = noise_controller(1, 9);
+        c.size = None;
+        c.spacing = Some(Influence::new(0.0, 14.0));
+        c.angle = Some(Influence {
+            symmetric: true,
+            ..Influence::new(0.0, 60.0)
+        });
+        p.controllers.push(c);
+        let mut pl0 = Pipeline::new();
+        let f = pl0.compute(&p);
+        assert!(!f.has_errors(), "{:?}", f.issues);
+        // Angle symétrique : d'un côté à l'autre de la mi-hauteur du bruit.
+        assert!(f.holes.iter().any(|h| h.angle > 20.0));
+        assert!(f.holes.iter().any(|h| h.angle < -20.0));
+        assert!(f.holes.iter().all(|h| h.angle.abs() <= 60.0 + 1e-9));
+    }
+
+    fn scattered(size: f64, angle: f64, position: f64) -> Project {
+        let mut p = hex_2000();
+        p.edge = EdgeMode::Center;
+        p.shape.kind = ShapeKind::Slot { aspect: 0.4 };
+        p.shape.scatter = crate::project::Scatter {
+            size,
+            angle,
+            position,
+            seed: 5,
+        };
+        p
+    }
+
+    #[test]
+    fn size_scatter_stays_within_bounds_around_the_channel() {
+        let mut p = scattered(0.2, 0.0, 0.0);
+        p.controllers.push(Controller {
+            size: Some(Influence::new(150.0, 7.0)),
+            ..Controller::new(
+                1,
+                Geometry::Point {
+                    at: Vec2::new(200.0, 150.0),
+                },
+            )
+        });
+        let mut pl0 = Pipeline::new();
+        let f = pl0.compute(&p);
+        assert!(f.holes.len() >= 2000, "{}", f.holes.len());
+        let field = Field::new(&p.controllers);
+        let ch = field.channel(Channel::Size);
+        let ratios: Vec<f64> = f
+            .holes
+            .iter()
+            .map(|h| h.size / ch.value(p.shape.size, h.center))
+            .collect();
+        assert!(ratios.iter().all(|r| (0.8..=1.2).contains(r)));
+        let mean = ratios.iter().sum::<f64>() / ratios.len() as f64;
+        assert!((mean - 1.0).abs() < 0.02, "{mean}");
+        // Tirée trou par trou : les tailles varient vraiment.
+        assert!(ratios.iter().any(|r| *r < 0.85) && ratios.iter().any(|r| *r > 1.15));
+        assert_eq!(Pipeline::new().compute(&p).fingerprint(), f.fingerprint());
+        p.shape.scatter.seed = 6;
+        assert_ne!(Pipeline::new().compute(&p).fingerprint(), f.fingerprint());
+    }
+
+    #[test]
+    fn angle_and_position_scatter() {
+        let reference = Pipeline::new()
+            .compute(&scattered(0.0, 0.0, 0.0))
+            .holes
+            .to_vec();
+        let p = scattered(0.0, 30.0, 1.5);
+        let mut pl0 = Pipeline::new();
+        let f = pl0.compute(&p);
+        assert_eq!(f.holes.len(), reference.len());
+        for (h, r) in f.holes.iter().zip(&reference) {
+            assert!(h.angle.abs() <= 30.0);
+            let d = h.center - r.center;
+            assert!(d.x.abs() <= 1.5 && d.y.abs() <= 1.5);
+            assert!((h.size - r.size).abs() < 1e-12);
+        }
+        assert!(f.holes.iter().any(|h| h.angle > 25.0));
+        assert!(f
+            .holes
+            .iter()
+            .any(|h| (h.center - reference[0].center).x != 0.0));
+    }
+
+    #[test]
+    fn scatter_removes_and_reports_holes_it_makes_too_small_and_overlaps() {
+        let mut p = scattered(0.5, 0.0, 0.0);
+        p.fabrication.min_size = 3.0;
+        let mut pl0 = Pipeline::new();
+        let f = pl0.compute(&p);
+        assert!(f.stats.removed_small > 100, "{}", f.stats.removed_small);
+        assert!(f
+            .issues
+            .iter()
+            .any(|i| i.code == "holes.removed_small" && i.count == Some(f.stats.removed_small)));
+        assert!(f.holes.iter().all(|h| h.size >= 3.0));
+        // Une forte dispersion de position fait se chevaucher des trous : détecté comme aujourd'hui.
+        let p = scattered(0.0, 0.0, 3.0);
+        let mut pl0 = Pipeline::new();
+        let f = pl0.compute(&p);
+        assert!(f.metrics.overlaps > 0);
+        assert!(f.issues.iter().any(|i| i.code == "holes.merged"));
+    }
+
+    #[test]
+    fn scatter_leaves_voronoi_cells_alone() {
+        let mut p = panel(Layout::Voronoi(crate::project::Voronoi::default()));
+        let fp = Pipeline::new().compute(&p).fingerprint();
+        p.shape.scatter.size = 0.3;
+        p.shape.scatter.position = 2.0;
+        assert_eq!(Pipeline::new().compute(&p).fingerprint(), fp);
+    }
+
+    #[test]
+    fn out_of_range_noise_and_scatter_are_errors() {
+        let mut p = hex_2000();
+        p.controllers.push(noise_controller(4, 1));
+        if let Geometry::Noise { scale, octaves, .. } = &mut p.controllers[0].geometry {
+            *scale = 0.0;
+            *octaves = 7;
+        }
+        p.shape.scatter.size = 1.0;
+        let mut pl0 = Pipeline::new();
+        let f = pl0.compute(&p);
+        assert!(f.holes.is_empty());
+        let errors: Vec<(&str, &str)> = f
+            .issues
+            .iter()
+            .filter(|i| i.severity == Severity::Error)
+            .map(|i| (i.code, i.field.as_deref().unwrap_or("")))
+            .collect();
+        assert!(errors.contains(&("value.must_be_positive", "controllers.4.geometry.scale")));
+        assert!(errors.contains(&("value.out_of_range", "controllers.4.geometry.octaves")));
+        assert!(errors.contains(&("value.out_of_range", "shape.scatter.size")));
+    }
+
     #[test]
     fn clip_mode_subtracts_reserved_zones() {
         let mut p = square(10.0);
@@ -1208,4 +1501,132 @@ mod tests {
         assert!(f.metrics.open_area < base);
         assert!(!f.cuts.is_empty());
     }
+}
+
+#[cfg(test)]
+mod reference_set {
+    use super::*;
+    use crate::project::*;
+
+    /// Projets de référence de la non-régression : exemple, gabarits,
+    /// chaque disposition avec un contrôleur sur chaque canal.
+    pub fn projects() -> Vec<(String, Project)> {
+        let mut out = vec![("example".to_string(), Project::example())];
+        for size in [40, 60, 80, 92, 120, 140] {
+            out.push((
+                format!("fan{size}"),
+                crate::templates::fan_grill(size).unwrap(),
+            ));
+        }
+        let layouts = [
+            Layout::Grid(Grid::default()),
+            Layout::Grid(Grid {
+                pattern: GridPattern::Square,
+                angle: 15.0,
+                row_twist: 10.0,
+                ..Grid::default()
+            }),
+            Layout::Random(Random::default()),
+            Layout::Spiral(Spiral::default()),
+            Layout::Concentric(Concentric::default()),
+            Layout::Fibonacci(Fibonacci::default()),
+            Layout::CrossHatch(CrossHatch::default()),
+            Layout::Path(PathLayout {
+                paths: vec![Curve {
+                    points: vec![Vec2::new(20.0, 20.0), Vec2::new(100.0, 60.0)],
+                    closed: false,
+                    fillets: vec![],
+                }],
+                rows: 3,
+                ..PathLayout::default()
+            }),
+            Layout::Voronoi(Voronoi::default()),
+            Layout::Flow(Flow::default()),
+            Layout::Script(ScriptLayout::default()),
+        ];
+        for (i, l) in layouts.into_iter().enumerate() {
+            let mut p = Project {
+                layout: l,
+                plate: Plate {
+                    width: 120.0,
+                    height: 80.0,
+                    margin: 4.0,
+                    ..Plate::default()
+                },
+                ..Project::default()
+            };
+            p.shape.size = 3.0;
+            if i % 2 == 1 {
+                p.shape.kind = ShapeKind::Slot { aspect: 0.4 };
+            }
+            let mut c = Controller::new(
+                1,
+                Geometry::Point {
+                    at: Vec2::new(50.0, 40.0),
+                },
+            );
+            c.size = Some(Influence::new(40.0, 4.5));
+            c.spacing = Some(Influence::new(40.0, 6.0));
+            c.angle = Some(Influence::new(50.0, 60.0));
+            p.controllers.push(c);
+            out.push((format!("layout{i}"), p));
+        }
+        out
+    }
+
+    /// Empreintes calculées par FabVents 1.0.0 (avant le bruit et la
+    /// dispersion) : les projets existants gardent leur géométrie au micron.
+    const V1_0: [(&str, &str, usize); 18] = [
+        ("example", "8d69c52b3d92b860", 427),
+        ("fan40", "fb8b9eba5299f493", 85),
+        ("fan60", "2491cb2dd34bfc36", 187),
+        ("fan80", "dda05f943487701d", 253),
+        ("fan92", "3f2834f663c0566d", 337),
+        ("fan120", "d6526ca83315b4e6", 595),
+        ("fan140", "114cb1470c74f792", 823),
+        ("layout0", "3b1fd4f10af3db32", 121),
+        ("layout1", "143f5fd344d18bb6", 119),
+        ("layout2", "c92b2b6c547bd841", 85),
+        ("layout3", "8390b9c7a9c25543", 126),
+        ("layout4", "2c86d944f1fe2d70", 123),
+        ("layout5", "8fb23eb236393201", 156),
+        ("layout6", "be0d4f019ea97414", 160),
+        ("layout7", "25cbccc17f5b2e06", 39),
+        ("layout8", "8b8fd09f4f735872", 66),
+        ("layout9", "3d593a903146a7af", 9),
+        ("layout10", "0922af14cdbc3965", 148),
+    ];
+
+    #[test]
+    fn geometry_is_unchanged_since_v1_0() {
+        let set = projects();
+        assert_eq!(set.len(), V1_0.len());
+        for ((name, p), (n, fp, holes)) in set.into_iter().zip(V1_0) {
+            assert_eq!(name, n);
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert_eq!(f.holes.len(), holes, "{name}");
+            assert_eq!(f.fingerprint(), fp, "{name}");
+            // Une dispersion nulle, quelle que soit sa graine, ne change rien.
+            let mut q = p.clone();
+            q.shape.scatter.seed = 77;
+            assert_eq!(pl.compute(&q).fingerprint(), fp, "{name}");
+        }
+    }
+
+    /// Bruit à 4 octaves sur la taille et l'angle, dispersion de taille,
+    /// d'angle et de position : empreinte figée, identique à celle que
+    /// calcule le moteur WebAssembly de l'interface (vérifiée avec Node sur
+    /// le paquet `ui/src/wasm`).
+    #[test]
+    fn noise_and_scatter_fingerprint_is_stable() {
+        let p = Project::from_json(NOISE_PROJECT).unwrap();
+        let mut pl0 = Pipeline::new();
+        let f = pl0.compute(&p);
+        assert!(!f.has_errors(), "{:?}", f.issues);
+        assert_eq!(f.holes.len(), 2082);
+        assert_eq!(f.fingerprint(), "9ea2fd245dd2a451");
+    }
+
+    const NOISE_PROJECT: &str = r#"{"format":"fabvents.project","version":6,"name":"bruit","plate":{"outline":"rectangle","width":400,"height":300,"corner_radius":0,"thickness":3,"margin":2},"layout":{"mode":"grid","pattern":"hexagonal","pitch_x":8,"pitch_y":8,"angle":0,"offset_x":0,"offset_y":0,"row_twist":0,"col_twist":0},"shape":{"kind":{"type":"slot","aspect":0.4},"size":5,"rotation":0,"scatter":{"size":0.2,"angle":15,"position":0.6,"seed":7}},"edge":"whole","fabrication":{"min_size":0.5,"min_bridge":1},"controllers":[{"id":1,"geometry":{"type":"noise","scale":40,"octaves":4,"seed":3,"offset":{"x":5.5,"y":-2}},"size":{"reach":1,"target":7,"hard_edge":false,"contrast":1.4},"angle":{"reach":1,"target":40,"hard_edge":false,"symmetric":true}}]}"#;
 }

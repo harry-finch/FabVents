@@ -28,6 +28,7 @@ pub mod import;
 pub mod issue;
 pub mod layout;
 pub mod metrics;
+pub mod noise;
 pub mod pipeline;
 pub mod plate;
 pub mod project;

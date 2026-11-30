@@ -249,7 +249,22 @@ export interface Shape {
   rotation: number;
   /** Cible du canal Forme (morphing). */
   morph?: ShapeKind | null;
+  /** Dispersion trou par trou ; absente = aucune. */
+  scatter?: Scatter;
 }
+
+/** Dispersion : variations aléatoires tirées trou par trou, après les canaux. */
+export interface Scatter {
+  /** ± part de la taille (0,2 = ± 20 %), < 1. */
+  size: number;
+  /** ± degrés. */
+  angle: number;
+  /** ± mm sur chaque axe. */
+  position: number;
+  seed: number;
+}
+
+export const NO_SCATTER: Scatter = { size: 0, angle: 0, position: 0, seed: 1 };
 
 export type EdgeMode = 'center' | 'whole' | 'clip';
 
@@ -274,9 +289,9 @@ export interface Influence {
   reach: number;
   target: number;
   hard_edge: boolean;
-  /** Image : zones claires vers la cible. */
+  /** Image : zones claires vers la cible ; bruit : ses creux. */
   invert?: boolean;
-  /** Image : contraste (1 par défaut). */
+  /** Image, bruit : contraste (1 par défaut). */
   contrast?: number;
   /** Angle : rotation inversée de l'autre côté. */
   symmetric?: boolean;
@@ -301,6 +316,8 @@ export type CtrlGeometry =
   | { type: 'ellipse'; center: Vec2; rx: number; ry: number; angle: number }
   | { type: 'polygon'; center: Vec2; radius: number; sides: number; angle: number }
   | { type: 'image'; at: Vec2; width: number; height: number; raster: Raster }
+  /** Bruit lissé sur toute la plaque, sans portée : taille des motifs (mm), octaves (1 à 6), graine, décalage (mm). */
+  | { type: 'noise'; scale: number; octaves: number; seed: number; offset?: Vec2 }
   /** Rectangle (zones réservées seulement). */
   | { type: 'rect'; center: Vec2; width: number; height: number; corner: number };
 
@@ -380,6 +397,8 @@ export interface Report {
   stats: Stats;
   issues: Issue[];
   stages: boolean[];
+  /** Empreinte de la géométrie (au micromètre), identique en natif. */
+  fingerprint?: string;
   /** Curseurs d'une disposition scriptée. */
   sliders?: ScriptSlider[];
 }

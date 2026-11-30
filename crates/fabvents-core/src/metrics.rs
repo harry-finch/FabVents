@@ -193,6 +193,7 @@ mod tests {
             size: 8.0,
             rotation: 0.0,
             morph: None,
+            ..Shape::default()
         };
         let mk = |y: f64| Hole {
             center: Vec2::new(0.0, y),

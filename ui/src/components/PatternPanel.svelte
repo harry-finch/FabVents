@@ -14,11 +14,19 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { shapesHoles, type EdgeMode, type FlowEnds, type GridPattern, type Outline, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { NO_SCATTER, shapesHoles, type EdgeMode, type FlowEnds, type GridPattern, type Outline, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
   const kind = $derived(p.shape.kind);
+
+  const scatter = $derived(p.shape.scatter ?? NO_SCATTER);
+  /** Réglage de la dispersion (forme). */
+  function setScatter(field: keyof Scatter, v: number) {
+    store.edit((q) => {
+      q.shape.scatter = { ...(q.shape.scatter ?? NO_SCATTER), [field]: v };
+    }, `shape.scatter.${field}`);
+  }
 
   /** Champ de la disposition courante (le champ n'est montré que pour les modes qui l'ont). */
   function setL(field: string, v: number | boolean) {
@@ -366,6 +374,40 @@
     {#if morphType === 'custom'}
       <button class="btn import" type="button" onclick={() => (store.workshop = 'morph')}><PenTool size={14} /> {t('shape.editTarget')}</button>
     {/if}
+    <Disclosure id="shape.scatter" label={t('shape.scatter.title')}>
+      <p class="note">{t('shape.scatter.intro')}</p>
+      <NumField
+        label={t('shape.scatter.size')}
+        hint={t('shape.scatter.sizeHint')}
+        kind="percent"
+        decimals={0}
+        field="shape.scatter.size"
+        min={0}
+        value={scatter.size}
+        onchange={(v) => setScatter('size', v)}
+      />
+      <NumField
+        label={t('shape.scatter.angle')}
+        hint={t('shape.scatter.angleHint')}
+        kind="angle"
+        field="shape.scatter.angle"
+        min={0}
+        value={scatter.angle}
+        onchange={(v) => setScatter('angle', v)}
+      />
+      <NumField
+        label={t('shape.scatter.position')}
+        hint={t('shape.scatter.positionHint')}
+        field="shape.scatter.position"
+        min={0}
+        value={scatter.position}
+        onchange={(v) => setScatter('position', v)}
+      />
+      <Field label={t('shape.scatter.seed')} hint={t('shape.scatter.seedHint')}>
+        <span class="val tabular">{scatter.seed}</span>
+        <button class="btn quiet grow-right" type="button" use:tip={t('ctrl.reroll')} onclick={() => setScatter('seed', (scatter.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+      </Field>
+    </Disclosure>
     {/if}
   </Section>
 

@@ -71,6 +71,10 @@
   --ctrl-active: #4b9cf5;
   --ctrl-active-fill: rgb(75 156 245 / 0.06);
   --canvas-ghost: rgb(75 156 245 / 0.7);
+  /* Aperçu d'un contrôleur Bruit sélectionné, sur la plaque : sans
+     influence (low) → valeur cible (high, plus sombre, comme une image). */
+  --noise-low: #6a6f76;
+  --noise-high: #30343a;
   /* Export STEP : coupes des dalles, perforations en cause (dépouille). */
   --canvas-tile: rgb(255 255 255 / 0.45);
   --canvas-alert: #ef5b5b;
@@ -163,6 +167,8 @@
   --ctrl-active: #1473e6;
   --ctrl-active-fill: rgb(20 115 230 / 0.06);
   --canvas-ghost: rgb(20 115 230 / 0.7);
+  --noise-low: #cdd0d4;
+  --noise-high: #868b92;
   --canvas-tile: rgb(0 0 0 / 0.45);
   --canvas-alert: #bb1f28;
 

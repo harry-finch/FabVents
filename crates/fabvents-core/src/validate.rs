@@ -4,6 +4,7 @@
 
 use crate::geom::Vec2;
 use crate::issue::Issue;
+use crate::noise::MAX_OCTAVES;
 use crate::project::{
     Curve, CustomShape, FeatureShape, Geometry, GridPattern, Influence, LayerRole, Layout, Outline,
     Project, ShapeKind, Symmetry, Zone,
@@ -189,6 +190,13 @@ pub fn validate(p: &Project) -> Vec<Issue> {
     if let Some(m) = &s.morph {
         shape_kind(m, s.size, "shape.morph", &mut out);
     }
+    // Dispersion : une taille ne peut pas varier de 100 % ou plus (trou nul ou négatif).
+    let sc = &s.scatter;
+    if !(sc.size.is_finite() && (0.0..1.0).contains(&sc.size)) {
+        out.push(Issue::error("value.out_of_range", "shape.scatter.size").value(sc.size));
+    }
+    non_negative(sc.angle, "shape.scatter.angle", &mut out);
+    non_negative(sc.position, "shape.scatter.position", &mut out);
 
     // Fabrication.
     non_negative(p.fabrication.min_size, "fabrication.min_size", &mut out);
@@ -211,7 +219,8 @@ pub fn validate(p: &Project) -> Vec<Issue> {
     for c in &p.controllers {
         let base = format!("controllers.{}", c.id);
         let g = format!("{base}.geometry");
-        let image = matches!(c.geometry, Geometry::Image { .. });
+        // Image et bruit couvrent une surface : pas de portée.
+        let image = c.geometry.is_field();
         match &c.geometry {
             Geometry::Point { at } => point(*at, &g, &mut out),
             Geometry::Line { a, b } => {
@@ -262,6 +271,21 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                 if Luma::decode(raster).is_none() {
                     out.push(Issue::error("controller.image_invalid", g.clone()));
                 }
+            }
+            Geometry::Noise {
+                scale,
+                octaves,
+                offset,
+                ..
+            } => {
+                positive(*scale, &format!("{g}.scale"), &mut out);
+                if !(1..=MAX_OCTAVES).contains(octaves) {
+                    out.push(
+                        Issue::error("value.out_of_range", format!("{g}.octaves"))
+                            .value(*octaves as f64),
+                    );
+                }
+                point(*offset, &format!("{g}.offset"), &mut out);
             }
         }
         if let Some(i) = &c.size {
@@ -527,6 +551,7 @@ mod tests {
             size: 10.0,
             rotation: 0.0,
             morph: None,
+            ..Shape::default()
         };
         let issues = validate(&p);
         assert_eq!(issues[0].code, "shape.corner_limited");

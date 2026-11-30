@@ -466,6 +466,7 @@ fn primitive(
             size: shape_size,
             rotation: 0.0,
             morph: None,
+            ..Shape::default()
         })
         .geometry(size, angle, 0.0, center),
     }
@@ -493,6 +494,7 @@ mod tests {
             size: 10.0,
             rotation: 0.0,
             morph: None,
+            ..Shape::default()
         }
     }
 

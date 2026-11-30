@@ -13,7 +13,7 @@
 import { EngineClient } from './engine';
 import { t } from './i18n.svelte';
 import { rasterFromFile } from './image';
-import { scaleGeometry, toCircle, toEllipse, toPolygon, translate } from './geometry';
+import { isField, scaleGeometry, toCircle, toEllipse, toPolygon, translate } from './geometry';
 import {
   baseSpacing,
   CHANNELS,
@@ -456,7 +456,9 @@ class Store {
       id = p.controllers.reduce((m, c) => Math.max(m, c.id), 0) + 1;
       const c: Controller = { id, geometry };
       c[ch] = this.defaultInfluence(ch);
-      if (geometry.type === 'image') c[ch]!.reach = 1;
+      if (isField(geometry)) c[ch]!.reach = 1;
+      // Bruit sur l'angle : de la cible à son opposé, de part et d'autre de l'angle de base.
+      if (geometry.type === 'noise' && ch === 'angle') c[ch]!.symmetric = true;
       p.controllers.push(c);
     });
     this.select({ kind: 'ctrl', id });
@@ -540,7 +542,7 @@ class Store {
     this.edit((p) => {
       for (const c of p.controllers) {
         const inf = c[ch];
-        if (inf && c.geometry.type !== 'image') inf[field] = value;
+        if (inf && !isField(c.geometry)) inf[field] = value;
         else if (inf && field === 'target') inf.target = value;
       }
     });
@@ -562,6 +564,22 @@ class Store {
     } catch {
       this.toast(t('ctrl.imageFailed', { name: file.name }));
     }
+  }
+
+  /** Ajoute un contrôleur Bruit sur le canal affiché (toute la plaque) :
+   *  motifs d'un quart de la plaque, trois octaves, nouvelle graine. */
+  addNoise() {
+    if (!this.channel) this.setTab('size');
+    const ext = this.plateExtent();
+    const scale = Math.max(1, Math.round(Math.min(ext.x, ext.y) / 4 / 5) * 5);
+    const seed = this.p.controllers.filter((c) => c.geometry.type === 'noise').length + 1;
+    this.addItem({ type: 'noise', scale, octaves: 3, seed });
+  }
+
+  /** Aperçu d'un contrôleur sans portée (bruit) sur un canal, sur toute la plaque. */
+  controllerPreview(c: Controller, ch: Channel, cols: number, rows: number): Promise<Float32Array> {
+    const ext = this.plateExtent();
+    return this.engine.controllerPreview(JSON.stringify(c), ch, ext.x, ext.y, cols, rows);
   }
 
   // ---- Contour de la plaque, gabarits
@@ -744,7 +762,7 @@ class Store {
           for (const ch of CHANNELS) {
             const inf = c[ch];
             if (!inf) continue;
-            if (c.geometry.type !== 'image') inf.reach = r(inf.reach);
+            if (!isField(c.geometry)) inf.reach = r(inf.reach);
             // Cibles en mm seulement (pas l'angle, pas la part de morphing).
             if (ch === 'size' || ch === 'spacing') inf.target = r(inf.target);
           }

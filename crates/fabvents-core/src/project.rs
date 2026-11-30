@@ -9,13 +9,16 @@
 //! 2 (v0.2, six dispositions de plus, courbes, formes, image, options des
 //! contrôleurs, canal Espacement) ; 3 (v0.3, contours ellipse et
 //! personnalisé, zone perforée, trous de fixation et zones réservées,
-//! découpe au contour). Les versions précédentes se lisent telles quelles.
+//! découpe au contour) ; 4 et 5 (v0.4 à v1.0, fabrication, Voronoï, lignes
+//! fluides, formes dessinées, disposition scriptée) ; 6 (v1.1, contrôleur
+//! Bruit, dispersion des formes). Les versions précédentes se lisent telles
+//! quelles.
 
 use crate::geom::Vec2;
 use serde::{Deserialize, Serialize};
 
 pub const FORMAT: &str = "fabvents.project";
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -640,6 +643,43 @@ pub struct Shape {
     /// Forme cible du canal Forme (morphing) : 0 donne `kind`, 1 la cible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morph: Option<Box<ShapeKind>>,
+    /// Dispersion aléatoire trou par trou, appliquée après les canaux.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub scatter: Scatter,
+}
+
+/// Dispersion : variation aléatoire de chaque perforation, tirée trou par
+/// trou (attachée à la position de son germe) et reproductible par sa
+/// graine. Sans effet sur les cellules de Voronoï et les rubans des lignes
+/// fluides.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scatter {
+    /// Variation de taille : ± part de la taille du canal (0,2 = ± 20 %), < 1.
+    pub size: f64,
+    /// Variation d'angle (± degrés).
+    pub angle: f64,
+    /// Variation de position, sur chaque axe (± mm).
+    pub position: f64,
+    pub seed: u64,
+}
+
+impl Default for Scatter {
+    fn default() -> Self {
+        Self {
+            size: 0.0,
+            angle: 0.0,
+            position: 0.0,
+            seed: 1,
+        }
+    }
+}
+
+impl Scatter {
+    /// Au moins une variation demandée.
+    pub fn is_active(&self) -> bool {
+        self.size != 0.0 || self.angle != 0.0 || self.position != 0.0
+    }
 }
 
 impl Default for Shape {
@@ -649,6 +689,7 @@ impl Default for Shape {
             size: 5.0,
             rotation: 0.0,
             morph: None,
+            scatter: Scatter::default(),
         }
     }
 }
@@ -901,6 +942,20 @@ pub enum Geometry {
         height: f64,
         raster: Raster,
     },
+    /// Bruit lissé sur toute la plaque (sans portée) : ses maxima atteignent
+    /// la valeur cible (voir `noise`).
+    Noise {
+        /// Taille des motifs du bruit (mm).
+        scale: f64,
+        /// Nombre d'octaves (1 à 6) : détails de plus en plus fins.
+        #[serde(default = "one_u32")]
+        octaves: u32,
+        #[serde(default)]
+        seed: u64,
+        /// Décalage du bruit (mm) : le fait glisser sans en changer l'aspect.
+        #[serde(default, skip_serializing_if = "is_default")]
+        offset: Vec2,
+    },
 }
 
 impl Geometry {
@@ -911,6 +966,11 @@ impl Geometry {
             Geometry::Circle { .. } | Geometry::Ellipse { .. } | Geometry::Polygon { .. } => true,
             _ => false,
         }
+    }
+
+    /// Contrôleur sans portée, qui couvre une surface (image, bruit).
+    pub fn is_field(&self) -> bool {
+        matches!(self, Geometry::Image { .. } | Geometry::Noise { .. })
     }
 
     /// Ligne ou courbe ouverte (côté unique, extension).
@@ -940,7 +1000,8 @@ pub enum Side {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Influence {
-    /// Distance (mm) à laquelle l'influence s'annule (sans objet pour une image).
+    /// Distance (mm) à laquelle l'influence s'annule (sans objet pour une
+    /// image ou un bruit).
     pub reach: f64,
     /// Valeur atteinte sur le contrôleur (mm pour la taille et l'espacement,
     /// degrés pour l'angle).
@@ -948,10 +1009,11 @@ pub struct Influence {
     /// Seuil franc : valeur cible pleine dans la portée, aucune au-delà.
     #[serde(default)]
     pub hard_edge: bool,
-    /// Image : les zones claires (au lieu des sombres) atteignent la cible.
+    /// Image : les zones claires (au lieu des sombres) atteignent la cible ;
+    /// bruit : ses minima (au lieu de ses maxima).
     #[serde(default, skip_serializing_if = "is_false")]
     pub invert: bool,
-    /// Image : contraste (1 = luminance telle quelle).
+    /// Image, bruit : contraste (1 = valeur telle quelle).
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub contrast: f64,
     /// Angle : rotation inversée de l'autre côté du contrôleur.
@@ -1029,6 +1091,10 @@ fn one() -> f64 {
     1.0
 }
 
+fn one_u32() -> u32 {
+    1
+}
+
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
@@ -1077,6 +1143,66 @@ mod tests {
         let p = Project::from_json(v1).unwrap();
         assert_eq!(p, Project::example());
         assert_eq!(p.version, VERSION);
+    }
+
+    #[test]
+    fn version_5_files_are_read_unchanged() {
+        // Projet écrit par FabVents 1.0 (format 5) : ni bruit ni dispersion.
+        let v5 = r#"{"format":"fabvents.project","version":5,"name":"","plate":{"outline":"rectangle","width":200.0,"height":150.0,"corner_radius":6.0,"thickness":3.0,"margin":6.0},"layout":{"mode":"grid","pattern":"hexagonal","pitch_x":8.0,"pitch_y":8.0,"angle":0.0,"offset_x":0.0,"offset_y":0.0,"row_twist":0.0,"col_twist":0.0},"shape":{"kind":{"type":"circle"},"size":5.0,"rotation":0.0},"edge":"whole","fabrication":{"min_size":0.5,"min_bridge":1.0},"controllers":[{"id":1,"geometry":{"type":"point","at":{"x":100.0,"y":75.0}},"size":{"reach":70.0,"target":7.0,"hard_edge":false}}]}"#;
+        let p = Project::from_json(v5).unwrap();
+        assert_eq!(p, Project::example());
+        assert_eq!(p.shape.scatter, Scatter::default());
+        assert_eq!(p.version, VERSION);
+        // Réécrit sans champ nouveau : le fichier reste lisible par la 1.0, à la version près.
+        let json = p.to_json();
+        assert!(!json.contains("scatter") && !json.contains("noise"));
+        assert_eq!(json.replace(r#""version":6"#, r#""version":5"#), v5);
+    }
+
+    #[test]
+    fn noise_and_scatter_roundtrip() {
+        let mut p = Project::example();
+        p.controllers.push(Controller {
+            angle: Some(Influence {
+                symmetric: true,
+                contrast: 1.5,
+                ..Influence::new(0.0, 30.0)
+            }),
+            ..Controller::new(
+                2,
+                Geometry::Noise {
+                    scale: 25.0,
+                    octaves: 3,
+                    seed: 9,
+                    offset: Vec2::new(4.0, -2.0),
+                },
+            )
+        });
+        p.shape.scatter = Scatter {
+            size: 0.2,
+            angle: 10.0,
+            position: 0.5,
+            seed: 4,
+        };
+        let json = p.to_json();
+        assert!(json.contains(r#""type":"noise""#));
+        assert!(json.contains(r#""scatter":{"size":0.2"#));
+        assert_eq!(Project::from_json(&json).unwrap(), p);
+        // Bruit minimal écrit à la main (agent, CLI) : octaves 1, graine 0, sans décalage.
+        let c: Controller = serde_json::from_str(
+            r#"{"id":3,"geometry":{"type":"noise","scale":12},"size":{"reach":0,"target":4}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            c.geometry,
+            Geometry::Noise {
+                scale: 12.0,
+                octaves: 1,
+                seed: 0,
+                offset: Vec2::ZERO
+            }
+        );
+        assert!(c.geometry.is_field());
     }
 
     #[test]

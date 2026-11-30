@@ -43,6 +43,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | FLD-14 | Disparition aléatoire (*cull*) : centre, bord ou uniforme, graine | v0.2 | fait |
 | FLD-15 | Angle symétrique, angle par paliers | v0.2 | fait |
 | FLD-16 | Canal Forme (morphing) | v0.6 | fait |
+| FLD-17 | Contrôleur Bruit : bruit de gradient fractal sur toute la plaque, sans portée, sur tous les canaux ; échelle, octaves (1 à 6), contraste, inverser, graine, décalage ; seuil, paliers, angle symétrique, disparition ; aperçu en niveaux de gris du contrôleur sélectionné | v1.1 | fait |
 
 ## Formes (SHP)
 
@@ -55,6 +56,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | SHP-05 | Symétrie miroir et radiale (2 à 12 axes), soudure sur l'axe | v0.6 | fait |
 | SHP-06 | Calques et rôles booléens (union, soustraction) ; réponse au gradient par calque, pivot | v0.6 | fait |
 | SHP-07 | Morphing vers une primitive, morphing personnalisé départ ↔ cible | v0.6 | fait |
+| SHP-08 | Dispersion trou par trou après les canaux : taille (± %), angle (± degrés), position (± mm), graine ; trous trop petits retirés et comptés | v1.1 | fait |
 
 ## Contour et bords (BND)
 

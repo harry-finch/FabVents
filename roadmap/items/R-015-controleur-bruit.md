@@ -2,7 +2,7 @@
 id: R-015
 titre: "Contrôleur Bruit et dispersion"
 resume: "Un contrôleur Bruit qui fait varier doucement taille, espacement, angle ou forme sur toute la plaque, et une dispersion aléatoire trou par trou, reproductibles par leur graine."
-statut: specifiee
+statut: en-cours
 jalon: v1.1
 cree: 2026-11-30
 maj: 2026-11-30

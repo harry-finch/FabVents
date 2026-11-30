@@ -43,7 +43,7 @@ cd crates/fabvents-desktop && cargo tauri build
 ## Utiliser
 
 1. **À gauche** : plaque, disposition, forme (dont l'**atelier de formes** et la forme cible du morphing), bords, fabrication (nervure mini, dépouille et dalles de l'export STEP).
-2. **Au centre** : onglets **Taille**, **Espacement**, **Angle**, **Forme**, **Chemin**, **Plaque** ; poser un point (`P`), une ligne (`L`), une courbe (`C`) ou une image (`I`), glisser les poignées.
+2. **Au centre** : onglets **Taille**, **Espacement**, **Angle**, **Forme**, **Chemin**, **Plaque** ; poser un point (`P`), une ligne (`L`), une courbe (`C`), une image (`I`) ou un bruit (`N`, variation organique sur toute la plaque), glisser les poignées. La forme peut aussi être **dispersée** trou par trou (taille, angle, position, avec une graine).
 3. **À droite** : élément sélectionné, mesures (et « Viser un taux… »), messages du moteur.
 4. **Fichier** : nouveau projet, exemple, gabarits de ventilateur, **préréglages** (motifs enregistrés, adaptés à la plaque en cours), ouvrir, enregistrer.
 5. **Exporter** : SVG (projet embarqué, rouvrable), DXF R12, STEP, STEP par dalle (ZIP), PNG, projet `.fabvents.json`.

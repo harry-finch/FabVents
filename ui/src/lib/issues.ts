@@ -5,15 +5,18 @@ import { fmtLen, numTrim } from './format';
 import { store } from './store.svelte';
 import type { Issue } from './types';
 
-/** Libellé du champ d'un message (`controllers.3.size.reach` → « Portée (taille) »). */
+/** Libellé du champ d'un message (`controllers.3.size.reach` → « Portée (taille) »).
+ *  Un groupe de libellés peut avoir le sien sous `any` (`fields.controllers.geometry.any`). */
 export function fieldLabel(field: string | undefined): string {
   if (!field) return '';
   // Sans les identifiants (`controllers.3.`, `layout.paths.0`), du plus précis au plus général.
   const parts = field.replace(/^controllers\.\d+\./, 'controllers.').split('.').filter((x) => !/^\d+$/.test(x));
   for (let n = parts.length; n > 0; n--) {
-    const key = `fields.${parts.slice(0, n).join('.')}` as Key;
-    const text = t(key);
-    if (text !== key && typeof text === 'string') return text;
+    const base = `fields.${parts.slice(0, n).join('.')}`;
+    for (const key of [base, `${base}.any`] as Key[]) {
+      const text = t(key);
+      if (text !== key && typeof text === 'string') return text;
+    }
   }
   return field;
 }
