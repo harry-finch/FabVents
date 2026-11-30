@@ -438,17 +438,16 @@
       <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
     {:else if l.mode === 'polar'}
       <NumField label={t('layout.polar.spokes')} hint={t('layout.polar.spokesHint')} kind="count" field="layout.spokes" min={2} max={360} value={l.spokes} onchange={(v) => setL('spokes', Math.round(v))} />
-      <Field label={t('layout.polar.count')}>
-        <Segmented
-          label={t('layout.polar.count')}
-          value={l.count}
-          options={[
-            { id: 'fixed', label: t('layout.polar.fixed'), hint: t('layout.polar.fixedHint') },
-            { id: 'doubling', label: t('layout.polar.doubling'), hint: t('layout.polar.doublingHint') },
-          ]}
-          onchange={(v: PolarCount) => setL('count', v)}
-        />
-      </Field>
+      <p class="sub">{t('layout.polar.count')}</p>
+      <Segmented
+        label={t('layout.polar.count')}
+        value={l.count}
+        options={[
+          { id: 'fixed', label: t('layout.polar.fixed'), hint: t('layout.polar.fixedHint') },
+          { id: 'doubling', label: t('layout.polar.doubling'), hint: t('layout.polar.doublingHint') },
+        ]}
+        onchange={(v: PolarCount) => setL('count', v)}
+      />
       {@render pitchMode()}
       {@render pitch(false, t('layout.polar.pitch'), t('layout.polar.pitchHint'), 'pitch', l.pitch)}
       <NumField label={t('layout.start')} hint={t('layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
@@ -473,17 +472,16 @@
       </Field>
     {:else if l.mode === 'spiral'}
       {@const log = l.kind === 'logarithmic'}
-      <Field label={t('layout.spiral.kind')}>
-        <Segmented
-          label={t('layout.spiral.kind')}
-          value={l.kind ?? 'archimedean'}
-          options={[
-            { id: 'archimedean', label: t('layout.spiral.archimedean'), hint: t('layout.spiral.archimedeanHint') },
-            { id: 'logarithmic', label: t('layout.spiral.logarithmic'), hint: t('layout.spiral.logarithmicHint') },
-          ]}
-          onchange={(v: SpiralKind) => setSpiral('kind', v)}
-        />
-      </Field>
+      <p class="sub">{t('layout.spiral.kind')}</p>
+      <Segmented
+        label={t('layout.spiral.kind')}
+        value={l.kind ?? 'archimedean'}
+        options={[
+          { id: 'archimedean', label: t('layout.spiral.archimedean'), hint: t('layout.spiral.archimedeanHint') },
+          { id: 'logarithmic', label: t('layout.spiral.logarithmic'), hint: t('layout.spiral.logarithmicHint') },
+        ]}
+        onchange={(v: SpiralKind) => setSpiral('kind', v)}
+      />
       {#if log}
         <NumField label={t('layout.spiral.growth')} hint={t('layout.spiral.growthHint')} kind="percent" field="layout.growth" min={0} value={l.growth ?? 0.5} onchange={(v) => setL('growth', v)} />
       {/if}
@@ -492,26 +490,25 @@
         {@render pitch(true, t('layout.turnPitch'), t('layout.turnPitchHint'), 'pitch', l.pitch)}
       {/if}
       {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
-      <Field label={t('layout.spiral.spacingMode')}>
-        <Segmented
-          label={t('layout.spiral.spacingMode')}
-          value={l.spacing_mode ?? 'constant'}
-          options={[
-            { id: 'constant', label: t('layout.spiral.constant'), hint: t('layout.spiral.constantHint') },
-            { id: 'proportional', label: t('layout.spiral.proportional'), hint: t('layout.spiral.proportionalHint') },
-          ]}
-          onchange={(v: SpiralSpacing) => setSpiral('spacing_mode', v)}
-        />
-      </Field>
+      <p class="sub">{t('layout.spiral.spacingMode')}</p>
+      <Segmented
+        label={t('layout.spiral.spacingMode')}
+        value={l.spacing_mode ?? 'constant'}
+        options={[
+          { id: 'constant', label: t('layout.spiral.constant'), hint: t('layout.spiral.constantHint') },
+          { id: 'proportional', label: t('layout.spiral.proportional'), hint: t('layout.spiral.proportionalHint') },
+        ]}
+        onchange={(v: SpiralSpacing) => setSpiral('spacing_mode', v)}
+      />
       <NumField label={t('layout.start')} hint={t(log || l.spacing_mode === 'proportional' ? 'layout.spiral.startHint' : 'layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
       <Segmented
-        label={t('layout.direction')}
-        value={l.clockwise ? 'cw' : 'ccw'}
-        options={[
-          { id: 'ccw', label: t('layout.ccw') },
-          { id: 'cw', label: t('layout.cw') },
-        ]}
-        onchange={(v: 'cw' | 'ccw') => setL('clockwise', v === 'cw')}
+      label={t('layout.direction')}
+      value={l.clockwise ? 'cw' : 'ccw'}
+      options={[
+        { id: 'ccw', label: t('layout.ccw') },
+        { id: 'cw', label: t('layout.cw') },
+      ]}
+      onchange={(v: 'cw' | 'ccw') => setL('clockwise', v === 'cw')}
       />
     {:else if l.mode === 'concentric'}
       <Field label={t('layout.rings.shape')}>

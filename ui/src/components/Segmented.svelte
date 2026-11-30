@@ -53,7 +53,12 @@
   }
 
   button {
-    flex: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     border: 0;
     border-radius: 3px;
     background: transparent;
