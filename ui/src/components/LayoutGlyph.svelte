@@ -39,6 +39,9 @@
     <path d="M4 7l3-3M10 13l3-3M16 19l3-3M4 19l3-3M16 7l3-3M7 10l3 3M13 4l3 3M13 16l3 3M7 16l-3-3" />
   {:else if mode === 'voronoi'}
     <path d="M4 4l6 3 1 6-6 3M10 7l8-3M11 13l7 1 2 6M5 16l2 5M11 13l-2 8M18 14l2-6" />
+  {:else if mode === 'turing'}
+    <!-- Arches emboîtées et bande interrompue : labyrinthe, empreinte. -->
+    <path d="M4 20V11a8 8 0 0 1 16 0v1M8 20v-8a4 4 0 0 1 8 0v8M12 20v-7M20 16v4" />
   {:else if mode === 'script'}
     <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" />
   {:else if mode === 'flow'}

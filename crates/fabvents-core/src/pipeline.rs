@@ -16,6 +16,11 @@
 //!
 //! Déplacer un contrôleur de taille ne relance pas la disposition ; changer
 //! la nervure minimale ne relance que les mesures.
+//!
+//! Le labyrinthe de Turing ajoute un étage avant les germes : la
+//! simulation (préréglage, échelle, direction, graine, plaque, canaux
+//! Espacement et Angle). Le taux d'ouverture, le lissage, le canal Taille
+//! et les éléments de plaque ne relancent que ses contours (germes).
 
 use crate::boolean::{cut, Cut};
 use crate::contour::Contour;
@@ -27,7 +32,7 @@ use crate::layout::{layout_seeds, Seeds, SizeRef};
 use crate::metrics::{measure_with_overlaps, Metrics};
 use crate::project::{
     Channel, Controller, EdgeMode, Fabrication, Feature, FeatureShape, FlowEnds, Layout, Plate,
-    Project, Scatter, Shape, ShapeKind,
+    Project, Scatter, Shape, ShapeKind, Turing,
 };
 use crate::region::Region;
 use crate::rng::hash_unit;
@@ -147,6 +152,18 @@ struct SeedsKey {
     features: Vec<Feature>,
     /// Forme des perforations, quand le pas est lié à la taille.
     shape: Option<Shape>,
+    /// Simulation du labyrinthe de Turing dont les contours sont tirés.
+    sim_gen: u64,
+}
+
+/// Entrées de la simulation du labyrinthe de Turing : la disposition sans
+/// le taux d'ouverture ni le lissage, la plaque, les canaux Espacement et
+/// Angle.
+#[derive(PartialEq)]
+struct SimKey {
+    turing: Turing,
+    plate: Plate,
+    controllers: Vec<Controller>,
 }
 
 #[derive(PartialEq)]
@@ -176,12 +193,20 @@ struct MetricsKey {
 
 #[derive(Default)]
 pub struct Pipeline {
+    sim_key: Option<SimKey>,
+    sim: crate::turing::Simulation,
+    sim_error: Option<Issue>,
+    sim_gen: u64,
+    /// La simulation du labyrinthe de Turing a été relancée au dernier appel.
+    pub simulated: bool,
     seeds_key: Option<SeedsKey>,
     seeds: Seeds,
     seeds_error: Option<Issue>,
     seeds_gen: u64,
     holes_key: Option<HolesKey>,
     holes: Vec<Hole>,
+    /// Îlots de matière de chaque trou (labyrinthe de Turing), sinon vide.
+    hole_islands: Vec<Vec<Vec<Vec2>>>,
     stats: Stats,
     holes_gen: u64,
     metrics_key: Option<MetricsKey>,
@@ -207,6 +232,7 @@ impl Pipeline {
 
     pub fn compute(&mut self, p: &Project) -> Frame<'_> {
         self.last_runs = [false; 5];
+        self.simulated = false;
         let mut issues = validate(p);
         if issues.iter().any(|i| i.severity == Severity::Error) {
             self.invalidate();
@@ -226,10 +252,69 @@ impl Pipeline {
             };
         }
 
+        // Étage 0 : simulation du labyrinthe de Turing.
+        let turing = match &p.layout {
+            Layout::Turing(t) => Some(t),
+            _ => None,
+        };
+        if let Some(t) = turing {
+            let key = SimKey {
+                turing: Turing {
+                    open: 0.0,
+                    smoothing: 0.0,
+                    ..t.clone()
+                },
+                plate: p.plate.clone(),
+                controllers: p
+                    .controllers
+                    .iter()
+                    .filter(|c| c.spacing.is_some() || c.angle.is_some())
+                    .map(|c| Controller {
+                        size: None,
+                        morph: None,
+                        ..c.clone()
+                    })
+                    .collect(),
+            };
+            if self.sim_key.as_ref() != Some(&key) {
+                let field = Field::new(&key.controllers);
+                match crate::turing::simulate(
+                    t,
+                    &p.plate,
+                    &field.channel(Channel::Spacing),
+                    &field.channel(Channel::Angle),
+                ) {
+                    Ok(s) => {
+                        self.sim = s;
+                        self.sim_error = None;
+                    }
+                    Err(e) => {
+                        self.sim = crate::turing::Simulation::default();
+                        self.sim_error = Some(e);
+                    }
+                }
+                self.sim_key = Some(key);
+                self.sim_gen += 1;
+                self.simulated = true;
+            }
+        }
+
         // Étage 1 : germes.
         let is_flow = matches!(p.layout, Layout::Flow(_));
         let link = p.layout.linked_pitch();
-        let spacing: Vec<Controller> = if is_flow {
+        let spacing: Vec<Controller> = if turing.is_some() {
+            // Labyrinthe : le canal Taille (taux local) règle les contours.
+            p.controllers
+                .iter()
+                .filter(|c| c.size.is_some())
+                .map(|c| Controller {
+                    spacing: None,
+                    angle: None,
+                    morph: None,
+                    ..c.clone()
+                })
+                .collect()
+        } else if is_flow {
             p.controllers.clone()
         } else if link.is_some() {
             // Pas lié : le canal Espacement est inactif ; les dispositions
@@ -260,24 +345,38 @@ impl Pipeline {
             layout: p.layout.clone(),
             plate: p.plate.clone(),
             spacing,
-            features: if is_flow {
+            features: if is_flow || turing.is_some() {
                 p.features.clone()
             } else {
                 Vec::new()
             },
             shape: link.map(|_| p.shape.clone()),
+            sim_gen: if turing.is_some() { self.sim_gen } else { 0 },
         };
         if self.seeds_key.as_ref() != Some(&key) {
             let field = Field::new(&key.spacing);
             let size = link.map(|l| SizeRef::new(l, &p.shape, &field));
-            let result = layout_seeds(
-                &p.layout,
-                &p.plate,
-                &key.features,
-                &field.channel(Channel::Spacing),
-                &field,
-                size.as_ref(),
-            );
+            let result = match (turing, &self.sim_error) {
+                (Some(_), Some(e)) => Err(e.clone()),
+                (Some(t), None) => Ok(crate::layout::turing_seeds(
+                    crate::turing::contours(
+                        &self.sim,
+                        t,
+                        &p.plate,
+                        &key.features,
+                        &field.channel(Channel::Size),
+                    ),
+                    t,
+                )),
+                _ => layout_seeds(
+                    &p.layout,
+                    &p.plate,
+                    &key.features,
+                    &field.channel(Channel::Spacing),
+                    &field,
+                    size.as_ref(),
+                ),
+            };
             match result {
                 Ok(s) => {
                     self.seeds = s;
@@ -312,6 +411,8 @@ impl Pipeline {
             };
         }
 
+        issues.extend(self.seeds.issues.iter().cloned());
+
         // Étage 2 : trous.
         let key = HolesKey {
             seeds_gen: self.seeds_gen,
@@ -323,9 +424,10 @@ impl Pipeline {
             features: p.features.clone(),
         };
         if self.holes_key.as_ref() != Some(&key) {
-            let (holes, stats) = build_holes(p, &self.seeds);
+            let (holes, stats, islands) = build_holes(p, &self.seeds);
             self.holes = holes;
             self.stats = stats;
+            self.hole_islands = islands;
             self.holes_key = Some(key);
             self.holes_gen += 1;
             self.last_runs[1] = true;
@@ -356,8 +458,15 @@ impl Pipeline {
             min_bridge: p.fabrication.min_bridge,
         };
         if self.metrics_key.as_ref() != Some(&key) {
-            let (m, overlapping) =
-                measure_with_overlaps(&self.holes, p.plate.area(), p.fabrication.min_bridge);
+            let (m, overlapping) = if turing.is_some() {
+                crate::metrics::measure_regions(
+                    &self.holes,
+                    p.plate.area(),
+                    p.fabrication.min_bridge,
+                )
+            } else {
+                measure_with_overlaps(&self.holes, p.plate.area(), p.fabrication.min_bridge)
+            };
             self.metrics = m;
             self.overlapping = overlapping;
             self.metrics_key = Some(key);
@@ -367,7 +476,8 @@ impl Pipeline {
 
         // Étage 4 : découpe (fusion des chevauchements, coupe au bord).
         if self.cut_gen != self.metrics_gen {
-            let (complex, cuts, exact) = build_cuts(p, &self.holes, &self.overlapping);
+            let (complex, cuts, exact) =
+                build_cuts(p, &self.holes, &self.overlapping, &self.hole_islands);
             self.complex = complex;
             self.cuts = cuts;
             self.cut_contours = exact;
@@ -634,7 +744,29 @@ impl Jitter {
     }
 }
 
-fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
+/// Perforation d'un contour du labyrinthe de Turing : le polygone.
+fn region_geometry(poly: &[Vec2], center: Vec2) -> HoleGeometry {
+    let bound = poly.iter().map(|v| v.distance(center)).fold(0.0, f64::max);
+    HoleGeometry {
+        core: poly.to_vec(),
+        round: 0.0,
+        bound,
+        area: crate::geom::signed_area(poly).abs(),
+        curved: None,
+    }
+}
+
+/// Le labyrinthe de Turing remplit la zone utile : ses perforations sont
+/// toujours découpées au contour de la zone et autour des éléments, quel
+/// que soit le mode de bord.
+fn clips(p: &Project) -> bool {
+    p.edge == EdgeMode::Clip || matches!(p.layout, Layout::Turing(_))
+}
+
+/// Trous, statistiques et îlots de matière de chaque trou (labyrinthe de
+/// Turing ; vide pour les autres dispositions).
+#[allow(clippy::type_complexity)]
+fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats, Vec<Vec<Vec<Vec2>>>) {
     let field = Field::new(&p.controllers);
     let size_field = field.channel(Channel::Size);
     let angle_field = field.channel(Channel::Angle);
@@ -648,7 +780,8 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
         .iter()
         .map(|f| (feature_region(f), f.clearance))
         .collect();
-    let clip = p.edge == EdgeMode::Clip;
+    let clip = clips(p);
+    let mut islands = Vec::new();
     let mut stats = Stats {
         seeds: seeds.seeds.len(),
         shape_dropped: if p.layout.shapes_holes() {
@@ -743,6 +876,14 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
                     }
                 }
             }
+            (Some(k), Layout::Turing(_)) => {
+                let g = region_geometry(&seeds.shapes[k as usize], s.pos);
+                if 2.0 * (g.area / std::f64::consts::PI).sqrt() < p.fabrication.min_size {
+                    stats.removed_small += 1;
+                    continue;
+                }
+                (0.0, vec![g])
+            }
             (Some(k), Layout::Flow(f)) => {
                 let line = &seeds.shapes[k as usize];
                 let width = |q: Vec2| size_field.value(f.width, q).max(0.0);
@@ -809,6 +950,10 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
             }
         }
         stats.fillet_limited += usize::from(fillet_limited);
+        if let (Some(k), false) = (s.shape, seeds.islands.is_empty()) {
+            islands.resize(holes.len(), Vec::new());
+            islands.push(seeds.islands[k as usize].clone());
+        }
         for geom in geoms {
             holes.push(Hole {
                 center: pos,
@@ -818,7 +963,10 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
             });
         }
     }
-    (holes, stats)
+    if !islands.is_empty() {
+        islands.resize(holes.len(), Vec::new());
+    }
+    (holes, stats, islands)
 }
 
 /// Trous à fusionner ou à couper, et leurs découpes.
@@ -859,12 +1007,17 @@ fn known_circles(p: &Project, holes: &[Hole], complex: &[bool]) -> Circles {
     Circles::from_contours(&contours)
 }
 
+/// `islands` : îlots de matière de chaque trou (labyrinthe de Turing),
+/// ou vide. Un trou qui entoure des îlots passe par les booléens (ses
+/// îlots, à l'envers, en sont retirés par la règle non nulle).
 fn build_cuts(
     p: &Project,
     holes: &[Hole],
     overlapping: &[bool],
+    islands: &[Vec<Vec<Vec2>>],
 ) -> (Vec<bool>, Vec<Cut>, Vec<CutContour>) {
-    let clip = p.edge == EdgeMode::Clip;
+    let clip = clips(p);
+    let has_islands = |i: usize| islands.get(i).is_some_and(|v| !v.is_empty());
     let plate = p.plate.region();
     let zone = p.plate.zone_region();
     let features: Vec<(Region, f64)> = p
@@ -875,26 +1028,35 @@ fn build_cuts(
     let complex: Vec<bool> = holes
         .iter()
         .zip(overlapping)
-        .map(|(h, &o)| {
-            o || (clip
-                && (!plate.fits(&h.geom.core, h.geom.round, p.plate.margin)
-                    || zone
-                        .as_ref()
-                        .is_some_and(|z| !z.fits(&h.geom.core, h.geom.round, 0.0))
-                    || features
-                        .iter()
-                        .any(|(r, c)| r.gap(&h.geom.core, h.geom.round) < *c)))
+        .enumerate()
+        .map(|(i, (h, &o))| {
+            o || has_islands(i)
+                || (clip
+                    && (!plate.fits(&h.geom.core, h.geom.round, p.plate.margin)
+                        || zone
+                            .as_ref()
+                            .is_some_and(|z| !z.fits(&h.geom.core, h.geom.round, 0.0))
+                        || features
+                            .iter()
+                            .any(|(r, c)| r.gap(&h.geom.core, h.geom.round) < *c)))
         })
         .collect();
     if !complex.iter().any(|c| *c) {
         return (complex, Vec::new(), Vec::new());
     }
-    let polys: Vec<Vec<crate::geom::Vec2>> = holes
-        .iter()
-        .zip(&complex)
-        .filter(|(_, c)| **c)
-        .map(|(h, _)| h.contour().tessellated(CUT_TOLERANCE))
-        .collect();
+    let mut polys: Vec<Vec<crate::geom::Vec2>> = Vec::new();
+    for (i, h) in holes.iter().enumerate().filter(|(i, _)| complex[*i]) {
+        let outer = h.contour().tessellated(CUT_TOLERANCE);
+        let ccw = crate::geom::signed_area(&outer) > 0.0;
+        polys.push(outer);
+        for isl in islands.get(i).into_iter().flatten() {
+            let mut r = isl.clone();
+            if (crate::geom::signed_area(&r) > 0.0) == ccw {
+                r.reverse();
+            }
+            polys.push(r);
+        }
+    }
     let (area, keepouts) = if clip {
         let k = features
             .iter()

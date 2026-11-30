@@ -15,7 +15,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
@@ -612,6 +612,34 @@
           onchange={(v: FlowEnds) => setL('ends', v as never)}
         />
       </Field>
+    {:else if l.mode === 'turing'}
+      <p class="sub" use:tip={t('layout.turing.presetHint')}>{t('layout.turing.preset')}</p>
+      <Segmented
+        grid
+        label={t('layout.turing.preset')}
+        value={l.preset}
+        options={[
+          { id: 'labyrinth', label: t('layout.turing.labyrinth'), hint: t('layout.turing.labyrinthHint') },
+          { id: 'fingerprint', label: t('layout.turing.fingerprint'), hint: t('layout.turing.fingerprintHint') },
+          { id: 'spots', label: t('layout.turing.spots'), hint: t('layout.turing.spotsHint') },
+          { id: 'stripes', label: t('layout.turing.stripes'), hint: t('layout.turing.stripesHint') },
+        ]}
+        onchange={(v: TuringPreset) => {
+          setL('preset', v);
+          // Labyrinthe et Taches sont isotropes : l'onglet Angle disparaît.
+          if (!store.tabs.includes(store.tab)) store.setTab('size');
+        }}
+      />
+      <NumField label={t('layout.turing.scale')} hint={t(l.preset === 'spots' ? 'layout.turing.scaleSpotsHint' : 'layout.turing.scaleHint')} field="layout.scale" min={0} value={l.scale} onchange={(v) => setL('scale', v)} />
+      <NumField label={t('layout.turing.open')} hint={t('layout.turing.openHint')} kind="plain" unit="%" decimals={1} step={1} field="layout.open" min={0} max={100} value={l.open} onchange={(v) => setL('open', v)} />
+      <NumField label={t('layout.turing.smoothing')} hint={t('layout.turing.smoothingHint')} kind="percent" decimals={0} step={5} field="layout.smoothing" min={0} max={1} value={l.smoothing} onchange={(v) => setL('smoothing', v)} />
+      {#if turingOriented(l.preset)}
+        <NumField label={t('layout.turing.angle')} hint={t('layout.turing.angleHint')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+      {/if}
+      <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
+        <span class="val tabular">{l.seed}</span>
+        <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+      </Field>
     {/if}
     {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'path' || l.mode === 'fibonacci'}
       <label class="check" use:tip={t(l.mode === 'fibonacci' ? 'layout.orientRadialHint' : 'layout.orientHint')}>
@@ -629,7 +657,7 @@
 
   <Section id="shape" title={t('shape.title')} step={3}>
     {#if shapesHoles(l)}
-      <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : l.mode === 'mesh' ? 'shape.byMesh' : 'shape.byFlow')}</p>
+      <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : l.mode === 'mesh' ? 'shape.byMesh' : l.mode === 'turing' ? 'shape.byTuring' : 'shape.byFlow')}</p>
     {:else}
     <div class="shapes" role="radiogroup" aria-label={t('shape.type')}>
       {#each SHAPES as s (s)}
@@ -763,6 +791,9 @@
   </Section>
 
   <Section id="edge" title={t('edge.title')} step={4}>
+    {#if l.mode === 'turing'}
+      <p class="note">{t('edge.byTuring')}</p>
+    {:else}
     <Segmented
       label={t('edge.title')}
       value={p.edge}
@@ -773,6 +804,7 @@
       ]}
       onchange={(v: EdgeMode) => store.edit((q) => (q.edge = v))}
     />
+    {/if}
   </Section>
 
   <Section id="fabrication" title={t('fab.title')} step={5}>

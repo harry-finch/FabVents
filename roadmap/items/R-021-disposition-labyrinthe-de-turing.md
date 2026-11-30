@@ -2,7 +2,7 @@
 id: R-021
 titre: "Disposition Labyrinthe de Turing"
 resume: "Labyrinthes, empreintes et bandes par réaction-diffusion, orientés et mis à l'échelle localement par les contrôleurs."
-statut: specifiee
+statut: en-cours
 jalon: v1.2
 cree: 2026-11-30
 maj: 2026-11-30

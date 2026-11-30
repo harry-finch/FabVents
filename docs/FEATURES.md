@@ -24,6 +24,7 @@ Périmètre fonctionnel de FabVents, établi à partir de l'inventaire des fonct
 | LAY-14 | Maillage (nid d'abeille à nervure réglée) : cellules hexagonales, carrées, triangulaires alternées ou en losange (angle aigu 30 à 90°) ; pas = diamètre du cercle inscrit nervure comprise, nervure (canal Taille, constante sur chaque côté), congé (canal Forme jusqu'au cercle inscrit ; au-delà, avertissement `layout.fillet_limited` et cercle inscrit), angle, décalage ; canaux Espacement et Angle sans effet ; modes de bord ; contours exacts (SVG, DXF, STEP) ; solveur sur la nervure ou le pas (ADR-0009) | v1.1 | fait |
 | LAY-15 | Rayons (réseau polaire) : N rayons (2 à 360), nombre fixe ou doublé (écart le long de l'anneau entre une et deux fois celui du premier anneau, nouvelles perforations au milieu des rayons), pas des anneaux (canal Espacement, moyenne sur l'anneau), rayon de départ (0 : perforation au centre), torsion par anneau, orientation aucune / radiale / tangentielle, décalage | v1.1 | fait |
 | LAY-16 | **Pas lié à la taille** (grille, y compris ondulée et alternée, hachures, aléatoire, spirales, anneaux circulaires et polygonaux, Fibonacci, chemin, rayons) : mode **Libre** (mm, par défaut), **Proportionnel** (pas = facteur × taille) ou **Écart constant** (pas = taille + écart : nervure constante) ; taille de référence = diamètre du cercle circonscrit à la forme ; valeurs « le long » et « entre les lignes » (pas X / Y de la grille, rangées des hachures, spires, anneaux, rangées d'un chemin) ; grille, hachures et distances entre lignes suivent la taille de base, les espacements des dispositions à espacement libre la taille locale (canal Taille au point ; un dégradé de taille écarte les perforations de lui-même) ; canal Espacement inactif dans les modes liés (onglet atténué, note dans les panneaux) ; facteur ≤ 0 ou écart < 0 → erreur ; le solveur règle le facteur ou l'écart, la taille est refusée en Proportionnel (`solve.size_proportional`) ; préréglages : mode et valeurs gardés (ADR-0014) | v1.1 | fait |
+| LAY-17 | **Labyrinthe de Turing** (*Ajout*) : réaction-diffusion de Gray-Scott sur la zone perforable, champ seuillé, contours (carrés marchants) lissés, facettisés puis simplifiés à 0,002 mm : la disposition donne la forme des trous ; préréglages **Labyrinthe**, **Empreinte** (bandes orientées, fourches), **Taches**, **Bandes** ; échelle (largeur d'une bande à 50 %, base du canal Espacement = échelle locale), taux d'ouverture visé (%, rapporté à la plaque, base du canal Taille = taux local), lissage, direction (canal Angle : orientation locale des bandes par diffusion anisotrope, Empreinte et Bandes), graine ; simulation en cache (taux, lissage, canal Taille, éléments : contours seulement), déterministe en natif et en WebAssembly ; toujours découpé au contour de la zone et autour des éléments ; îlots comptés ; échelle ≤ 0, taux hors ]0, 100[, lissage hors [0, 1] ou simulation trop lourde (`layout.too_fine`) → erreur ; zone trop petite pour le taux → `layout.open_limited` (ADR-0015) | v1.2 | fait |
 
 ## Contrôleurs et canaux (FLD)
 
@@ -87,7 +88,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | FAB-03 | *Ajout* : trous trop petits supprimés et comptés (jamais en silence) | v0.1 | fait |
 | FAB-04 | Chevauchements détectés et signalés | v0.1 | fait |
 | FAB-05 | Taux d'ouverture exact (booléens) avec chevauchements et découpe | v0.3 | fait |
-| FAB-06 | Solveur de taux d'ouverture cible (dichotomie) ; nervure ou pas du maillage (v1.1) ; facteur ou écart du pas lié à la taille (LAY-16, v1.1) | v0.7 | fait |
+| FAB-06 | Solveur de taux d'ouverture cible (dichotomie) ; nervure ou pas du maillage (v1.1) ; facteur ou écart du pas lié à la taille (LAY-16, v1.1) ; taux visé du labyrinthe de Turing, sans relancer la simulation (LAY-17, v1.2) | v0.7 | fait |
 
 ## Exports et fichiers (EXP)
 
@@ -113,7 +114,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | UX-02 | Poignées déplaçables, création de points / lignes, suppression | v0.1 | fait |
 | UX-03 | Annuler / rétablir | v0.1 | fait |
 | UX-04 | Champs numériques : flèches (Maj × 10), glisser sur le libellé (Maj × 10, Alt ÷ 10) | v0.1 | fait |
-| UX-05 | Calcul dans un Web Worker, l'interface ne se fige jamais | v0.1 | fait |
+| UX-05 | Calcul dans un Web Worker, l'interface ne se fige jamais ; « Calcul… » dans la barre d'état au-delà de 250 ms (v1.2) | v0.1 | fait |
 | UX-06 | FR / EN, mm / pouces, thème sombre / clair / système | v0.1 | fait |
 | UX-07 | Outil Règle | v0.2 | fait |
 | UX-08 | Redimensionnement proportionnel du motif | v0.2 | fait |

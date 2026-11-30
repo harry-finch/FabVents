@@ -5,6 +5,7 @@
 //! sans facettisation. Les paires
 //! sont cherchées par une grille de répartition, jusqu'à `search` mm.
 
+use crate::geom::Vec2;
 use crate::pipeline::Hole;
 use serde::Serialize;
 
@@ -154,10 +155,144 @@ pub fn measure_with_overlaps(
     (m, overlapping)
 }
 
+/// Mesures de grandes perforations polygonales (labyrinthe de Turing),
+/// qui ne se chevauchent pas : la nervure entre deux perforations est la
+/// plus petite distance entre leurs côtés, cherchée par une grille de
+/// segments (case = rayon de recherche) plutôt que paire par paire. La
+/// matière entre deux bras d'une même perforation, ou un îlot, n'est pas
+/// une nervure entre deux trous et n'est pas mesurée.
+pub fn measure_regions(holes: &[Hole], plate_area: f64, min_bridge: f64) -> (Metrics, Vec<bool>) {
+    use crate::geom::dist_segment_segment;
+    use std::collections::HashMap;
+    let mut overlapping = vec![false; holes.len()];
+    let mut m = Metrics {
+        holes: holes.len(),
+        plate_area,
+        ..Metrics::default()
+    };
+    if holes.is_empty() {
+        return (m, overlapping);
+    }
+    for h in holes {
+        m.open_area += h.geom.area;
+        m.size_min = Some(m.size_min.map_or(h.size, |v| v.min(h.size)));
+        m.size_max = Some(m.size_max.map_or(h.size, |v| v.max(h.size)));
+    }
+    m.open_ratio = if plate_area > 0.0 {
+        100.0 * m.open_area / plate_area
+    } else {
+        0.0
+    };
+    let search = BRIDGE_SEARCH_MIN.max(3.0 * min_bridge);
+    m.bridge_search = search;
+
+    // Segments (trou, a, b) et leurs boîtes.
+    let mut segs: Vec<(u32, Vec2, Vec2)> = Vec::new();
+    for (k, h) in holes.iter().enumerate() {
+        let c = &h.geom.core;
+        if c.len() < 2 {
+            continue;
+        }
+        for i in 0..c.len() {
+            segs.push((k as u32, c[i], c[(i + 1) % c.len()]));
+        }
+    }
+    let boxes: Vec<[f64; 4]> = segs
+        .iter()
+        .map(|&(_, a, b)| [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)])
+        .collect();
+    // Écart entre deux boîtes (au carré) : borne inférieure de la distance.
+    let gap2 = |p: &[f64; 4], q: &[f64; 4]| {
+        let dx = (q[0] - p[2]).max(p[0] - q[2]).max(0.0);
+        let dy = (q[1] - p[3]).max(p[1] - q[3]).max(0.0);
+        dx * dx + dy * dy
+    };
+    // Paires de segments de trous différents à moins de `r` : chacun est
+    // rangé dans les cases (de côté `r`, au moins 0,5 mm) que touche sa
+    // boîte élargie de `r / 2` ; deux segments à moins de `r` partagent au
+    // moins une case (celle du milieu de leur plus courte liaison). `visit`
+    // reçoit la paire et la borne courante, et rend la nouvelle.
+    let scan = |r: f64, visit: &mut dyn FnMut(u32, u32, usize, usize, f64) -> f64| {
+        let cell = r.max(0.5);
+        let key = |x: f64| (x / cell).floor() as i64;
+        let mut grid: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
+        for (s, b) in boxes.iter().enumerate() {
+            for gx in key(b[0] - r / 2.0)..=key(b[2] + r / 2.0) {
+                for gy in key(b[1] - r / 2.0)..=key(b[3] + r / 2.0) {
+                    grid.entry((gx, gy)).or_default().push(s as u32);
+                }
+            }
+        }
+        let mut keys: Vec<(i64, i64)> = grid.keys().copied().collect();
+        keys.sort_unstable();
+        let mut bound = r;
+        for k in keys {
+            let list = &grid[&k];
+            for (x, &si) in list.iter().enumerate() {
+                let hi = segs[si as usize].0;
+                for &sj in &list[x + 1..] {
+                    let hj = segs[sj as usize].0;
+                    if hi == hj || gap2(&boxes[si as usize], &boxes[sj as usize]) >= bound * bound {
+                        continue;
+                    }
+                    bound = visit(hi, hj, si as usize, sj as usize, bound);
+                }
+            }
+        }
+    };
+    let dist = |i: usize, j: usize| {
+        let (_, a, b) = segs[i];
+        let (_, c, d) = segs[j];
+        dist_segment_segment(a, b, c, d)
+    };
+    // Paires trop fines (ou qui se touchent) : recherche à `min_bridge`.
+    let thin = min_bridge.max(1e-6);
+    let mut pairs: HashMap<(u32, u32), f64> = HashMap::new();
+    scan(thin, &mut |hi, hj, si, sj, bound| {
+        let gap = dist(si, sj);
+        if gap < thin {
+            let e = pairs
+                .entry((hi.min(hj), hi.max(hj)))
+                .or_insert(f64::INFINITY);
+            *e = e.min(gap);
+        }
+        bound
+    });
+    let mut best = f64::INFINITY;
+    for (&(i, j), &gap) in &pairs {
+        if gap <= 1e-9 {
+            m.overlaps += 1;
+            overlapping[i as usize] = true;
+            overlapping[j as usize] = true;
+            continue;
+        }
+        best = best.min(gap);
+        if gap < min_bridge - 1e-9 {
+            m.thin_bridges += 1;
+        }
+    }
+    // Nervure la plus fine (hors chevauchements), jusqu'au rayon de
+    // recherche : la borne se resserre à chaque paire trouvée.
+    if !best.is_finite() {
+        scan(search, &mut |_, _, si, sj, bound| {
+            let gap = dist(si, sj);
+            if gap > 1e-9 && gap < bound {
+                best = best.min(gap);
+                gap
+            } else {
+                bound
+            }
+        });
+    }
+    if best.is_finite() && best < search {
+        m.bridge_min = Some(best);
+    }
+    (m, overlapping)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::Vec2;
     use crate::project::{Shape, ShapeKind};
     use crate::shape::hole_geometry;
 
@@ -204,6 +339,43 @@ mod tests {
         // Fentes horizontales de 2 mm de large, entraxe 3,5 mm → nervure 1,5 mm.
         let m = measure(&[mk(0.0), mk(3.5)], 1000.0, 1.0);
         assert!((m.bridge_min.unwrap() - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn region_bridges_match_the_pairwise_measure() {
+        // Polygones (labyrinthe) : bandes et carrés à des écarts connus.
+        let poly = |pts: &[(f64, f64)]| {
+            let core: Vec<Vec2> = pts.iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+            let area = crate::geom::signed_area(&core).abs();
+            let center = core.iter().fold(Vec2::ZERO, |s, &p| s + p) * (1.0 / core.len() as f64);
+            let bound = core.iter().map(|p| p.distance(center)).fold(0.0, f64::max);
+            Hole {
+                center,
+                size: 2.0 * (area / std::f64::consts::PI).sqrt(),
+                angle: 0.0,
+                geom: crate::shape::HoleGeometry {
+                    core,
+                    round: 0.0,
+                    bound,
+                    area,
+                    curved: None,
+                },
+            }
+        };
+        let holes = [
+            poly(&[(0.0, 0.0), (40.0, 0.0), (40.0, 3.0), (0.0, 3.0)]),
+            poly(&[(0.0, 4.2), (40.0, 4.2), (40.0, 8.0), (0.0, 8.0)]),
+            poly(&[(0.0, 10.5), (10.0, 10.5), (10.0, 14.0), (0.0, 14.0)]),
+            poly(&[(30.0, 12.0), (40.0, 12.0), (40.0, 20.0), (30.0, 20.0)]),
+        ];
+        for min_bridge in [0.0, 1.0, 1.5, 3.0] {
+            let (a, _) = measure_with_overlaps(&holes, 1000.0, min_bridge);
+            let (b, _) = measure_regions(&holes, 1000.0, min_bridge);
+            assert_eq!(a.bridge_min, b.bridge_min, "{min_bridge}");
+            assert_eq!(a.thin_bridges, b.thin_bridges, "{min_bridge}");
+            assert_eq!(a.overlaps, b.overlaps);
+        }
+        assert!((measure_regions(&holes, 1000.0, 1.0).0.bridge_min.unwrap() - 1.2).abs() < 1e-12);
     }
 
     #[test]

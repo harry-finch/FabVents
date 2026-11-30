@@ -7,11 +7,14 @@
     value,
     onchange,
     label,
+    grid = false,
   }: {
     options: { id: T; label: string; hint?: string }[];
     value: T;
     onchange: (v: T) => void;
     label: string;
+    /** Deux colonnes (quatre options aux libellés longs dans un panneau étroit). */
+    grid?: boolean;
   } = $props();
 
   function key(e: KeyboardEvent, i: number) {
@@ -25,7 +28,7 @@
   }
 </script>
 
-<div class="seg" role="radiogroup" aria-label={label}>
+<div class="seg" class:grid role="radiogroup" aria-label={label}>
   {#each options as o, i (o.id)}
     <button
       type="button"
@@ -50,6 +53,16 @@
     background: var(--segment-track);
     border: 1px solid var(--border);
     border-radius: var(--radius);
+  }
+
+  .seg.grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    height: auto;
+  }
+
+  .seg.grid button {
+    height: calc(var(--control-h) - 6px);
   }
 
   button {

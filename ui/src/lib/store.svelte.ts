@@ -133,6 +133,10 @@ class Store {
   engineVersion = $state('');
   frame = $state.raw<FrameData | null>(null);
   frameError = $state<string | null>(null);
+  /** Calcul en cours depuis plus de 250 ms (labyrinthe de Turing, grands
+   *  motifs) : la barre d'état l'indique. */
+  computing = $state(false);
+  #busyTimer: ReturnType<typeof setTimeout> | undefined;
   #example = '';
   #blank = '';
 
@@ -181,6 +185,11 @@ class Store {
       if (this.gesturing && this.#gestureMs == null) this.#gestureMs = f.ms;
     };
     this.engine.onFrameError = (code) => (this.frameError = code);
+    this.engine.onBusy = (busy) => {
+      clearTimeout(this.#busyTimer);
+      if (busy) this.#busyTimer = setTimeout(() => (this.computing = true), 250);
+      else this.computing = false;
+    };
   }
 
   async #restore() {
@@ -536,6 +545,7 @@ class Store {
     const p = this.p;
     const ext = this.plateExtent();
     const reach = Math.max(5, Math.round(0.3 * Math.min(ext.x, ext.y)));
+    if (ch === 'size' && p.layout.mode === 'turing') return { reach, target: Math.min(80, Math.round(p.layout.open * 1.5)), hard_edge: false };
     if (ch === 'size') return { reach, target: Math.round(baseSize(p) * 16) / 10, hard_edge: false };
     if (ch === 'morph') return { reach, target: 1, hard_edge: false };
     if (ch === 'spacing') return { reach, target: Math.round((baseSpacing(p.layout) ?? 8) * 5) / 10, hard_edge: false };
@@ -652,7 +662,8 @@ class Store {
       this.#replace(JSON.stringify(r.project));
       const s = r.solution as { value: number; open_ratio: number; reached: boolean; factor?: boolean };
       // Pas proportionnel : le solveur règle un facteur, pas une longueur.
-      const value = s.factor ? `${num(s.value, 2)} ×` : fmtLen(s.value, this.units, 2);
+      // Labyrinthe de Turing : le solveur règle le taux visé (%).
+      const value = s.factor ? `${num(s.value, 2)} ×` : this.p.layout.mode === 'turing' ? pct(s.value, 1) : fmtLen(s.value, this.units, 2);
       this.toast(t(s.reached ? 'solve.reached' : 'solve.closest', { ratio: pct(s.open_ratio, 1), value, target: pct(target, 1) }));
     } catch (e) {
       const code = e instanceof Error ? e.message : '';
@@ -727,7 +738,17 @@ class Store {
     const cur = this.p.layout;
     if (cur.mode === mode) return;
     const s =
-      cur.mode === 'grid' ? cur.pitch_x : cur.mode === 'cross_hatch' ? cur.step : cur.mode === 'script' ? 8 : cur.mode === 'mesh' || cur.mode === 'polar' ? cur.pitch : cur.spacing;
+      cur.mode === 'grid'
+        ? cur.pitch_x
+        : cur.mode === 'cross_hatch'
+          ? cur.step
+          : cur.mode === 'script'
+            ? 8
+            : cur.mode === 'mesh' || cur.mode === 'polar'
+              ? cur.pitch
+              : cur.mode === 'turing'
+                ? 2 * cur.scale
+                : cur.spacing;
     const off = 'offset_x' in cur ? { offset_x: cur.offset_x, offset_y: cur.offset_y } : { offset_x: 0, offset_y: 0 };
     const next: Record<LayoutMode, Layout> = {
       grid: { mode: 'grid', pattern: 'hexagonal', pitch_x: s, pitch_y: s, angle: 0, row_twist: 0, col_twist: 0, ...off },
@@ -741,6 +762,8 @@ class Store {
       path: { mode: 'path', paths: [], spacing: s, rows: 1, row_gap: s, orient: true },
       voronoi: { mode: 'voronoi', spacing: s, relax: 3, seed: 1, rib: 1.5, fillet: 1 },
       flow: { mode: 'flow', spacing: s, angle: 0, width: Math.max(1, Math.round(s * 4) / 10), ends: 'round' },
+      // Échelle : la moitié du pas (une bande perforée et une nervure par pas).
+      turing: { mode: 'turing', preset: 'labyrinth', scale: Math.max(1, Math.round(s * 5) / 10), open: 40, smoothing: 0.3, angle: 0, seed: 1 },
       script: { mode: 'script', source: this.engine.scriptExample, params: {}, seed: 1 },
     };
     // Le mode de pas suit d'une disposition qui pose des formes à l'autre.
@@ -874,6 +897,9 @@ class Store {
         case 'flow':
           l.spacing = r(l.spacing);
           l.width = r(l.width);
+          break;
+        case 'turing':
+          l.scale = r(l.scale);
           break;
       }
     }, 'plate.size');

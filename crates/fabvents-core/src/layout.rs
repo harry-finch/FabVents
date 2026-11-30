@@ -44,6 +44,11 @@ pub struct Seeds {
     pub shapes: Vec<Vec<Vec2>>,
     /// Curseurs déclarés par une disposition scriptée.
     pub sliders: Vec<crate::script::Slider>,
+    /// Îlots de matière de chaque contour imposé (labyrinthe de Turing),
+    /// rangés comme `shapes` ; vide pour les autres dispositions.
+    pub islands: Vec<Vec<Vec<Vec2>>>,
+    /// Messages de la disposition (taux d'ouverture hors d'atteinte).
+    pub issues: Vec<Issue>,
 }
 
 pub fn seeds(layout: &Layout, plate: &Plate, spacing: &ChannelField) -> Result<Vec<Seed>, Issue> {
@@ -199,12 +204,19 @@ pub fn layout_seeds(
         Layout::Voronoi(v) => return voronoi(v, plate, spacing),
         Layout::Mesh(m) => return mesh(m, plate),
         Layout::Flow(f) => return flow(f, plate, features, spacing, field),
+        Layout::Turing(t) => {
+            let sim = crate::turing::simulate(t, plate, spacing, &field.channel(Channel::Angle))?;
+            return Ok(turing_seeds(
+                crate::turing::contours(&sim, t, plate, features, &field.channel(Channel::Size)),
+                t,
+            ));
+        }
         Layout::Script(s) => {
             let r = crate::script::run(s, plate)?;
             return Ok(Seeds {
                 seeds: inside_extent(r.seeds, plate),
-                shapes: Vec::new(),
                 sliders: r.sliders,
+                ..Seeds::default()
             });
         }
         Layout::CrossHatch(c) => cross_hatch(c, plate),
@@ -432,6 +444,29 @@ fn flow(
         out.shapes.push(l);
     }
     Ok(out)
+}
+
+/// Labyrinthe de Turing : un germe par contour extérieur (son centre de
+/// gravité), le contour imposé et ses îlots.
+pub(crate) fn turing_seeds(c: crate::turing::Contours, t: &crate::project::Turing) -> Seeds {
+    let mut out = Seeds::default();
+    for (outer, islands) in c.outers.into_iter().zip(c.islands) {
+        out.seeds.push(Seed {
+            pos: crate::turing::centroid(&outer),
+            angle: 0.0,
+            shape: Some(out.shapes.len() as u32),
+        });
+        out.shapes.push(outer);
+        out.islands.push(islands);
+    }
+    if let Some(limit) = c.limit {
+        out.issues.push(
+            Issue::warning("layout.open_limited")
+                .field("layout.open")
+                .value(limit.min(t.open)),
+        );
+    }
+    out
 }
 
 fn too_many(field: &str, n: usize) -> Issue {

@@ -18,7 +18,11 @@
     <span class="sep"></span>
     <span class="tabular">{t('status.holes', { n: num(f.report.metrics.holes, 0) })}</span>
     <span class="sep"></span>
-    <span class="tabular">{t('status.compute', { ms: num(f.ms, 1) })}</span>
+    {#if store.computing}
+      <span class="busy" role="status"><span class="pulse"></span>{t('status.computing')}</span>
+    {:else}
+      <span class="tabular">{t('status.compute', { ms: num(f.ms, 1) })}</span>
+    {/if}
     {#if store.deferred}
       <span class="sep"></span>
       <span class="deferred">{t('status.deferred')}</span>
@@ -72,5 +76,32 @@
 
   .deferred {
     color: var(--warning);
+  }
+
+  .busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-secondary);
+  }
+
+  .pulse {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 1s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.25;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pulse {
+      animation: none;
+    }
   }
 </style>

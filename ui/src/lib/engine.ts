@@ -22,6 +22,8 @@ export class EngineClient {
   onFailed: (error: string) => void = () => {};
   onFrame: (frame: FrameData) => void = () => {};
   onFrameError: (code: string) => void = () => {};
+  /** Un calcul est en cours (vrai à l'envoi, faux quand le dernier revient). */
+  onBusy: (busy: boolean) => void = () => {};
 
   constructor() {
     this.#worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
@@ -47,7 +49,7 @@ export class EngineClient {
           const next = this.#queued;
           this.#queued = null;
           this.compute(next);
-        }
+        } else this.onBusy(false);
         break;
       case 'result': {
         const p = this.#pending.get(msg.id);
@@ -65,6 +67,7 @@ export class EngineClient {
       return;
     }
     this.#busy = true;
+    this.onBusy(true);
     this.#worker.postMessage({ kind: 'compute', id: ++this.#seq, project });
   }
 

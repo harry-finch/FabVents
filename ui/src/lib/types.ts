@@ -268,6 +268,27 @@ export interface FlowLayout {
   ends: FlowEnds;
 }
 
+export type TuringPreset = 'labyrinth' | 'fingerprint' | 'spots' | 'stripes';
+
+/** Labyrinthe de Turing : réaction-diffusion de Gray-Scott seuillée, la
+ *  disposition donne la forme des perforations (ADR-0015). */
+export interface TuringLayout {
+  mode: 'turing';
+  preset: TuringPreset;
+  /** Largeur d'une bande à 50 % (mm), rayon d'une tache ; base du canal Espacement. */
+  scale: number;
+  /** Taux d'ouverture visé (%, dans ]0, 100[), base du canal Taille. */
+  open: number;
+  /** Lissage des contours (0 à 1). */
+  smoothing: number;
+  /** Direction des bandes (degrés), base du canal Angle (Empreinte, Bandes). */
+  angle: number;
+  seed: number;
+}
+
+/** Préréglages dont le canal Angle oriente les bandes. */
+export const turingOriented = (p: TuringPreset) => p === 'fingerprint' || p === 'stripes';
+
 /** Disposition scriptée : script Rhai, valeurs des curseurs qu'il déclare. */
 export interface ScriptLayout {
   mode: 'script';
@@ -297,30 +318,40 @@ export type Layout =
   | PathLayout
   | VoronoiLayout
   | FlowLayout
+  | TuringLayout
   | ScriptLayout;
 export type LayoutMode = Layout['mode'];
-export const LAYOUT_MODES: LayoutMode[] = ['grid', 'mesh', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path', 'voronoi', 'flow', 'script'];
+export const LAYOUT_MODES: LayoutMode[] = ['grid', 'mesh', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path', 'voronoi', 'flow', 'turing', 'script'];
 
-/** La disposition donne-t-elle la forme des perforations (cellules, rubans) ? */
-export const shapesHoles = (l: Layout) => l.mode === 'voronoi' || l.mode === 'flow' || l.mode === 'mesh';
+/** La disposition donne-t-elle la forme des perforations (cellules, rubans, labyrinthe) ? */
+export const shapesHoles = (l: Layout) => l.mode === 'voronoi' || l.mode === 'flow' || l.mode === 'mesh' || l.mode === 'turing';
 
-/** Valeur de base du canal Taille : nervure, largeur de ruban ou taille de la forme. */
+/** Valeur de base du canal Taille : nervure, largeur de ruban, taux d'ouverture (%) ou taille de la forme. */
 export function baseSize(p: Project): number {
   const l = p.layout;
-  return l.mode === 'voronoi' || l.mode === 'mesh' ? l.rib : l.mode === 'flow' ? l.width : p.shape.size;
+  return l.mode === 'voronoi' || l.mode === 'mesh' ? l.rib : l.mode === 'flow' ? l.width : l.mode === 'turing' ? l.open : p.shape.size;
 }
 
 /** Champ du moteur qui porte la valeur de base du canal Taille. */
 export function baseSizeField(l: Layout): string {
-  return l.mode === 'voronoi' || l.mode === 'mesh' ? 'layout.rib' : l.mode === 'flow' ? 'layout.width' : 'shape.size';
+  return l.mode === 'voronoi' || l.mode === 'mesh' ? 'layout.rib' : l.mode === 'flow' ? 'layout.width' : l.mode === 'turing' ? 'layout.open' : 'shape.size';
 }
 
-/** Le canal Angle agit-il ? (Pas sur les cellules du maillage.) */
-export const followsAngle = (l: Layout) => l.mode !== 'mesh';
+/** Le canal Taille est-il un taux d'ouverture en % (labyrinthe de Turing) plutôt qu'une longueur ? */
+export const sizeIsPercent = (l: Layout) => l.mode === 'turing';
 
-/** Valeur de base du canal Angle : direction des lignes fluides, sinon rotation de la forme. */
+/** Le canal Angle agit-il ? (Pas sur les cellules du maillage, ni sur un
+ *  labyrinthe isotrope.) */
+export const followsAngle = (l: Layout) => l.mode !== 'mesh' && (l.mode !== 'turing' || turingOriented(l.preset));
+
+/** Valeur de base du canal Angle : direction des lignes fluides ou des bandes, sinon rotation de la forme. */
 export function baseAngle(p: Project): number {
-  return p.layout.mode === 'flow' ? p.layout.angle : p.shape.rotation;
+  return p.layout.mode === 'flow' || p.layout.mode === 'turing' ? p.layout.angle : p.shape.rotation;
+}
+
+/** Champ du moteur qui porte la valeur de base du canal Angle. */
+export function baseAngleField(l: Layout): string {
+  return l.mode === 'flow' || l.mode === 'turing' ? 'layout.angle' : 'shape.rotation';
 }
 
 /** Dispositions qui posent des formes et ont un mode de pas. */
@@ -361,12 +392,12 @@ export const spacingActive = (l: Layout) => baseSpacing(l) != null && !pitchLink
 /** Valeur de base du canal Espacement (null : la disposition ne le suit pas). */
 export function baseSpacing(l: Layout): number | null {
   if (l.mode === 'grid' || l.mode === 'cross_hatch' || l.mode === 'script' || l.mode === 'mesh') return null;
-  return l.mode === 'polar' ? l.pitch : l.spacing;
+  return l.mode === 'polar' ? l.pitch : l.mode === 'turing' ? l.scale : l.spacing;
 }
 
 /** Champ du moteur qui porte la valeur de base du canal Espacement. */
 export function baseSpacingField(l: Layout): string {
-  return l.mode === 'polar' ? 'layout.pitch' : 'layout.spacing';
+  return l.mode === 'polar' ? 'layout.pitch' : l.mode === 'turing' ? 'layout.scale' : 'layout.spacing';
 }
 
 export type ShapeKind =

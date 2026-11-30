@@ -12,8 +12,9 @@
 //! découpe au contour) ; 4 et 5 (v0.4 à v1.0, fabrication, Voronoï, lignes
 //! fluides, formes dessinées, disposition scriptée) ; 6 (v1.1, contrôleur
 //! Bruit, dispersion des formes, dispositions Maillage et Rayons, six
-//! formes de plus, pas lié à la taille). Les
-//! versions précédentes se lisent telles quelles.
+//! formes de plus, pas lié à la taille ; v1.2 : disposition Labyrinthe de
+//! Turing, sans changement de version). Les versions précédentes se lisent
+//! telles quelles.
 
 use crate::geom::Vec2;
 use serde::{Deserialize, Serialize};
@@ -272,6 +273,7 @@ pub enum Layout {
     Script(ScriptLayout),
     Mesh(Mesh),
     Polar(Polar),
+    Turing(Turing),
 }
 
 impl Layout {
@@ -289,7 +291,11 @@ impl Layout {
             Layout::CrossHatch(l) => Some(&l.pitch_link),
             Layout::Path(l) => Some(&l.pitch_link),
             Layout::Polar(l) => Some(&l.pitch_link),
-            Layout::Voronoi(_) | Layout::Flow(_) | Layout::Script(_) | Layout::Mesh(_) => None,
+            Layout::Voronoi(_)
+            | Layout::Flow(_)
+            | Layout::Script(_)
+            | Layout::Mesh(_)
+            | Layout::Turing(_) => None,
         }
     }
 
@@ -303,7 +309,11 @@ impl Layout {
             Layout::CrossHatch(l) => Some(&mut l.pitch_link),
             Layout::Path(l) => Some(&mut l.pitch_link),
             Layout::Polar(l) => Some(&mut l.pitch_link),
-            Layout::Voronoi(_) | Layout::Flow(_) | Layout::Script(_) | Layout::Mesh(_) => None,
+            Layout::Voronoi(_)
+            | Layout::Flow(_)
+            | Layout::Script(_)
+            | Layout::Mesh(_)
+            | Layout::Turing(_) => None,
         }
     }
 
@@ -325,24 +335,31 @@ impl Layout {
             Layout::Voronoi(l) => Some(l.spacing),
             Layout::Flow(l) => Some(l.spacing),
             Layout::Polar(l) => Some(l.pitch),
+            Layout::Turing(l) => Some(l.scale),
             Layout::Script(_) | Layout::Mesh(_) => None,
         }
     }
 
     /// La disposition donne-t-elle elle-même la forme des perforations
-    /// (cellules de Voronoï ou du maillage, rubans des lignes fluides) ? Le
-    /// canal Taille y règle alors la nervure ou la largeur du ruban.
+    /// (cellules de Voronoï ou du maillage, rubans des lignes fluides,
+    /// contours du labyrinthe de Turing) ? Le canal Taille y règle alors la
+    /// nervure, la largeur du ruban ou le taux d'ouverture local.
     pub fn shapes_holes(&self) -> bool {
-        matches!(self, Layout::Voronoi(_) | Layout::Flow(_) | Layout::Mesh(_))
+        matches!(
+            self,
+            Layout::Voronoi(_) | Layout::Flow(_) | Layout::Mesh(_) | Layout::Turing(_)
+        )
     }
 
     /// Valeur de base du canal Taille : nervure (Voronoï, maillage), largeur
-    /// du ruban (lignes fluides), sinon taille de la forme.
+    /// du ruban (lignes fluides), taux d'ouverture en % (labyrinthe de
+    /// Turing), sinon taille de la forme.
     pub fn base_size(&self, shape: &Shape) -> f64 {
         match self {
             Layout::Voronoi(l) => l.rib,
             Layout::Mesh(l) => l.rib,
             Layout::Flow(l) => l.width,
+            Layout::Turing(l) => l.open,
             _ => shape.size,
         }
     }
@@ -899,6 +916,56 @@ impl Default for Mesh {
             acute: 60.0,
             offset_x: 0.0,
             offset_y: 0.0,
+        }
+    }
+}
+
+/// Préréglage du labyrinthe de Turing : jeu de coefficients de la
+/// réaction-diffusion de Gray-Scott (ADR-0015, `turing::coefficients`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TuringPreset {
+    /// Labyrinthe isotrope.
+    #[default]
+    Labyrinth,
+    /// Empreinte digitale : bandes orientées par le canal Angle, avec
+    /// fourches et terminaisons.
+    Fingerprint,
+    /// Taches rondes.
+    Spots,
+    /// Bandes parallèles, peu de défauts, orientées par le canal Angle.
+    Stripes,
+}
+
+/// Labyrinthe de Turing : réaction-diffusion de Gray-Scott sur la zone
+/// perforable ; le champ est seuillé au taux d'ouverture visé et ses
+/// contours, lissés, deviennent les perforations (ADR-0015).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Turing {
+    pub preset: TuringPreset,
+    /// Échelle (mm) : largeur d'une bande (perforation ou nervure) à 50 %
+    /// d'ouverture, diamètre d'une tache ; base du canal Espacement.
+    pub scale: f64,
+    /// Taux d'ouverture visé (%, dans ]0, 100[), base du canal Taille.
+    pub open: f64,
+    /// Lissage des contours (0 à 1) : flou du champ avant le seuil.
+    pub smoothing: f64,
+    /// Direction des bandes (degrés), base du canal Angle (préréglages
+    /// Empreinte et Bandes).
+    pub angle: f64,
+    pub seed: u64,
+}
+
+impl Default for Turing {
+    fn default() -> Self {
+        Self {
+            preset: TuringPreset::Labyrinth,
+            scale: 4.0,
+            open: 40.0,
+            smoothing: 0.3,
+            angle: 0.0,
+            seed: 1,
         }
     }
 }
@@ -1683,6 +1750,27 @@ mod tests {
         assert!(!json.contains("scatter") && !json.contains("noise"));
         assert!(!json.contains("repeat") && !json.contains("alternate"));
         assert_eq!(json.replace(r#""version":6"#, r#""version":5"#), v5);
+    }
+
+    #[test]
+    fn turing_layout_roundtrips_with_defaults() {
+        let json = r#"{"format":"fabvents.project","version":6,"layout":{"mode":"turing","preset":"fingerprint","scale":3.5}}"#;
+        let p = Project::from_json(json).unwrap();
+        let Layout::Turing(t) = &p.layout else {
+            panic!("{:?}", p.layout)
+        };
+        assert_eq!(t.preset, TuringPreset::Fingerprint);
+        assert_eq!(t.scale, 3.5);
+        assert_eq!(t.open, Turing::default().open);
+        assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+        for (preset, name) in [
+            (TuringPreset::Labyrinth, "labyrinth"),
+            (TuringPreset::Spots, "spots"),
+            (TuringPreset::Stripes, "stripes"),
+        ] {
+            let s = serde_json::to_string(&preset).unwrap();
+            assert_eq!(s, format!("\"{name}\""));
+        }
     }
 
     #[test]

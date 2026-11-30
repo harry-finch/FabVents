@@ -14,7 +14,7 @@
   import { fmtArea, fmtLen, num, pct } from '../lib/format';
   import { issueText } from '../lib/issues';
   import { isClosed, isField, isOpenPath } from '../lib/geometry';
-  import { baseAngle, baseSize, baseSizeField, baseSpacing, baseSpacingField, pitchLink, pitchLinked, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
+  import { baseAngle, baseAngleField, baseSize, baseSizeField, baseSpacing, baseSpacingField, sizeIsPercent, pitchLink, pitchLinked, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
 
   const key = $derived(store.selection);
   let solveTarget = $state(0.4);
@@ -86,11 +86,13 @@
       if (ch === 'size') {
         if (l.mode === 'voronoi' || l.mode === 'mesh') l.rib = v;
         else if (l.mode === 'flow') l.width = v;
+        else if (l.mode === 'turing') l.open = v;
         else q.shape.size = v;
       } else if (ch === 'angle') {
-        if (l.mode === 'flow') l.angle = v;
+        if (l.mode === 'flow' || l.mode === 'turing') l.angle = v;
         else q.shape.rotation = v;
       } else if (l.mode === 'polar') l.pitch = v;
+      else if (l.mode === 'turing') l.scale = v;
       else if (l.mode !== 'grid' && l.mode !== 'cross_hatch' && l.mode !== 'script' && l.mode !== 'mesh') l.spacing = v;
     }, `base.${ch}`);
   }
@@ -339,11 +341,12 @@
             <div class="with-action">
               <NumField
                 label={t(`ctrl.target.${ch}`)}
-                hint={t(`ctrl.targetHint.${ch}`)}
-                kind={ch === 'angle' ? 'angle' : ch === 'morph' ? 'percent' : 'length'}
+                hint={ch === 'size' && sizeIsPercent(store.p.layout) ? t('ctrl.targetHintOpen') : t(`ctrl.targetHint.${ch}`)}
+                kind={ch === 'angle' ? 'angle' : ch === 'morph' ? 'percent' : ch === 'size' && sizeIsPercent(store.p.layout) ? 'plain' : 'length'}
+                unit={ch === 'size' && sizeIsPercent(store.p.layout) ? '%' : undefined}
                 field={`controllers.${ctrl.id}.${ch}.target`}
                 min={ch === 'angle' ? -Infinity : 0}
-                max={ch === 'morph' ? 1 : Infinity}
+                max={ch === 'morph' ? 1 : ch === 'size' && sizeIsPercent(store.p.layout) ? 100 : Infinity}
                 value={inf.target}
                 onchange={(v) => editInf(ch, (i) => (i.target = v), 'target')}
               />
@@ -602,11 +605,13 @@
         <p class="muted">{t('channels.spacingLinked')}</p>
       {:else}
       <NumField
-          label={t(`channels.base.${ch}`)}
+          label={ch === 'size' && sizeIsPercent(store.p.layout) ? t('channels.baseOpen') : t(`channels.base.${ch}`)}
           hint={t('channels.baseHint')}
-          kind={ch === 'angle' ? 'angle' : 'length'}
+          kind={ch === 'angle' ? 'angle' : ch === 'size' && sizeIsPercent(store.p.layout) ? 'plain' : 'length'}
+          unit={ch === 'size' && sizeIsPercent(store.p.layout) ? '%' : undefined}
           min={ch === 'angle' ? -Infinity : 0}
-          field={ch === 'size' ? baseSizeField(store.p.layout) : ch === 'angle' ? (store.p.layout.mode === 'flow' ? 'layout.angle' : 'shape.rotation') : baseSpacingField(store.p.layout)}
+          max={ch === 'size' && sizeIsPercent(store.p.layout) ? 100 : Infinity}
+          field={ch === 'size' ? baseSizeField(store.p.layout) : ch === 'angle' ? baseAngleField(store.p.layout) : baseSpacingField(store.p.layout)}
           value={baseOf(ch)}
           onchange={(v) => setBase(ch, v)}
         />
@@ -619,7 +624,7 @@
               <button type="button" class="row" onclick={() => store.select(it.key)}>
                 <GeometryIcon type={it.geometry.type} size={13} />
                 <span class="rname">{t(`ctrl.types.${it.geometry.type}`)} {it.key.kind === 'ctrl' ? it.key.id : ''}</span>
-                <span class="rval tabular">{ch === 'angle' ? `${num(inf.target, 0)}°` : ch === 'morph' ? pct(inf.target * 100) : fmtLen(inf.target, store.units)}</span>
+                <span class="rval tabular">{ch === 'angle' ? `${num(inf.target, 0)}°` : ch === 'morph' ? pct(inf.target * 100) : ch === 'size' && sizeIsPercent(store.p.layout) ? pct(inf.target) : fmtLen(inf.target, store.units)}</span>
               </button>
             </li>
           {/each}
@@ -673,6 +678,9 @@
             {#if link === 'proportional'}
               <!-- Pas proportionnel : le taux ne dépend pas de la taille. -->
               <p class="muted">{t('solve.proportionalNote')}</p>
+            {:else if store.p.layout.mode === 'turing'}
+              <!-- Labyrinthe : le solveur corrige le taux visé, l'échelle ne règle pas le taux. -->
+              <p class="muted">{t('solve.turingNote')}</p>
             {:else}
               <p class="sub">{t('solve.vary')}</p>
               <Segmented
@@ -694,7 +702,7 @@
               disabled={solving}
               onclick={async () => {
                 solving = true;
-                await store.solveOpenRatio(solveTarget * 100, link === 'proportional' ? 'spacing' : solveParam);
+                await store.solveOpenRatio(solveTarget * 100, link === 'proportional' ? 'spacing' : store.p.layout.mode === 'turing' ? 'size' : solveParam);
                 solving = false;
                 close();
               }}>{t('solve.run')}</button

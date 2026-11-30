@@ -6,6 +6,9 @@
 //! n'est pas atteignable dans ces limites, le meilleur réglage possible est
 //! rendu et signalé (`reached: false`).
 //!
+//! Labyrinthe de Turing (R-021) : le réglage est le taux d'ouverture visé
+//! de la disposition, corrigé par la sécante sans relancer la simulation.
+//!
 //! Pas lié à la taille (R-031) : l'espacement devient le facteur (mode
 //! Proportionnel) ou l'écart (mode Écart constant). En mode Proportionnel,
 //! le taux ne dépend pas de la taille (aux bords près) : régler la taille
@@ -121,6 +124,7 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
             Layout::Voronoi(l) => l.rib = v,
             Layout::Mesh(l) => l.rib = v,
             Layout::Flow(l) => l.width = v,
+            Layout::Turing(l) => l.open = v,
             _ => p.shape.size = v,
         },
         SolveParam::Spacing => match &mut p.layout {
@@ -170,6 +174,7 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
             Layout::Flow(l) => l.spacing = v,
             Layout::Mesh(l) => l.pitch = v,
             Layout::Polar(l) => l.pitch = v,
+            Layout::Turing(l) => l.scale = v,
             Layout::Script(_) => {}
         },
     }
@@ -188,6 +193,9 @@ pub fn solve_open_ratio(
     target: f64,
     param: SolveParam,
 ) -> Result<(Project, Solution), &'static str> {
+    if matches!(p.layout, Layout::Turing(_)) {
+        return solve_turing(p, target, param);
+    }
     let link = p.layout.linked_pitch().map(|l| l.mode);
     if param == SolveParam::Size && link == Some(PitchMode::Proportional) {
         return Err("solve.size_proportional");
@@ -334,6 +342,92 @@ pub fn solve_open_ratio(
     let (proj, mut sol) = finish(v, &mut probe);
     sol.evaluations = evaluations;
     Ok((proj, sol))
+}
+
+/// Labyrinthe de Turing : le taux visé de la disposition règle déjà le
+/// seuil ; quelques pas de la sécante sur ce taux corrigent l'écart dû au
+/// bord et aux petites perforations retirées. Un seul pipeline : la
+/// simulation est faite une fois, chaque essai ne refait que les contours.
+/// Si les nervures deviennent trop fines, le taux le plus haut qui les
+/// respecte est cherché par dichotomie (`reached: false`). L'échelle ne
+/// règle pas le taux : `solve.unsupported`.
+fn solve_turing(
+    p: &Project,
+    target: f64,
+    param: SolveParam,
+) -> Result<(Project, Solution), &'static str> {
+    if param != SolveParam::Size {
+        return Err("solve.unsupported");
+    }
+    if !(target.is_finite() && target > 0.0 && target < 100.0) {
+        return Err("solve.target_range");
+    }
+    let mut pipeline = Pipeline::new();
+    let mut evaluations = 0usize;
+    let mut work = p.clone();
+    let min_bridge = p.fabrication.min_bridge;
+    let mut probe = |v: f64| -> Option<Probe> {
+        set(&mut work, SolveParam::Size, v);
+        evaluations += 1;
+        let f = pipeline.compute(&work);
+        if f.has_errors() {
+            return None;
+        }
+        let m = &f.metrics;
+        Some(Probe {
+            ratio: m.open_ratio,
+            ok: m.overlaps == 0
+                && m.thin_bridges == 0
+                && m.bridge_min.is_none_or(|b| b >= min_bridge - 1e-9),
+            bridge: m.bridge_min,
+        })
+    };
+    let bounded = |v: f64| v.clamp(0.5, 99.5);
+    let mut v = bounded(target);
+    let mut pr = probe(v).ok_or("solve.no_feasible")?;
+    for _ in 0..6 {
+        if (pr.ratio - target).abs() <= TOLERANCE / 2.0 {
+            break;
+        }
+        let next = bounded(v + (target - pr.ratio));
+        if next == v {
+            break;
+        }
+        v = next;
+        pr = probe(v).ok_or("solve.no_feasible")?;
+    }
+    let mut reached = (pr.ratio - target).abs() <= TOLERANCE;
+    if !pr.ok {
+        let (mut lo, mut hi) = (0.5, v);
+        if !probe(lo).is_some_and(|x| x.ok) {
+            return Err("solve.no_feasible");
+        }
+        for _ in 0..12 {
+            let mid = 0.5 * (lo + hi);
+            if probe(mid).is_some_and(|x| x.ok) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        v = lo;
+        pr = probe(v).ok_or("solve.no_feasible")?;
+        reached = false;
+    }
+    let mut out = p.clone();
+    set(&mut out, SolveParam::Size, v);
+    Ok((
+        out,
+        Solution {
+            param,
+            value: v,
+            open_ratio: pr.ratio,
+            reached,
+            bridge_min: pr.bridge,
+            evaluations,
+            factor: false,
+        },
+    ))
 }
 
 #[cfg(test)]

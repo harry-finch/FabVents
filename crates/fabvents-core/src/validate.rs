@@ -236,6 +236,16 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             positive(l.width, "layout.width", &mut out);
             finite(l.angle, "layout.angle", &mut out);
         }
+        Layout::Turing(l) => {
+            positive(l.scale, "layout.scale", &mut out);
+            if !(l.open.is_finite() && l.open > 0.0 && l.open < 100.0) {
+                out.push(Issue::error("value.out_of_range", "layout.open").value(l.open));
+            }
+            if !(l.smoothing.is_finite() && (0.0..=1.0).contains(&l.smoothing)) {
+                out.push(Issue::error("value.out_of_range", "layout.smoothing").value(l.smoothing));
+            }
+            finite(l.angle, "layout.angle", &mut out);
+        }
         Layout::Path(l) => {
             positive(l.spacing, "layout.spacing", &mut out);
             non_negative(l.row_gap, "layout.row_gap", &mut out);
