@@ -18,12 +18,12 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 
 1. **[R-008 v1.0 — Publication : builds et release GitHub](roadmap/items/R-008-v1-0-installeurs-signes-documentation-et-tests.md)** · À tester · jalon v1.0
    Release GitHub v1.0.0 en brouillon : application de bureau pour macOS (Apple Silicon), Windows et Linux, construite par un workflow sur tag, installeurs non signés.
-2. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
-   Documentation utilisateur en français et en anglais, issue du découpage de R-008.
+2. **[R-015 Contrôleur Bruit et dispersion](roadmap/items/R-015-controleur-bruit.md)** · En cours · jalon v1.1
+   Un contrôleur Bruit qui fait varier doucement taille, espacement, angle ou forme sur toute la plaque, et une dispersion aléatoire trou par trou, reproductibles par leur graine.
 3. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
    Tests de bout en bout de l'interface, issus du découpage de R-008.
-4. **[R-015 Contrôleur Bruit et dispersion](roadmap/items/R-015-controleur-bruit.md)** · Spécifiée · jalon v1.1
-   Un contrôleur Bruit qui fait varier doucement taille, espacement, angle ou forme sur toute la plaque, et une dispersion aléatoire trou par trou, reproductibles par leur graine.
+4. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
+   Documentation utilisateur en français et en anglais, issue du découpage de R-008.
 5. **[R-016 Répétition des contrôleurs (bandes, vagues, ondes)](roadmap/items/R-016-repetition-des-controleurs-bandes-vagues-ondes.md)** · Spécifiée · jalon v1.1
    Option qui rend périodique le dégradé d'un contrôleur : ondes concentriques, bandes parallèles ou qui suivent une courbe.
 6. **[R-017 Disposition Maillage (nid d'abeille à nervure réglée)](roadmap/items/R-017-disposition-maillage-nid-d-abeille-a-nervure.md)** · Spécifiée · jalon v1.1
