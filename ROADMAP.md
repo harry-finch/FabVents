@@ -30,30 +30,30 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Rotation et décalage alternés une case sur deux, par rangée ou par colonne : vannerie de fentes, triangles alternés.
 7. **[R-020 Nouvelles formes : anneau à ponts, losange, croix, chevron, ellipse, feuille](roadmap/items/R-020-nouvelles-formes-anneau-a-ponts-losange-croix.md)** · Spécifiée · jalon v1.1
    Six formes simples de plus, à contours exacts ; l'anneau est interrompu par des ponts pour que son centre tienne.
-8. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
-   Tests de bout en bout de l'interface, issus du découpage de R-008.
-9. **[R-029 Spirale logarithmique et anneaux polygonaux](roadmap/items/R-029-spirale-logarithmique-et-anneaux-polygonaux.md)** · Spécifiée · jalon v1.1
+8. **[R-029 Spirale logarithmique et anneaux polygonaux](roadmap/items/R-029-spirale-logarithmique-et-anneaux-polygonaux.md)** · Spécifiée · jalon v1.1
    Spirale qui s'ouvre de plus en plus vite, avec un espacement autosimilaire possible, et anneaux carrés, hexagonaux ou polygonaux.
-10. **[R-030 Grille ondulée](roadmap/items/R-030-grille-ondulee.md)** · Spécifiée · jalon v1.1
+9. **[R-030 Grille ondulée](roadmap/items/R-030-grille-ondulee.md)** · Spécifiée · jalon v1.1
    Les rangées de la grille suivent une sinusoïde (amplitude, longueur d'onde, déphasage), à pas constant le long de la vague.
-11. **[R-031 Pas lié à la taille (proportionnel ou écart constant)](roadmap/items/R-031-pas-lie-a-la-taille-proportionnel-ou-ecart.md)** · Spécifiée · jalon v1.1
+10. **[R-031 Pas lié à la taille (proportionnel ou écart constant)](roadmap/items/R-031-pas-lie-a-la-taille-proportionnel-ou-ecart.md)** · Spécifiée · jalon v1.1
    Le pas suit la taille des trous, en facteur ou avec une nervure constante, pour garder les proportions quand la taille change.
-12. **[R-021 Disposition Labyrinthe de Turing](roadmap/items/R-021-disposition-labyrinthe-de-turing.md)** · Spécifiée · jalon v1.2
+11. **[R-021 Disposition Labyrinthe de Turing](roadmap/items/R-021-disposition-labyrinthe-de-turing.md)** · Spécifiée · jalon v1.2
    Labyrinthes, empreintes et bandes par réaction-diffusion, orientés et mis à l'échelle localement par les contrôleurs.
-13. **[R-022 Disposition Nervures de feuille](roadmap/items/R-022-disposition-nervures-de-feuille.md)** · Spécifiée · jalon v1.2
+12. **[R-022 Disposition Nervures de feuille](roadmap/items/R-022-disposition-nervures-de-feuille.md)** · Spécifiée · jalon v1.2
    Fentes ramifiées et effilées qui poussent depuis des racines, sans îlot par construction.
-14. **[R-023 Disposition Truchet](roadmap/items/R-023-disposition-truchet.md)** · Spécifiée · jalon v1.2
+13. **[R-023 Disposition Truchet](roadmap/items/R-023-disposition-truchet.md)** · Spécifiée · jalon v1.2
    Labyrinthe de fentes en quarts de cercle orientés au hasard ou par une image, interrompus par des ponts pour éviter les îlots.
-15. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · Spécifiée · jalon v1.2
+14. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · Spécifiée · jalon v1.2
    Rangées de perforations parallèles au contour de la zone utile, y compris un contour libre importé.
-16. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · Spécifiée · jalon v1.3
+15. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · Spécifiée · jalon v1.3
    Turbulence, ondulation et direction autour d'un centre pour les lignes fluides, avec un semis qui comble les zones vides.
-17. **[R-026 Voronoï étiré](roadmap/items/R-026-voronoi-etire.md)** · Spécifiée · jalon v1.3
+16. **[R-026 Voronoï étiré](roadmap/items/R-026-voronoi-etire.md)** · Spécifiée · jalon v1.3
    Cellules de Voronoï allongées dans une direction (bois, écorce), nervure exacte conservée.
-18. **[R-027 Image : gamma, seuil, niveaux et contours](roadmap/items/R-027-image-gamma-seuil-niveaux-et-contours.md)** · Spécifiée · jalon v1.3
+17. **[R-027 Image : gamma, seuil, niveaux et contours](roadmap/items/R-027-image-gamma-seuil-niveaux-et-contours.md)** · Spécifiée · jalon v1.3
    Réglages de l'image pour des logos lisibles, et mode Contours où la force des bords pilote un canal.
-19. **[R-032 Aperçu en situation sur photo](roadmap/items/R-032-apercu-en-situation-sur-photo.md)** · Spécifiée · jalon v1.3
+18. **[R-032 Aperçu en situation sur photo](roadmap/items/R-032-apercu-en-situation-sur-photo.md)** · Spécifiée · jalon v1.3
    Poser la plaque en perspective sur la photo d'un mur ou d'un meuble, avec la matière, le fond ou un rétroéclairage, et exporter l'image.
+19. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
+   Tests de bout en bout de l'interface, issus du découpage de R-008.
 20. **[R-028 Galerie de motifs intégrée](roadmap/items/R-028-galerie-de-motifs-integree.md)** · Spécifiée · jalon v1.3
    Une douzaine de motifs prêts à l'emploi dans le menu Fichier, adaptés à la plaque en cours, aussi dans la CLI et le MCP.
 21. **[R-033 Couche de gravure (traits guillochés)](roadmap/items/R-033-couche-de-gravure-traits-guilloches.md)** · Spécifiée · jalon v1.4
