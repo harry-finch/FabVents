@@ -1,11 +1,13 @@
 //! Contours fermés exacts : cercle, ou suite de sommets dont chaque segment
 //! vers le suivant est droit ou en arc (« bulge » DXF, `tan(angle / 4)`).
 //!
-//! Un trou est décrit par une **âme** (point, segment ou polygone convexe) et
-//! un **arrondi** : son contour est la somme de Minkowski de l'âme et d'un
-//! disque. Cercle = point + rayon, fente = segment + demi-largeur, rectangle
-//! à coins arrondis = rectangle réduit + rayon de coin. Les arcs restent
-//! exacts jusqu'aux exports (cercle et bulge en DXF, arc `A` en SVG).
+//! Un trou est décrit par une **âme** (point, segment, polygone, ou chemin
+//! d'arcs) et un **arrondi** : son contour est la somme de Minkowski de l'âme
+//! et d'un disque. Cercle = point + rayon, fente = segment + demi-largeur,
+//! rectangle à coins arrondis = rectangle réduit + rayon de coin, fente
+//! courbe = arc + demi-largeur, feuille = lentille + rayon des pointes. Les
+//! arcs restent exacts jusqu'aux exports (cercle et bulge en DXF, arc `A` en
+//! SVG).
 
 use crate::geom::{arc_segments, bulge_angle, bulge_arc, signed_area, Vec2};
 use std::f64::consts::TAU;
@@ -28,9 +30,10 @@ pub enum Contour {
 }
 
 impl Contour {
-    /// Contour d'une âme arrondie. L'âme doit être convexe dès qu'elle a
-    /// trois sommets ou plus et que l'arrondi n'est pas nul (une étoile n'a
-    /// jamais d'arrondi).
+    /// Contour d'une âme arrondie (somme de Minkowski de l'âme et d'un
+    /// disque). Les coins saillants de l'âme s'arrondissent, ses coins
+    /// rentrants restent vifs (croix, chevron) : les côtés voisins d'un coin
+    /// rentrant doivent rester plus longs que leur recul.
     pub fn rounded(core: &[Vec2], round: f64) -> Contour {
         match core.len() {
             0 => Contour::Path(Vec::new()),
@@ -58,7 +61,18 @@ impl Contour {
                     // Normales extérieures des arêtes entrante et sortante.
                     let n_in = (cur - prev).normalized().right();
                     let n_out = (next - cur).normalized().right();
-                    let mut sweep = n_in.cross(n_out).atan2(n_in.dot(n_out));
+                    let cross = n_in.cross(n_out);
+                    if n >= 3 && cross < -1e-9 {
+                        // Coin rentrant : les côtés décalés se coupent
+                        // (onglet), le coin reste vif.
+                        let k = round / (1.0 + n_in.dot(n_out));
+                        out.push(Vertex {
+                            p: cur + (n_in + n_out) * k,
+                            bulge: 0.0,
+                        });
+                        continue;
+                    }
+                    let mut sweep = cross.atan2(n_in.dot(n_out));
                     if sweep < 0.0 {
                         sweep += TAU;
                     }
@@ -76,6 +90,64 @@ impl Contour {
                 Contour::Path(out)
             }
         }
+    }
+
+    /// Contour d'une âme faite de segments et d'arcs (sommets à bulge, sens
+    /// trigonométrique), arrondie de `round` : chaque côté est décalé de
+    /// `round` vers l'extérieur (un arc garde son centre et son angle), et
+    /// deux côtés se raccordent par un arc de rayon `round`. L'âme est un
+    /// contour convexe (lentille, ellipse) ou un aller-retour sur un arc
+    /// (`p` → `q` puis `q` → `p`, bulges opposés) : arrondi, ce dernier
+    /// donne une fente courbe à bouts ronds — deux arcs concentriques et deux
+    /// demi-cercles, sans facette.
+    pub fn rounded_path(core: &[Vertex], round: f64) -> Contour {
+        let n = core.len();
+        if n == 0 {
+            return Contour::Path(Vec::new());
+        }
+        if round <= 0.0 {
+            return Contour::Path(core.to_vec());
+        }
+        if n == 1 {
+            return Contour::Circle {
+                center: core[0].p,
+                radius: round,
+            };
+        }
+        // Côtés décalés : début, fin, normales extérieures à chaque bout.
+        let sides: Vec<(Vec2, Vec2, Vec2, Vec2, f64)> = (0..n)
+            .map(|i| {
+                let (p, q, b) = (core[i].p, core[(i + 1) % n].p, core[i].bulge);
+                if b == 0.0 {
+                    let nn = (q - p).normalized().right();
+                    (p + nn * round, q + nn * round, nn, nn, 0.0)
+                } else {
+                    // Arc trigonométrique : l'extérieur s'éloigne du centre ;
+                    // arc horaire : il s'en rapproche.
+                    let (c, _) = bulge_arc(p, q, b);
+                    let s = if b > 0.0 { 1.0 } else { -1.0 };
+                    let (np, nq) = ((p - c).normalized() * s, (q - c).normalized() * s);
+                    (p + np * round, q + nq * round, np, nq, b)
+                }
+            })
+            .collect();
+        let mut out = Vec::with_capacity(2 * n);
+        for i in 0..n {
+            let (a, b, _, nb, bulge) = sides[i];
+            let na = sides[(i + 1) % n].2;
+            out.push(Vertex { p: a, bulge });
+            let mut sweep = nb.cross(na).atan2(nb.dot(na));
+            if sweep < 0.0 {
+                sweep += TAU;
+            }
+            if sweep > 1e-9 && sweep < TAU - 1e-9 {
+                out.push(Vertex {
+                    p: b,
+                    bulge: (sweep / 4.0).tan(),
+                });
+            }
+        }
+        Contour::Path(out)
     }
 
     /// Aire exacte (arcs compris).

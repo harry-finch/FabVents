@@ -101,15 +101,32 @@
     store.tool = 'curve';
   }
 
-  const SHAPES: ShapeType[] = ['circle', 'rectangle', 'polygon', 'star', 'slot', 'custom'];
+  const SHAPES: ShapeType[] = ['circle', 'rectangle', 'polygon', 'star', 'slot', 'ellipse', 'diamond', 'cross', 'chevron', 'leaf', 'bridged_ring', 'custom'];
+  /** Formes possibles comme cible du canal Forme (l'anneau à ponts a plusieurs pièces). */
+  const TARGETS = SHAPES.filter((s) => s !== 'bridged_ring');
   const DEFAULT_KIND: Record<ShapeType, ShapeKind> = {
     circle: { type: 'circle' },
     rectangle: { type: 'rectangle', aspect: 0.6, corner: 0.5 },
     polygon: { type: 'polygon', sides: 6 },
     star: { type: 'star', points: 5, inner: 0.5 },
     slot: { type: 'slot', aspect: 0.35 },
+    ellipse: { type: 'ellipse', aspect: 0.6 },
+    diamond: { type: 'diamond', aspect: 1.5, corner: 0.3 },
+    cross: { type: 'cross', arm: 0.3, corner: 0.3 },
+    chevron: { type: 'chevron', opening: 90, thickness: 0.15, corner: 0.2 },
+    leaf: { type: 'leaf', aspect: 0.5, tip: 0.3 },
+    bridged_ring: { type: 'bridged_ring', width: 0.2, bridges: 3, bridge: 1 },
     custom: { type: 'custom', layers: [], pivot: { x: 0, y: 0 } },
   };
+
+  /** Rapport d'une forme réglé par une longueur (mm) : longueur / taille. */
+  const ratio = (v: number, size: number) => (size > 0 ? v / size : 1);
+  /** Modifie un paramètre de la forme si elle est toujours du type `type`. */
+  function setKind<T extends ShapeType>(type: T, field: string, f: (k: Extract<ShapeKind, { type: T }>, size: number) => void) {
+    store.edit((q) => {
+      if (q.shape.kind.type === type) f(q.shape.kind as Extract<ShapeKind, { type: T }>, q.shape.size);
+    }, field);
+  }
 
   /** Forme choisie ; « dessinée » part de la forme actuelle et ouvre l'atelier. */
   function setShape(type: ShapeType) {
@@ -137,7 +154,13 @@
   }
 
   const sizeLabel = $derived(
-    kind.type === 'rectangle' || kind.type === 'custom' ? t('shape.width') : kind.type === 'slot' ? t('shape.length') : t('shape.diameter'),
+    kind.type === 'rectangle' || kind.type === 'custom' || kind.type === 'ellipse' || kind.type === 'diamond'
+      ? t('shape.width')
+      : kind.type === 'slot' || kind.type === 'leaf'
+        ? t('shape.length')
+        : kind.type === 'cross' || kind.type === 'chevron'
+          ? t('shape.span')
+          : t('shape.diameter'),
   );
 </script>
 
@@ -451,20 +474,49 @@
       {@const k = kind}
       <NumField label={t('shape.points')} kind="count" field="shape.points" min={3} max={64} value={k.points} onchange={(v) => store.edit((q) => q.shape.kind.type === 'star' && (q.shape.kind.points = Math.round(v)), 'shape.points')} />
       <NumField label={t('shape.inner')} hint={t('shape.innerHint')} kind="percent" field="shape.inner" min={0.01} max={0.99} value={k.inner} onchange={(v) => store.edit((q) => q.shape.kind.type === 'star' && (q.shape.kind.inner = v), 'shape.inner')} />
+    {:else if kind.type === 'ellipse'}
+      {@const k = kind}
+      <NumField label={t('shape.height')} field="shape.aspect" min={0} value={p.shape.size * k.aspect} onchange={(v) => setKind('ellipse', 'shape.aspect', (k, s) => (k.aspect = ratio(v, s)))} />
+    {:else if kind.type === 'diamond'}
+      {@const k = kind}
+      <NumField label={t('shape.height')} field="shape.aspect" min={0} value={p.shape.size * k.aspect} onchange={(v) => setKind('diamond', 'shape.aspect', (k, s) => (k.aspect = ratio(v, s)))} />
+      <NumField label={t('shape.corner')} hint={t('shape.cornerHint')} field="shape.corner" min={0} value={k.corner} onchange={(v) => setKind('diamond', 'shape.corner', (k) => (k.corner = v))} />
+    {:else if kind.type === 'cross'}
+      {@const k = kind}
+      <NumField label={t('shape.arm')} field="shape.arm" min={0} value={p.shape.size * k.arm} onchange={(v) => setKind('cross', 'shape.arm', (k, s) => (k.arm = ratio(v, s)))} />
+      <NumField label={t('shape.corner')} hint={t('shape.outerCornerHint')} field="shape.corner" min={0} value={k.corner} onchange={(v) => setKind('cross', 'shape.corner', (k) => (k.corner = v))} />
+    {:else if kind.type === 'chevron'}
+      {@const k = kind}
+      <NumField label={t('shape.opening')} hint={t('shape.openingHint')} kind="angle" field="shape.opening" min={1} max={179} value={k.opening} onchange={(v) => setKind('chevron', 'shape.opening', (k) => (k.opening = v))} />
+      <NumField label={t('shape.thickness')} field="shape.thickness" min={0} value={p.shape.size * k.thickness} onchange={(v) => setKind('chevron', 'shape.thickness', (k, s) => (k.thickness = ratio(v, s)))} />
+      <NumField label={t('shape.corner')} hint={t('shape.outerCornerHint')} field="shape.corner" min={0} value={k.corner} onchange={(v) => setKind('chevron', 'shape.corner', (k) => (k.corner = v))} />
+    {:else if kind.type === 'leaf'}
+      {@const k = kind}
+      <NumField label={t('shape.slotWidth')} field="shape.aspect" min={0} value={p.shape.size * k.aspect} onchange={(v) => setKind('leaf', 'shape.aspect', (k, s) => (k.aspect = ratio(v, s)))} />
+      <NumField label={t('shape.tip')} hint={t('shape.tipHint')} field="shape.tip" min={0} value={k.tip} onchange={(v) => setKind('leaf', 'shape.tip', (k) => (k.tip = v))} />
+    {:else if kind.type === 'bridged_ring'}
+      {@const k = kind}
+      <NumField label={t('shape.ringWidth')} field="shape.width" min={0} value={p.shape.size * k.width} onchange={(v) => setKind('bridged_ring', 'shape.width', (k, s) => (k.width = ratio(v, s)))} />
+      <NumField label={t('shape.bridges')} kind="count" field="shape.bridges" min={2} max={12} value={k.bridges} onchange={(v) => setKind('bridged_ring', 'shape.bridges', (k) => (k.bridges = Math.round(v)))} />
+      <NumField label={t('shape.bridge')} hint={t('shape.bridgeHint')} field="shape.bridge" min={0} value={k.bridge} onchange={(v) => setKind('bridged_ring', 'shape.bridge', (k) => (k.bridge = v))} />
     {/if}
     {#if kind.type !== 'circle'}
       <NumField label={t('shape.rotation')} kind="angle" field="shape.rotation" value={p.shape.rotation} onchange={(v) => store.edit((q) => (q.shape.rotation = v), 'shape.rotation')} />
     {/if}
     <p class="sub" use:tip={t('shape.targetHint')}>{t('shape.target')}</p>
+    {#if kind.type === 'bridged_ring'}
+      <p class="note">{t('shape.ringNoMorph')}</p>
+    {/if}
     <div class="shapes" role="radiogroup" aria-label={t('shape.target')}>
       <button type="button" role="radio" aria-checked={morphType === 'none'} aria-label={t('shape.noTarget')} class:on={morphType === 'none'} use:tip={t('shape.noTarget')} onclick={() => setMorph('none')}><Ban size={16} /></button>
-      {#each SHAPES as s (s)}
+      {#each TARGETS as s (s)}
         <button
           type="button"
           role="radio"
           aria-checked={morphType === s}
           aria-label={t(`shape.types.${s}`)}
           class:on={morphType === s}
+          disabled={kind.type === 'bridged_ring' && morphType !== s}
           use:tip={t(`shape.types.${s}`)}
           onclick={() => setMorph(s)}><ShapeGlyph type={s} /></button
         >
@@ -607,10 +659,9 @@
 
   .shapes {
     display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: 28px;
     gap: 2px;
-    height: 32px;
     padding: 2px;
     background: var(--segment-track);
     border: 1px solid var(--border);
@@ -626,9 +677,14 @@
     color: var(--text-secondary);
   }
 
-  .shapes button:hover {
+  .shapes button:hover:not(:disabled) {
     color: var(--text-primary);
     background: var(--bg-hover);
+  }
+
+  .shapes button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .shapes button.on {

@@ -61,6 +61,10 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | SHP-06 | Calques et rôles booléens (union, soustraction) ; réponse au gradient par calque, pivot | v0.6 | fait |
 | SHP-07 | Morphing vers une primitive, morphing personnalisé départ ↔ cible | v0.6 | fait |
 | SHP-08 | Dispersion trou par trou après les canaux : taille (± %), angle (± degrés), position (± mm), graine ; trous trop petits retirés et comptés | v1.1 | fait |
+| SHP-09 | Anneau à ponts : diamètre, largeur de l'anneau, 2 à 12 ponts (mm, à l'endroit le plus étroit) ; arcs à bouts ronds exacts, un par perforation ; pont plus étroit que la nervure mini signalé ; ni forme ni cible du canal Forme | v1.1 | fait |
+| SHP-10 | Losange (proportions, congé) et croix (largeur des bras, congé des coins extérieurs, coins rentrants vifs), contours exacts | v1.1 | fait |
+| SHP-11 | Chevron : ouverture, épaisseur, congé des coins extérieurs ; dos coupé droit, contour exact | v1.1 | fait |
+| SHP-12 | Ellipse (proportions) en arcs tangents à 0,002 mm de l'ellipse vraie, et feuille (amande : deux arcs, pointes arrondies au rayon voulu), contours exacts | v1.1 | fait |
 
 ## Contour et bords (BND)
 

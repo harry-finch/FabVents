@@ -2,7 +2,7 @@
 id: R-020
 titre: "Nouvelles formes : anneau à ponts, losange, croix, chevron, ellipse, feuille"
 resume: "Six formes simples de plus, à contours exacts ; l'anneau est interrompu par des ponts pour que son centre tienne."
-statut: specifiee
+statut: en-cours
 jalon: v1.1
 cree: 2026-11-30
 maj: 2026-11-30

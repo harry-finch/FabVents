@@ -54,7 +54,7 @@ pub struct Hole {
 
 impl Hole {
     pub fn contour(&self) -> Contour {
-        Contour::rounded(&self.geom.core, self.geom.round)
+        self.geom.contour()
     }
 }
 
@@ -514,6 +514,7 @@ fn cell_geometry(cell: &[Vec2], center: Vec2, rib: f64, fillet: f64) -> Option<H
         round: fillet,
         bound,
         area,
+        curved: None,
     })
 }
 
@@ -543,6 +544,7 @@ fn mesh_geometry(
             round: r_in,
             bound: r_in,
             area: std::f64::consts::PI * r_in * r_in,
+            curved: None,
         };
         return Some((g, limited));
     }
@@ -560,6 +562,7 @@ fn mesh_geometry(
             round: fillet,
             bound,
             area,
+            curved: None,
         },
         limited,
     ))
@@ -580,6 +583,7 @@ fn ribbon_geometry(
         round: 0.0,
         bound,
         area,
+        curved: None,
     })
 }
 
@@ -672,7 +676,8 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
             stats.removed_cull += 1;
             continue;
         }
-        let (angle, geom) = match (s.shape, &p.layout) {
+        // Une perforation, ou les arcs d'un anneau à ponts.
+        let (angle, mut geoms) = match (s.shape, &p.layout) {
             (Some(k), Layout::Voronoi(v)) => {
                 let cell = &seeds.shapes[k as usize];
                 match cell_geometry(cell, s.pos, size.max(0.0), v.fillet) {
@@ -681,7 +686,7 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
                         if 2.0 * (g.area / std::f64::consts::PI).sqrt()
                             >= p.fabrication.min_size =>
                     {
-                        (0.0, g)
+                        (0.0, vec![g])
                     }
                     _ => {
                         stats.removed_small += 1;
@@ -706,7 +711,7 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
                             >= p.fabrication.min_size =>
                     {
                         fillet_limited = limited;
-                        (m.angle, g)
+                        (m.angle, vec![g])
                     }
                     _ => {
                         stats.removed_small += 1;
@@ -718,7 +723,7 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
                 let line = &seeds.shapes[k as usize];
                 let width = |q: Vec2| size_field.value(f.width, q).max(0.0);
                 match ribbon_geometry(line, s.pos, &width, f.ends) {
-                    Some(g) => (0.0, g),
+                    Some(g) => (0.0, vec![g]),
                     None => {
                         stats.removed_small += 1;
                         continue;
@@ -731,49 +736,63 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats) {
                     angle += j.angle;
                 }
                 let morph = morph_field.value(0.0, s.pos).clamp(0.0, 1.0);
-                (angle, prepared.geometry(size, angle, morph, pos))
+                let pieces = prepared.pieces(size, angle, morph, pos);
+                if pieces.is_empty() {
+                    // Anneau dont les ponts mangent les arcs à cette taille.
+                    stats.removed_small += 1;
+                    continue;
+                }
+                (angle, pieces)
             }
         };
         // Taille affichée d'une cellule ou d'un ruban : diamètre équivalent.
         let size = if s.shape.is_some() {
-            2.0 * (geom.area / std::f64::consts::PI).sqrt()
+            2.0 * (geoms[0].area / std::f64::consts::PI).sqrt()
         } else {
             size
         };
         if clip {
             // Hors de la zone, ou entièrement dans une zone réservée : rien à découper.
-            if plate.sdf(pos) > geom.bound - margin
-                || zone.as_ref().is_some_and(|z| z.sdf(pos) > geom.bound)
-                || features.iter().any(|(r, c)| r.sdf(pos) < -(geom.bound + c))
-            {
+            geoms.retain(|geom| {
+                !(plate.sdf(pos) > geom.bound - margin
+                    || zone.as_ref().is_some_and(|z| z.sdf(pos) > geom.bound)
+                    || features.iter().any(|(r, c)| r.sdf(pos) < -(geom.bound + c)))
+            });
+            if geoms.is_empty() {
                 stats.removed_edge += 1;
                 continue;
             }
         } else {
+            // Un anneau à ponts est gardé ou retiré entier.
             if p.edge == EdgeMode::Whole
-                && (!plate.fits(&geom.core, geom.round, margin)
-                    || zone
-                        .as_ref()
-                        .is_some_and(|z| !z.fits(&geom.core, geom.round, 0.0)))
+                && geoms.iter().any(|geom| {
+                    !plate.fits(&geom.core, geom.round, margin)
+                        || zone
+                            .as_ref()
+                            .is_some_and(|z| !z.fits(&geom.core, geom.round, 0.0))
+                })
             {
                 stats.removed_edge += 1;
                 continue;
             }
-            if features
-                .iter()
-                .any(|(r, c)| r.gap(&geom.core, geom.round) < *c)
-            {
+            if geoms.iter().any(|geom| {
+                features
+                    .iter()
+                    .any(|(r, c)| r.gap(&geom.core, geom.round) < *c)
+            }) {
                 stats.removed_feature += 1;
                 continue;
             }
         }
         stats.fillet_limited += usize::from(fillet_limited);
-        holes.push(Hole {
-            center: pos,
-            size,
-            angle,
-            geom,
-        });
+        for geom in geoms {
+            holes.push(Hole {
+                center: pos,
+                size,
+                angle,
+                geom,
+            });
+        }
     }
     (holes, stats)
 }
@@ -1592,6 +1611,190 @@ mod tests {
         let f = pl.compute(&p);
         assert!(f.metrics.open_area < base);
         assert!(!f.cuts.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod new_shapes {
+    use super::*;
+    use crate::geom::segments_intersect;
+    use crate::project::{Geometry, Grid, GridPattern, Influence};
+    use std::f64::consts::PI;
+
+    fn grid(kind: ShapeKind, size: f64, pitch: f64) -> Project {
+        let mut p = Project {
+            layout: Layout::Grid(Grid {
+                pattern: GridPattern::Square,
+                pitch_x: pitch,
+                pitch_y: pitch,
+                ..Grid::default()
+            }),
+            plate: Plate {
+                width: 120.0,
+                height: 120.0,
+                corner_radius: 0.0,
+                margin: 0.0,
+                ..Plate::default()
+            },
+            ..Project::default()
+        };
+        p.shape.kind = kind;
+        p.shape.size = size;
+        p
+    }
+
+    fn ring() -> ShapeKind {
+        ShapeKind::BridgedRing {
+            width: 0.2,
+            bridges: 4,
+            bridge: 1.5,
+        }
+    }
+
+    fn errors(f: &Frame) -> Vec<&'static str> {
+        f.issues
+            .iter()
+            .filter(|i| i.severity == Severity::Error)
+            .map(|i| i.code)
+            .collect()
+    }
+
+    #[test]
+    fn bridged_rings_on_a_grid() {
+        // Anneaux de 20 mm au pas de 30 : la nervure la plus fine est celle
+        // des ponts (1,5 mm), et chaque anneau donne quatre arcs.
+        let mut p = grid(ring(), 20.0, 30.0);
+        p.edge = EdgeMode::Whole;
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(errors(&f).is_empty(), "{:?}", f.issues);
+        assert_eq!(f.holes.len(), 4 * 9, "3 × 3 anneaux entiers");
+        assert_eq!(f.metrics.overlaps, 0);
+        let b = f.metrics.bridge_min.unwrap();
+        assert!((b - 1.5).abs() < 1e-3, "{b}");
+        assert!(f.issues.iter().all(|i| i.code != "shape.bridge_thin"));
+        // Ponts plus fins que la nervure minimale : signalés.
+        p.fabrication.min_bridge = 2.0;
+        let f = pl.compute(&p);
+        assert!(f.issues.iter().any(|i| i.code == "shape.bridge_thin"
+            && i.severity == Severity::Warning
+            && i.field.as_deref() == Some("shape.bridge")));
+        // Découpe au bord : les arcs qui dépassent sont coupés, sans erreur.
+        p.edge = EdgeMode::Clip;
+        p.fabrication.min_bridge = 1.0;
+        let f = pl.compute(&p);
+        assert!(errors(&f).is_empty());
+        assert!(f.holes.len() > 4 * 9 && f.holes.len() % 4 == 0);
+        // Le canal Taille fait varier l'anneau, pas ses ponts.
+        p.edge = EdgeMode::Center;
+        p.controllers.push(Controller {
+            size: Some(Influence::new(80.0, 26.0)),
+            ..Controller::new(
+                1,
+                Geometry::Point {
+                    at: Vec2::new(60.0, 60.0),
+                },
+            )
+        });
+        let f = pl.compute(&p);
+        assert!(errors(&f).is_empty());
+        let b = f.metrics.bridge_min.unwrap();
+        assert!((b - 1.5).abs() < 1e-3, "{b}");
+    }
+
+    #[test]
+    fn bridged_rings_cannot_morph() {
+        let mut p = grid(ring(), 20.0, 30.0);
+        p.shape.morph = Some(Box::new(ShapeKind::Circle));
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert_eq!(errors(&f), ["shape.morph_multipart"]);
+        assert!(f.holes.is_empty());
+        let mut p = grid(ShapeKind::Circle, 20.0, 30.0);
+        p.shape.morph = Some(Box::new(ring()));
+        let f = pl.compute(&p);
+        assert_eq!(errors(&f), ["shape.morph_multipart"]);
+    }
+
+    /// Polygone simple : aucun côté n'en coupe un autre non voisin.
+    fn simple(poly: &[Vec2]) -> bool {
+        let n = poly.len();
+        for i in 0..n {
+            for j in i + 2..n {
+                if i == 0 && j == n - 1 {
+                    continue;
+                }
+                if segments_intersect(poly[i], poly[(i + 1) % n], poly[j], poly[(j + 1) % n]) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    #[test]
+    fn circle_morphs_into_cross_and_back() {
+        let kinds = [
+            ShapeKind::Cross {
+                arm: 0.3,
+                corner: 0.5,
+            },
+            ShapeKind::Diamond {
+                aspect: 1.5,
+                corner: 0.5,
+            },
+            ShapeKind::Chevron {
+                opening: 90.0,
+                thickness: 0.15,
+                corner: 0.3,
+            },
+            ShapeKind::Ellipse { aspect: 0.5 },
+            ShapeKind::Leaf {
+                aspect: 0.5,
+                tip: 0.5,
+            },
+        ];
+        for k in kinds {
+            for (from, to) in [
+                (ShapeKind::Circle, k.clone()),
+                (k.clone(), ShapeKind::Circle),
+            ] {
+                let mut p = grid(from, 10.0, 12.0);
+                p.shape.morph = Some(Box::new(to.clone()));
+                p.controllers.push(Controller {
+                    morph: Some(Influence::new(120.0, 1.0)),
+                    ..Controller::new(
+                        1,
+                        Geometry::Point {
+                            at: Vec2::new(0.0, 0.0),
+                        },
+                    )
+                });
+                let mut pl = Pipeline::new();
+                let f = pl.compute(&p);
+                assert!(errors(&f).is_empty(), "{k:?} {:?}", f.issues);
+                let mid: Vec<&Hole> = f
+                    .holes
+                    .iter()
+                    .filter(|h| h.geom.core.len() == 128)
+                    .collect();
+                assert!(mid.len() > 20, "{k:?}");
+                let target = crate::shape::hole_geometry(
+                    &Shape {
+                        kind: to.clone(),
+                        ..p.shape.clone()
+                    },
+                    10.0,
+                    0.0,
+                    Vec2::ZERO,
+                );
+                for h in mid {
+                    assert!(simple(&h.geom.core), "{k:?} : forme intermédiaire croisée");
+                    assert!(h.geom.area > 0.0);
+                    assert!(h.geom.area <= (PI * 25.0).max(target.area) * 1.02);
+                }
+            }
+        }
     }
 }
 

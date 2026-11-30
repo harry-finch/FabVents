@@ -11,7 +11,8 @@
 //! personnalisé, zone perforée, trous de fixation et zones réservées,
 //! découpe au contour) ; 4 et 5 (v0.4 à v1.0, fabrication, Voronoï, lignes
 //! fluides, formes dessinées, disposition scriptée) ; 6 (v1.1, contrôleur
-//! Bruit, dispersion des formes, dispositions Maillage et Rayons). Les
+//! Bruit, dispersion des formes, dispositions Maillage et Rayons, six
+//! formes de plus). Les
 //! versions précédentes se lisent telles quelles.
 
 use crate::geom::Vec2;
@@ -872,6 +873,46 @@ pub enum ShapeKind {
     Slot { aspect: f64 },
     /// Forme dessinée dans l'atelier de formes.
     Custom(CustomShape),
+    /// Anneau interrompu par des ponts (son centre tient) : diamètre
+    /// extérieur = taille, largeur de l'anneau = taille × `width`
+    /// (0 < width < 0,5), `bridges` ponts (2 à 12) de `bridge` mm à leur
+    /// point le plus étroit, quelle que soit la taille. Chaque arc a des
+    /// bouts ronds et devient une perforation.
+    BridgedRing {
+        width: f64,
+        bridges: u32,
+        bridge: f64,
+    },
+    /// Losange : largeur = taille, hauteur = taille × `aspect` (pointes
+    /// vives) ; `corner` : congé des quatre coins à la taille de base (mm).
+    Diamond { aspect: f64, corner: f64 },
+    /// Croix : envergure = taille, bras de largeur taille × `arm`
+    /// (0 < arm < 1) ; `corner` : congé des coins extérieurs à la taille de
+    /// base (mm), coins rentrants vifs.
+    Cross { arm: f64, corner: f64 },
+    /// Chevron pointé vers +X : envergure (d'une pointe de bras à l'autre)
+    /// = taille, `opening` : angle entre les bras (degrés, 0 à 180),
+    /// épaisseur des bras = taille × `thickness`, dos coupé droit ;
+    /// `corner` : congé des coins extérieurs à la taille de base (mm).
+    Chevron {
+        opening: f64,
+        thickness: f64,
+        corner: f64,
+    },
+    /// Ellipse : largeur = taille, hauteur = taille × `aspect`.
+    Ellipse { aspect: f64 },
+    /// Feuille (amande) : deux arcs de cercle qui se rejoignent en pointe ;
+    /// longueur = taille, largeur = taille × `aspect` (0 < aspect ≤ 1),
+    /// pointes arrondies de `tip` mm à la taille de base.
+    Leaf { aspect: f64, tip: f64 },
+}
+
+impl ShapeKind {
+    /// Forme faite de plusieurs pièces (anneau à ponts) : ni source ni
+    /// cible du canal Forme.
+    pub fn is_multipart(&self) -> bool {
+        matches!(self, ShapeKind::BridgedRing { .. })
+    }
 }
 
 /// Forme dessinée : calques combinés (union, soustraction), dans un repère
@@ -1516,5 +1557,60 @@ mod tests {
         assert!(json.contains(r#""mode":"grid""#));
         assert!(json.contains(r#""type":"point""#));
         assert!(json.contains(r#""type":"circle""#));
+    }
+
+    #[test]
+    fn new_shape_kinds_round_trip() {
+        let kinds = [
+            (
+                ShapeKind::BridgedRing {
+                    width: 0.2,
+                    bridges: 4,
+                    bridge: 1.5,
+                },
+                r#"{"type":"bridged_ring","width":0.2,"bridges":4,"bridge":1.5}"#,
+            ),
+            (
+                ShapeKind::Diamond {
+                    aspect: 2.0,
+                    corner: 0.5,
+                },
+                r#"{"type":"diamond","aspect":2.0,"corner":0.5}"#,
+            ),
+            (
+                ShapeKind::Cross {
+                    arm: 0.3,
+                    corner: 0.0,
+                },
+                r#"{"type":"cross","arm":0.3,"corner":0.0}"#,
+            ),
+            (
+                ShapeKind::Chevron {
+                    opening: 90.0,
+                    thickness: 0.2,
+                    corner: 0.0,
+                },
+                r#"{"type":"chevron","opening":90.0,"thickness":0.2,"corner":0.0}"#,
+            ),
+            (
+                ShapeKind::Ellipse { aspect: 0.5 },
+                r#"{"type":"ellipse","aspect":0.5}"#,
+            ),
+            (
+                ShapeKind::Leaf {
+                    aspect: 0.5,
+                    tip: 0.4,
+                },
+                r#"{"type":"leaf","aspect":0.5,"tip":0.4}"#,
+            ),
+        ];
+        for (k, json) in kinds {
+            assert_eq!(serde_json::to_string(&k).unwrap(), json);
+            let mut p = Project::example();
+            p.shape.kind = k;
+            assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+        }
+        // Les projets existants ne changent pas : même format, même version.
+        assert_eq!(VERSION, 6);
     }
 }

@@ -273,7 +273,8 @@ pub fn shape_preview(shape_json: &str) -> Result<String, JsError> {
         serde_json::from_str(shape_json).map_err(|e| JsError::new(&e.to_string()))?;
     let prepared = fabvents_core::shape::PreparedShape::new(&shape);
     let g = prepared.geometry(1.0, 0.0, 0.0, fabvents_core::Vec2::ZERO);
-    let result: Vec<[f64; 2]> = Contour::rounded(&g.core, g.round)
+    let result: Vec<[f64; 2]> = g
+        .contour()
         .tessellated(0.002)
         .into_iter()
         .map(|p| [p.x, p.y])

@@ -263,7 +263,18 @@ export type ShapeKind =
   | { type: 'polygon'; sides: number }
   | { type: 'star'; points: number; inner: number }
   | { type: 'slot'; aspect: number }
-  | ({ type: 'custom' } & CustomShape);
+  | ({ type: 'custom' } & CustomShape)
+  /** Anneau à ponts : largeur = taille × `width`, `bridges` ponts de `bridge` mm. */
+  | { type: 'bridged_ring'; width: number; bridges: number; bridge: number }
+  /** Losange : hauteur = taille × `aspect`, congé `corner` (mm). */
+  | { type: 'diamond'; aspect: number; corner: number }
+  /** Croix : bras de taille × `arm`, congé des coins extérieurs (mm). */
+  | { type: 'cross'; arm: number; corner: number }
+  /** Chevron pointé vers +X : `opening` (degrés), épaisseur taille × `thickness`, congé (mm). */
+  | { type: 'chevron'; opening: number; thickness: number; corner: number }
+  | { type: 'ellipse'; aspect: number }
+  /** Feuille : largeur = taille × `aspect` (≤ 1), pointes arrondies de `tip` mm. */
+  | { type: 'leaf'; aspect: number; tip: number };
 
 /** Nœud d'un calque : poignées de Bézier relatives au nœud. */
 export interface ShapeNode {

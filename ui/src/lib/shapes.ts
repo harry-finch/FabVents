@@ -60,6 +60,61 @@ export function primitiveLayer(p: Primitive): ShapeLayer {
   }
 }
 
+/** Polygone à congés (`fillets` par nœud), taille 1. */
+const polyLayer = (pts: [number, number][], fillets: number[]): ShapeLayer => layerOf(pts.map(([x, y], i) => node(x, y, fillets[i] ?? 0)));
+
+/** Croix d'envergure 1, bras `arm`, congé `c` aux coins extérieurs. */
+function crossLayer(arm: number, c: number): ShapeLayer {
+  const t = arm / 2;
+  const s = 0.5;
+  const pts: [number, number][] = [
+    [s, -t], [s, t], [t, t], [t, s], [-t, s], [-t, t],
+    [-s, t], [-s, -t], [-t, -t], [-t, -s], [t, -s], [t, -t],
+  ];
+  return polyLayer(pts, pts.map((_, i) => (i % 3 === 2 ? 0 : c)));
+}
+
+/** Chevron d'envergure 1 pointé vers +X (même construction que le moteur). */
+function chevronLayer(opening: number, thickness: number, c: number): ShapeLayer {
+  const phi = (Math.min(Math.max(opening / 2, 0.01), 89.99) * Math.PI) / 180;
+  const s = 0.5;
+  const h = s / Math.tan(phi);
+  const inner = Math.max(s - thickness / Math.cos(phi), 0);
+  const notch = h / 2 - Math.min(thickness / Math.sin(phi), h);
+  const up: [number, number][] = [[0, h / 2], [-s, -h / 2], [-inner, -h / 2], [0, notch], [inner, -h / 2], [s, -h / 2]];
+  return polyLayer(up.map(([x, y]) => [y, -x]), [c, c, c, 0, c, c]);
+}
+
+/** Courbe de Bézier d'un arc de cercle : longueur des poignées. */
+const arcHandle = (radius: number, angle: number) => (4 / 3) * Math.tan(angle / 4) * radius;
+
+/** Ellipse de largeur 1 et de hauteur `aspect` (4 nœuds lissés). */
+function ellipseLayer(aspect: number): ShapeLayer {
+  const k = 0.5523 * 0.5;
+  const ky = k * aspect;
+  const n = (x: number, y: number, hx: number, hy: number): ShapeNode => ({ at: { x, y }, handle_in: { x: -hx, y: -hy }, handle_out: { x: hx, y: hy } });
+  return layerOf([n(0.5, 0, 0, ky), n(0, aspect / 2, -k, 0), n(-0.5, 0, 0, -ky), n(0, -aspect / 2, k, 0)]);
+}
+
+/** Feuille de longueur 1 et de largeur `aspect` (arcs en Bézier, pointes vives). */
+function leafLayer(aspect: number): ShapeLayer {
+  const a = 0.5;
+  const b = aspect / 2;
+  // Arc du haut : centre (0, b − r), de la pointe droite au sommet.
+  const r = (a * a + b * b) / (2 * b);
+  const half = Math.asin(Math.min(a / r, 1));
+  const l = arcHandle(r, half);
+  // Tangente en quittant la pointe droite vers le haut.
+  const tx = (b - r) / r;
+  const ty = a / r;
+  return layerOf([
+    { at: { x: a, y: 0 }, handle_in: { x: tx * l, y: -ty * l }, handle_out: { x: tx * l, y: ty * l } },
+    { at: { x: 0, y: b }, handle_in: { x: l, y: 0 }, handle_out: { x: -l, y: 0 } },
+    { at: { x: -a, y: 0 }, handle_in: { x: -tx * l, y: ty * l }, handle_out: { x: -tx * l, y: -ty * l } },
+    { at: { x: 0, y: -b }, handle_in: { x: -l, y: 0 }, handle_out: { x: l, y: 0 } },
+  ]);
+}
+
 /** Forme dessinée équivalente à une forme simple (même aspect à la taille 1). */
 export function toCustom(kind: ShapeKind, size: number): CustomShape {
   const k = size > 0 ? 1 / size : 1;
@@ -77,6 +132,22 @@ export function toCustom(kind: ShapeKind, size: number): CustomShape {
         return starLayer(kind.points, kind.inner, 1);
       case 'slot':
         return slotLayer(kind.aspect);
+      case 'bridged_ring':
+        // Plusieurs pièces : la forme dessinée part du disque extérieur.
+        return discLayer(1);
+      case 'diamond': {
+        const b = kind.aspect / 2;
+        const c = kind.corner * k;
+        return polyLayer([[0.5, 0], [0, b], [-0.5, 0], [0, -b]], [c, c, c, c]);
+      }
+      case 'cross':
+        return crossLayer(kind.arm, kind.corner * k);
+      case 'chevron':
+        return chevronLayer(kind.opening, kind.thickness, kind.corner * k);
+      case 'ellipse':
+        return ellipseLayer(kind.aspect);
+      case 'leaf':
+        return leafLayer(kind.aspect);
     }
   })();
   if (kind.type === 'custom') return structuredClone({ layers: kind.layers, pivot: kind.pivot });

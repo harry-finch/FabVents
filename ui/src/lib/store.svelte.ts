@@ -807,7 +807,10 @@ class Store {
       }
       if (!all) return;
       p.shape.size = r(p.shape.size);
-      if (p.shape.kind.type === 'rectangle') p.shape.kind.corner = r(p.shape.kind.corner);
+      const sk = p.shape.kind;
+      if (sk.type === 'rectangle' || sk.type === 'diamond' || sk.type === 'cross' || sk.type === 'chevron') sk.corner = r(sk.corner);
+      if (sk.type === 'leaf') sk.tip = r(sk.tip);
+      if (sk.type === 'bridged_ring') sk.bridge = r(sk.bridge);
       p.plate.margin = r(p.plate.margin);
       p.plate.corner_radius = r(p.plate.corner_radius);
       p.fabrication.min_size = r(p.fabrication.min_size);

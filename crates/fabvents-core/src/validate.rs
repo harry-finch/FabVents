@@ -28,6 +28,9 @@ pub const MIN_RHOMBUS: f64 = 30.0;
 /// Nombre de rayons de la disposition Rayons.
 pub const MIN_SPOKES: u32 = 2;
 pub const MAX_SPOKES: u32 = 360;
+/// Ponts d'un anneau.
+pub const MIN_BRIDGES: u32 = 2;
+pub const MAX_BRIDGES: u32 = 12;
 
 /// Erreurs et avertissements de saisie.
 pub fn validate(p: &Project) -> Vec<Issue> {
@@ -226,6 +229,20 @@ pub fn validate(p: &Project) -> Vec<Issue> {
     shape_kind(&s.kind, s.size, "shape", &mut out);
     if let Some(m) = &s.morph {
         shape_kind(m, s.size, "shape.morph", &mut out);
+        // Anneau à ponts : plusieurs pièces, rien à déformer.
+        if s.kind.is_multipart() || m.is_multipart() {
+            out.push(Issue::error("shape.morph_multipart", "shape.morph"));
+        }
+    }
+    // Pont d'anneau plus étroit que la nervure minimale.
+    if let ShapeKind::BridgedRing { bridge, .. } = s.kind {
+        if !p.layout.shapes_holes() && bridge > 0.0 && bridge < p.fabrication.min_bridge {
+            out.push(
+                Issue::warning("shape.bridge_thin")
+                    .field("shape.bridge")
+                    .value(p.fabrication.min_bridge),
+            );
+        }
     }
     // Dispersion : une taille ne peut pas varier de 100 % ou plus (trou nul ou négatif).
     let sc = &s.scatter;
@@ -454,6 +471,117 @@ fn shape_kind(kind: &ShapeKind, size: f64, prefix: &str, out: &mut Vec<Issue>) {
                 );
             }
         }
+        ShapeKind::BridgedRing {
+            width,
+            bridges,
+            bridge,
+        } => {
+            let mut ok = true;
+            if !(width.is_finite() && width > 0.0 && width < 0.5) {
+                out.push(
+                    Issue::error("shape.ratio_out_of_range", format!("{prefix}.width"))
+                        .value(width),
+                );
+                ok = false;
+            }
+            if !(MIN_BRIDGES..=MAX_BRIDGES).contains(&bridges) {
+                out.push(
+                    Issue::error("value.out_of_range", format!("{prefix}.bridges"))
+                        .value(bridges as f64),
+                );
+                ok = false;
+            }
+            if !(bridge.is_finite() && bridge > 0.0) {
+                out.push(
+                    Issue::error("value.must_be_positive", format!("{prefix}.bridge"))
+                        .value(bridge),
+                );
+                ok = false;
+            }
+            if ok && size > 0.0 && crate::shape::ring_layout(width, bridges, bridge, size).is_none()
+            {
+                out.push(
+                    Issue::error("shape.bridges_too_wide", format!("{prefix}.bridge"))
+                        .value(crate::shape::ring_max_bridge(width, bridges, size).max(0.0)),
+                );
+            }
+        }
+        ShapeKind::Diamond { aspect, corner } => {
+            positive(aspect, &format!("{prefix}.aspect"), out);
+            non_negative(corner, &format!("{prefix}.corner"), out);
+            if aspect.is_finite() && aspect > 0.0 {
+                let (a, b) = (size / 2.0, size * aspect / 2.0);
+                corner_limit(corner, a * b / a.hypot(b), prefix, out);
+            }
+        }
+        ShapeKind::Cross { arm, corner } => {
+            non_negative(corner, &format!("{prefix}.corner"), out);
+            if !(arm.is_finite() && arm > 0.0 && arm < 1.0) {
+                out.push(
+                    Issue::error("shape.ratio_out_of_range", format!("{prefix}.arm")).value(arm),
+                );
+            } else {
+                corner_limit(corner, size * arm / 2.0, prefix, out);
+            }
+        }
+        ShapeKind::Chevron {
+            opening,
+            thickness,
+            corner,
+        } => {
+            non_negative(corner, &format!("{prefix}.corner"), out);
+            if !(opening.is_finite() && opening > 0.0 && opening < 180.0) {
+                out.push(
+                    Issue::error("value.out_of_range", format!("{prefix}.opening")).value(opening),
+                );
+            } else {
+                // Au-delà, l'encoche disparaît : un triangle, plus un chevron.
+                let max = (opening / 2.0 * crate::geom::DEG).cos() / 2.0;
+                if !(thickness.is_finite() && thickness > 0.0) {
+                    out.push(
+                        Issue::error("value.must_be_positive", format!("{prefix}.thickness"))
+                            .value(thickness),
+                    );
+                } else if thickness >= max {
+                    out.push(
+                        Issue::error("shape.too_thick", format!("{prefix}.thickness")).value(max),
+                    );
+                } else {
+                    let poly = crate::shape::chevron_polygon(size, opening, thickness);
+                    corner_limit(corner, crate::shape::fillet_limit(&poly), prefix, out);
+                }
+            }
+        }
+        ShapeKind::Ellipse { aspect } => positive(aspect, &format!("{prefix}.aspect"), out),
+        ShapeKind::Leaf { aspect, tip } => {
+            non_negative(tip, &format!("{prefix}.tip"), out);
+            if !(aspect.is_finite() && aspect > 0.0 && aspect <= 1.0) {
+                out.push(
+                    Issue::error("shape.ratio_out_of_range", format!("{prefix}.aspect"))
+                        .value(aspect),
+                );
+            } else {
+                let max = size * aspect / 2.0;
+                if tip > max && max > 0.0 {
+                    out.push(
+                        Issue::warning("shape.corner_limited")
+                            .field(format!("{prefix}.tip"))
+                            .value(max),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Congé plus grand que la forme ne l'admet : borné, et signalé.
+fn corner_limit(corner: f64, max: f64, prefix: &str, out: &mut Vec<Issue>) {
+    if corner > max && max > 0.0 {
+        out.push(
+            Issue::warning("shape.corner_limited")
+                .field(format!("{prefix}.corner"))
+                .value(max),
+        );
     }
 }
 
@@ -671,5 +799,173 @@ mod tests {
             issues[0].field.as_deref(),
             Some("layout.alternate.rotation")
         );
+    }
+
+    use std::f64::consts::PI;
+
+    fn shape_issues(kind: ShapeKind) -> Vec<(&'static str, Severity, Option<String>, Option<f64>)> {
+        let mut p = Project::example();
+        p.shape = Shape {
+            kind,
+            size: 10.0,
+            ..Shape::default()
+        };
+        validate(&p)
+            .into_iter()
+            .map(|i| (i.code, i.severity, i.field, i.value))
+            .collect()
+    }
+
+    #[test]
+    fn new_shapes_are_checked() {
+        let ok = [
+            ShapeKind::BridgedRing {
+                width: 0.2,
+                bridges: 4,
+                bridge: 1.5,
+            },
+            ShapeKind::Diamond {
+                aspect: 2.0,
+                corner: 0.5,
+            },
+            ShapeKind::Cross {
+                arm: 0.3,
+                corner: 0.5,
+            },
+            ShapeKind::Chevron {
+                opening: 90.0,
+                thickness: 0.2,
+                corner: 0.3,
+            },
+            ShapeKind::Ellipse { aspect: 2.0 },
+            ShapeKind::Leaf {
+                aspect: 0.5,
+                tip: 0.5,
+            },
+        ];
+        for k in ok {
+            assert!(shape_issues(k.clone()).is_empty(), "{k:?}");
+        }
+        let err = |k: ShapeKind, code: &str, field: &str| {
+            let issues = shape_issues(k);
+            assert!(
+                issues.iter().any(|i| i.0 == code
+                    && i.1 == Severity::Error
+                    && i.2.as_deref() == Some(field)),
+                "{issues:?}"
+            );
+        };
+        let ring = |width: f64, bridges: u32, bridge: f64| ShapeKind::BridgedRing {
+            width,
+            bridges,
+            bridge,
+        };
+        err(ring(0.5, 4, 1.0), "shape.ratio_out_of_range", "shape.width");
+        err(ring(0.2, 1, 1.0), "value.out_of_range", "shape.bridges");
+        err(ring(0.2, 13, 0.5), "value.out_of_range", "shape.bridges");
+        err(ring(0.2, 4, 0.0), "value.must_be_positive", "shape.bridge");
+        // Anneau de 10 mm, 4 ponts : au plus 2 × 4 × sin 45° − 2 ≈ 3,66 mm.
+        let issues = shape_issues(ring(0.2, 4, 4.0));
+        let max = 8.0 * (PI / 4.0).sin() - 2.0;
+        assert!(issues
+            .iter()
+            .any(|i| i.0 == "shape.bridges_too_wide" && (i.3.unwrap() - max).abs() < 1e-9));
+        err(
+            ShapeKind::Cross {
+                arm: 1.0,
+                corner: 0.0,
+            },
+            "shape.ratio_out_of_range",
+            "shape.arm",
+        );
+        err(
+            ShapeKind::Chevron {
+                opening: 180.0,
+                thickness: 0.1,
+                corner: 0.0,
+            },
+            "value.out_of_range",
+            "shape.opening",
+        );
+        // Chevron à 90° : épaisseur sous cos 45° / 2 ≈ 0,354.
+        let issues = shape_issues(ShapeKind::Chevron {
+            opening: 90.0,
+            thickness: 0.36,
+            corner: 0.0,
+        });
+        assert!(issues
+            .iter()
+            .any(|i| i.0 == "shape.too_thick"
+                && (i.3.unwrap() - (PI / 4.0).cos() / 2.0).abs() < 1e-9));
+        err(
+            ShapeKind::Leaf {
+                aspect: 1.2,
+                tip: 0.0,
+            },
+            "shape.ratio_out_of_range",
+            "shape.aspect",
+        );
+        err(
+            ShapeKind::Ellipse { aspect: 0.0 },
+            "value.must_be_positive",
+            "shape.aspect",
+        );
+        // Congés trop grands : bornés et signalés.
+        let warn = |k: ShapeKind, field: &str, max: f64| {
+            let issues = shape_issues(k);
+            assert!(
+                issues.iter().any(|i| i.0 == "shape.corner_limited"
+                    && i.1 == Severity::Warning
+                    && i.2.as_deref() == Some(field)
+                    && (i.3.unwrap() - max).abs() < 1e-9),
+                "{issues:?}"
+            );
+        };
+        warn(
+            ShapeKind::Diamond {
+                aspect: 1.0,
+                corner: 9.0,
+            },
+            "shape.corner",
+            25.0 / 50f64.sqrt(),
+        );
+        warn(
+            ShapeKind::Cross {
+                arm: 0.3,
+                corner: 2.0,
+            },
+            "shape.corner",
+            1.5,
+        );
+        warn(
+            ShapeKind::Leaf {
+                aspect: 0.4,
+                tip: 3.0,
+            },
+            "shape.tip",
+            2.0,
+        );
+    }
+
+    #[test]
+    fn bridged_ring_and_morph_are_exclusive() {
+        let mut p = Project::example();
+        p.shape.kind = ShapeKind::BridgedRing {
+            width: 0.2,
+            bridges: 3,
+            bridge: 0.5,
+        };
+        p.shape.morph = Some(Box::new(ShapeKind::Circle));
+        let issues = validate(&p);
+        assert!(issues.iter().any(|i| i.code == "shape.morph_multipart"
+            && i.severity == Severity::Error
+            && i.field.as_deref() == Some("shape.morph")));
+        // Pont plus fin que la nervure minimale : avertissement.
+        p.shape.morph = None;
+        p.fabrication.min_bridge = 1.0;
+        let issues = validate(&p);
+        assert!(issues
+            .iter()
+            .any(|i| i.code == "shape.bridge_thin" && i.value == Some(1.0)));
     }
 }

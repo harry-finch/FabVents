@@ -14,7 +14,7 @@
 
 use crate::brep::{safe_cut, split, Axis, Loop};
 use crate::export::step::{Solid, Wall};
-use crate::geom::{core_distance, Vec2, DEG};
+use crate::geom::{Vec2, DEG};
 use crate::issue::Issue;
 use crate::pipeline::{feature_contour, feature_region, CutContour, Hole};
 use crate::project::Project;
@@ -192,8 +192,7 @@ pub fn plan(p: &Project, holes: &[Hole], complex: &[bool], cuts: &[CutContour]) 
                         if ca && cb {
                             continue;
                         }
-                        let gap =
-                            core_distance(&a.geom.core, &b.geom.core) - a.geom.round - b.geom.round;
+                        let gap = a.geom.core_distance(&b.geom) - a.geom.round - b.geom.round;
                         if gap > 1e-9 && gap - ga - gb <= 0.0 {
                             hit(i, ca, &mut pierce);
                             hit(j, cb, &mut pierce);
