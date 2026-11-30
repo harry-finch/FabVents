@@ -53,3 +53,19 @@ titre = "Bureau et automatisation"
 [[jalons]]
 id = "v1.0"
 titre = "Publication"
+
+[[jalons]]
+id = "v1.1"
+titre = "Contrôleurs et réseaux"
+
+[[jalons]]
+id = "v1.2"
+titre = "Générateurs organiques"
+
+[[jalons]]
+id = "v1.3"
+titre = "Raffinements et galerie"
+
+[[jalons]]
+id = "v1.4"
+titre = "Gravure et guilloché"
