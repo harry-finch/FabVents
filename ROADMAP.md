@@ -22,34 +22,34 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Un contrôleur Bruit qui fait varier doucement taille, espacement, angle ou forme sur toute la plaque, et une dispersion aléatoire trou par trou, reproductibles par leur graine.
 3. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
    Tests de bout en bout de l'interface, issus du découpage de R-008.
-4. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
-   Documentation utilisateur en français et en anglais, issue du découpage de R-008.
-5. **[R-016 Répétition des contrôleurs (bandes, vagues, ondes)](roadmap/items/R-016-repetition-des-controleurs-bandes-vagues-ondes.md)** · Spécifiée · jalon v1.1
+4. **[R-016 Répétition des contrôleurs (bandes, vagues, ondes)](roadmap/items/R-016-repetition-des-controleurs-bandes-vagues-ondes.md)** · Spécifiée · jalon v1.1
    Option qui rend périodique le dégradé d'un contrôleur : ondes concentriques, bandes parallèles ou qui suivent une courbe.
-6. **[R-017 Disposition Maillage (nid d'abeille à nervure réglée)](roadmap/items/R-017-disposition-maillage-nid-d-abeille-a-nervure.md)** · Spécifiée · jalon v1.1
+5. **[R-017 Disposition Maillage (nid d'abeille à nervure réglée)](roadmap/items/R-017-disposition-maillage-nid-d-abeille-a-nervure.md)** · Spécifiée · jalon v1.1
    Réseau de cellules hexagonales, carrées, triangulaires ou en losange où l'on règle la nervure, pas la taille du trou.
-7. **[R-018 Disposition Rayons (réseau polaire)](roadmap/items/R-018-disposition-rayons-reseau-polaire.md)** · Spécifiée · jalon v1.1
+6. **[R-018 Disposition Rayons (réseau polaire)](roadmap/items/R-018-disposition-rayons-reseau-polaire.md)** · Spécifiée · jalon v1.1
    Anneaux dont les perforations sont alignées sur des rayons, nombre fixe ou doublé, avec torsion : grilles de haut-parleur et rosaces.
-8. **[R-019 Alternance en damier sur la grille](roadmap/items/R-019-alternance-en-damier-sur-la-grille.md)** · Spécifiée · jalon v1.1
+7. **[R-019 Alternance en damier sur la grille](roadmap/items/R-019-alternance-en-damier-sur-la-grille.md)** · Spécifiée · jalon v1.1
    Rotation et décalage alternés une case sur deux, par rangée ou par colonne : vannerie de fentes, triangles alternés.
-9. **[R-020 Nouvelles formes : anneau à ponts, losange, croix, chevron, ellipse, feuille](roadmap/items/R-020-nouvelles-formes-anneau-a-ponts-losange-croix.md)** · Spécifiée · jalon v1.1
+8. **[R-020 Nouvelles formes : anneau à ponts, losange, croix, chevron, ellipse, feuille](roadmap/items/R-020-nouvelles-formes-anneau-a-ponts-losange-croix.md)** · Spécifiée · jalon v1.1
    Six formes simples de plus, à contours exacts ; l'anneau est interrompu par des ponts pour que son centre tienne.
-10. **[R-029 Spirale logarithmique et anneaux polygonaux](roadmap/items/R-029-spirale-logarithmique-et-anneaux-polygonaux.md)** · Spécifiée · jalon v1.1
+9. **[R-029 Spirale logarithmique et anneaux polygonaux](roadmap/items/R-029-spirale-logarithmique-et-anneaux-polygonaux.md)** · Spécifiée · jalon v1.1
    Spirale qui s'ouvre de plus en plus vite, avec un espacement autosimilaire possible, et anneaux carrés, hexagonaux ou polygonaux.
-11. **[R-030 Grille ondulée](roadmap/items/R-030-grille-ondulee.md)** · Spécifiée · jalon v1.1
+10. **[R-030 Grille ondulée](roadmap/items/R-030-grille-ondulee.md)** · Spécifiée · jalon v1.1
    Les rangées de la grille suivent une sinusoïde (amplitude, longueur d'onde, déphasage), à pas constant le long de la vague.
-12. **[R-031 Pas lié à la taille (proportionnel ou écart constant)](roadmap/items/R-031-pas-lie-a-la-taille-proportionnel-ou-ecart.md)** · Spécifiée · jalon v1.1
+11. **[R-031 Pas lié à la taille (proportionnel ou écart constant)](roadmap/items/R-031-pas-lie-a-la-taille-proportionnel-ou-ecart.md)** · Spécifiée · jalon v1.1
    Le pas suit la taille des trous, en facteur ou avec une nervure constante, pour garder les proportions quand la taille change.
-13. **[R-021 Disposition Labyrinthe de Turing](roadmap/items/R-021-disposition-labyrinthe-de-turing.md)** · Spécifiée · jalon v1.2
+12. **[R-021 Disposition Labyrinthe de Turing](roadmap/items/R-021-disposition-labyrinthe-de-turing.md)** · Spécifiée · jalon v1.2
    Labyrinthes, empreintes et bandes par réaction-diffusion, orientés et mis à l'échelle localement par les contrôleurs.
-14. **[R-022 Disposition Nervures de feuille](roadmap/items/R-022-disposition-nervures-de-feuille.md)** · Spécifiée · jalon v1.2
+13. **[R-022 Disposition Nervures de feuille](roadmap/items/R-022-disposition-nervures-de-feuille.md)** · Spécifiée · jalon v1.2
    Fentes ramifiées et effilées qui poussent depuis des racines, sans îlot par construction.
-15. **[R-023 Disposition Truchet](roadmap/items/R-023-disposition-truchet.md)** · Spécifiée · jalon v1.2
+14. **[R-023 Disposition Truchet](roadmap/items/R-023-disposition-truchet.md)** · Spécifiée · jalon v1.2
    Labyrinthe de fentes en quarts de cercle orientés au hasard ou par une image, interrompus par des ponts pour éviter les îlots.
-16. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · Spécifiée · jalon v1.2
+15. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · Spécifiée · jalon v1.2
    Rangées de perforations parallèles au contour de la zone utile, y compris un contour libre importé.
-17. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · Spécifiée · jalon v1.3
+16. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · Spécifiée · jalon v1.3
    Turbulence, ondulation et direction autour d'un centre pour les lignes fluides, avec un semis qui comble les zones vides.
+17. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
+   Documentation utilisateur en français et en anglais, issue du découpage de R-008.
 18. **[R-026 Voronoï étiré](roadmap/items/R-026-voronoi-etire.md)** · Spécifiée · jalon v1.3
    Cellules de Voronoï allongées dans une direction (bois, écorce), nervure exacte conservée.
 19. **[R-027 Image : gamma, seuil, niveaux et contours](roadmap/items/R-027-image-gamma-seuil-niveaux-et-contours.md)** · Spécifiée · jalon v1.3
