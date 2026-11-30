@@ -1,7 +1,7 @@
 // Web Worker du moteur : charge le WebAssembly de `fabvents-wasm` et répond
 // aux demandes du fil principal. Le calcul ne bloque jamais l'interface.
 
-import init, { Engine, read_project, example_project, default_project, engine_version, import_outline, fan_template, import_shape, shape_preview, solve_open_ratio, script_example, controller_preview } from '../wasm/fabvents.js';
+import init, { Engine, read_project, example_project, default_project, engine_version, import_outline, fan_template, import_shape, shape_preview, solve_open_ratio, script_example, controller_preview, controller_crests } from '../wasm/fabvents.js';
 
 type Request =
   | { kind: 'compute'; id: number; project: string }
@@ -13,6 +13,7 @@ type Request =
   | { kind: 'import-shape'; id: number; text: string }
   | { kind: 'preview'; id: number; shape: string }
   | { kind: 'controller-preview'; id: number; controller: string; channel: string; width: number; height: number; cols: number; rows: number }
+  | { kind: 'controller-crests'; id: number; controller: string; channel: string; width: number; height: number; cols: number; rows: number }
   | { kind: 'solve'; id: number; project: string; target: number; param: string };
 
 let engine: Engine | null = null;
@@ -82,6 +83,9 @@ onmessage = async (ev: MessageEvent<Request>) => {
     } else if (req.kind === 'controller-preview') {
       const levels = controller_preview(req.controller, req.channel, 0, 0, req.width, req.height, req.cols, req.rows);
       post({ kind: 'result', id: req.id, ok: true, value: levels }, [levels.buffer as ArrayBuffer]);
+    } else if (req.kind === 'controller-crests') {
+      const pts = controller_crests(req.controller, req.channel, 0, 0, req.width, req.height, req.cols, req.rows);
+      post({ kind: 'result', id: req.id, ok: true, value: pts }, [pts.buffer as ArrayBuffer]);
     }
   } catch (err) {
     post({ kind: req.kind === 'compute' ? 'frame-error' : 'result', id: req.id, ok: false, error: code(err) });

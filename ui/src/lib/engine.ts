@@ -110,6 +110,11 @@ export class EngineClient {
     return this.#call<Float32Array>({ kind: 'controller-preview', controller, channel, width, height, cols, rows });
   }
 
+  /** Crêtes de la répétition d'un contrôleur sur la plaque (`x, y…`, polylignes séparées par NaN). */
+  controllerCrests(controller: string, channel: string, width: number, height: number, cols: number, rows: number): Promise<Float64Array> {
+    return this.#call<Float64Array>({ kind: 'controller-crests', controller, channel, width, height, cols, rows });
+  }
+
   /** Projet d'un gabarit de grille de ventilateur. */
   fanTemplate(size: number): Promise<string> {
     return this.#call({ kind: 'template', size });

@@ -14,7 +14,7 @@
   import { fmtArea, fmtLen, num, pct } from '../lib/format';
   import { issueText } from '../lib/issues';
   import { isClosed, isField, isOpenPath } from '../lib/geometry';
-  import { baseAngle, baseSize, baseSizeField, baseSpacing, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side } from '../lib/types';
+  import { baseAngle, baseSize, baseSizeField, baseSpacing, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
 
   const key = $derived(store.selection);
   let solveTarget = $state(0.4);
@@ -325,7 +325,8 @@
             </label>
           {/snippet}
           {#if inf}
-            {#if !image}
+            {@const rep = image ? undefined : inf.repeat}
+            {#if !image && !rep?.everywhere}
               <div class="with-action">
                 <NumField label={t('ctrl.reach')} hint={t('ctrl.reachHint')} field={`controllers.${ctrl.id}.${ch}.reach`} min={0} value={inf.reach} onchange={(v) => editInf(ch, (i) => (i.reach = v), 'reach')} />
                 <button class="btn quiet icon" type="button" aria-label={t('ctrl.unifyReach')} use:tip={t('ctrl.unifyReach')} onclick={() => store.unify(ch, 'reach', inf.reach)}><Equal size={14} /></button>
@@ -368,17 +369,99 @@
                 {t('ctrl.invert')}
               </label>
             {/if}
-            <label class="check" use:tip={noise ? t('ctrl.noise.thresholdHint') : image ? t('ctrl.thresholdHint') : t('ctrl.hardEdgeHint')}>
-              <input
-                type="checkbox"
-                checked={inf.hard_edge}
-                onchange={(e) => {
-                  const on = (e.currentTarget as HTMLInputElement).checked;
-                  editInf(ch, (i) => (i.hard_edge = on), 'hard');
-                }}
-              />
-              {image ? t('ctrl.threshold') : t('ctrl.hardEdge')}
-            </label>
+            {#if !rep?.everywhere}
+              <label class="check" use:tip={noise ? t('ctrl.noise.thresholdHint') : image ? t('ctrl.thresholdHint') : rep ? t('ctrl.repeat.hardEdgeHint') : t('ctrl.hardEdgeHint')}>
+                <input
+                  type="checkbox"
+                  checked={inf.hard_edge}
+                  onchange={(e) => {
+                    const on = (e.currentTarget as HTMLInputElement).checked;
+                    editInf(ch, (i) => (i.hard_edge = on), 'hard');
+                  }}
+                />
+                {image ? t('ctrl.threshold') : t('ctrl.hardEdge')}
+              </label>
+            {/if}
+            {#if !image}
+              <label class="check" use:tip={t('ctrl.repeat.hint')}>
+                <input
+                  type="checkbox"
+                  checked={!!rep}
+                  onchange={(e) => {
+                    const on = (e.currentTarget as HTMLInputElement).checked;
+                    editInf(ch, (i) => (i.repeat = on ? { period: Math.max(1, Math.round(i.reach / 3)) } : undefined), 'repeat');
+                  }}
+                />
+                {t('ctrl.repeat.title')}
+              </label>
+              {#if rep}
+                <NumField
+                  label={t('ctrl.repeat.period')}
+                  hint={t('ctrl.repeat.periodHint')}
+                  min={0}
+                  field={`controllers.${ctrl.id}.${ch}.repeat.period`}
+                  value={rep.period}
+                  onchange={(v) =>
+                    editInf(
+                      ch,
+                      (i) => {
+                        if (i.repeat) i.repeat.period = v;
+                      },
+                      'repeatPeriod',
+                    )}
+                />
+                <Segmented
+                  label={t('ctrl.repeat.wave')}
+                  value={rep.wave ?? 'sine'}
+                  options={[
+                    { id: 'sine', label: t('ctrl.repeat.waves.sine'), hint: t('ctrl.repeat.waves.sineHint') },
+                    { id: 'triangle', label: t('ctrl.repeat.waves.triangle'), hint: t('ctrl.repeat.waves.triangleHint') },
+                    { id: 'square', label: t('ctrl.repeat.waves.square'), hint: t('ctrl.repeat.waves.squareHint') },
+                    { id: 'saw', label: t('ctrl.repeat.waves.saw'), hint: t('ctrl.repeat.waves.sawHint') },
+                  ]}
+                  onchange={(v: Wave) =>
+                    editInf(
+                      ch,
+                      (i) => {
+                        if (i.repeat) i.repeat.wave = v === 'sine' ? undefined : v;
+                      },
+                      'repeatWave',
+                    )}
+                />
+                <NumField
+                  label={t('ctrl.repeat.phase')}
+                  hint={t('ctrl.repeat.phaseHint')}
+                  kind="angle"
+                  field={`controllers.${ctrl.id}.${ch}.repeat.phase`}
+                  value={rep.phase ?? 0}
+                  onchange={(v) =>
+                    editInf(
+                      ch,
+                      (i) => {
+                        if (i.repeat) i.repeat.phase = v || undefined;
+                      },
+                      'repeatPhase',
+                    )}
+                />
+                <label class="check" use:tip={t('ctrl.repeat.everywhereHint')}>
+                  <input
+                    type="checkbox"
+                    checked={!!rep.everywhere}
+                    onchange={(e) => {
+                      const on = (e.currentTarget as HTMLInputElement).checked;
+                      editInf(
+                        ch,
+                        (i) => {
+                          if (i.repeat) i.repeat.everywhere = on || undefined;
+                        },
+                        'repeatEverywhere',
+                      );
+                    }}
+                  />
+                  {t('ctrl.repeat.everywhere')}
+                </label>
+              {/if}
+            {/if}
             {#if ch === 'angle'}
               <label class="check" use:tip={noise ? t('ctrl.noise.symmetricHint') : t('ctrl.symmetricHint')}>
                 <input

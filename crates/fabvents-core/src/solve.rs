@@ -65,6 +65,14 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
                 } else {
                     1.0
                 };
+                // Le décalage alterné suit le pas (pavage de triangles).
+                if let Some(a) = &mut g.alternate {
+                    if g.pitch_x > 0.0 {
+                        let s = v / g.pitch_x;
+                        a.offset_x *= s;
+                        a.offset_y *= s;
+                    }
+                }
                 g.pitch_x = v;
                 g.pitch_y = v * k;
             }

@@ -129,7 +129,7 @@ Partez d'un projet existant (outil `fabvents_new_project`) et modifiez seulement
 
 - `plate` : `outline` (`rectangle`, `circle`, `ellipse`, `custom` + `custom: [{x,y}…]`), `width`, `height`, `corner_radius`, `margin` (bande sans perforation), `thickness`, `zone` (`{"type":"plate"}`, `{"type":"circle","center":{x,y},"diameter"}`, `{"type":"rectangle","center","width","height","corner"}`).
 - `layout.mode` :
-  - `grid` : `pattern` (`square`, `hexagonal`, `staggered`), `pitch_x`, `pitch_y`, `angle`, `offset_x`, `offset_y` ;
+  - `grid` : `pattern` (`square`, `hexagonal`, `staggered`), `pitch_x`, `pitch_y`, `angle`, `offset_x`, `offset_y`, `row_twist`, `col_twist`, `alternate` (alternance une case sur deux : `{"mode": "checker"|"rows"|"columns", "rotation": degrés (90 par défaut), "offset_x", "offset_y"}` en mm dans le repère de la grille ; vannerie de fentes : `checker` + 90 ; triangles alternés : `square`, `pitch_y` = `pitch_x`·√3, `checker`, 180, `offset_y` = `pitch_y` / 3, triangle `polygon` 3 côtés de taille ≤ 4·`pitch_x`/√3 − 2·nervure) ;
   - `random` : `spacing`, `seed` ; `spiral` : `pitch`, `spacing`, `start`, `clockwise` ; `concentric` : `pitch`, `spacing`, `start`, `phase` ; `fibonacci` : `spacing`, `divergence` ; `cross_hatch` : `step`, `line_spacing`, `angle`, `cross` ; `path` : `paths` (courbes), `spacing`, `rows`, `row_gap` ;
   - `voronoi` : `spacing` (taille des cellules), `relax`, `seed`, `rib` (nervure), `fillet` ;
   - `flow` : `spacing` (écart des lignes), `angle`, `width` (rubans), `ends` (`round`, `flat`) ;
@@ -138,6 +138,7 @@ Partez d'un projet existant (outil `fabvents_new_project`) et modifiez seulement
 - `edge` : `center`, `whole` (trous entiers seulement), `clip` (découpe au bord).
 - `fabrication` : `min_size`, `min_bridge` (nervure mini), `draft` (dépouille STEP, degrés), `tiles` ([colonnes, rangées] de l'export STEP).
 - `controllers` : `[{ "id", "geometry": {"type":"point","at":{x,y}} | {"type":"line","a","b"} | {"type":"circle","center","radius"} | {"type":"noise","scale","octaves","seed","offset":{x,y}} | …, "size"|"spacing"|"angle"|"morph": {"reach": mm, "target": valeur} }]`. Près du contrôleur, le canal va vers `target` (taille en mm, espacement en mm, angle en degrés, morphing de 0 à 1).
+- Répétition (`repeat`, contrôleurs géométriques seulement) : `{"period": mm (> 0), "wave": "sine"|"triangle"|"square"|"saw", "phase": degrés, "everywhere": bool}` dans une influence ; poids = onde(distance / période + phase / 360) × atténuation (la portée est l'enveloppe ; `everywhere` la supprime). Ondes concentriques (point, cercle), bandes parallèles (ligne `extend`), bandes qui suivent une courbe ; `square` sur le canal Angle avec `target` 90 : bandes de fentes à 0° et 90°.
 - Contrôleur Bruit (`noise`) : bruit lissé sur toute la plaque, sans portée (`reach` ignoré) ; `scale` = taille des motifs (mm, > 0), `octaves` de 1 à 6 ; ses maxima atteignent `target`. Options de l'influence : `contrast` (1 par défaut), `invert` (minima vers la cible), `hard_edge` (seuil), `symmetric` (angle : de `target` à son opposé), `step`, `cull`.
 - `features` : trous de fixation et zones réservées `[{ "id", "shape": {"type":"circle","center","diameter"} | {"type":"rectangle",…}, "cut": true|false, "clearance" }]`.
 

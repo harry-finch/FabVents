@@ -49,6 +49,18 @@ export interface GridLayout {
   offset_y: number;
   row_twist: number;
   col_twist: number;
+  /** Alternance une case sur deux (absente : aucune). */
+  alternate?: Alternate;
+}
+
+export type AlternateMode = 'checker' | 'rows' | 'columns';
+
+/** Alternance de la grille : rotation (degrés) et décalage (mm, repère de la grille) des cases d'indice impair. */
+export interface Alternate {
+  mode: AlternateMode;
+  rotation: number;
+  offset_x: number;
+  offset_y: number;
 }
 
 export interface Curve {
@@ -299,6 +311,18 @@ export interface Influence {
   step?: number;
   /** Taille : disparition aléatoire. */
   cull?: Cull;
+  /** Répétition (contrôleurs géométriques) : dégradé périodique. */
+  repeat?: Repeat;
+}
+
+export type Wave = 'sine' | 'triangle' | 'square' | 'saw';
+
+/** Répétition : poids = onde(distance / période + phase / 360°) × atténuation (sans atténuation si `everywhere`). */
+export interface Repeat {
+  period: number;
+  wave?: Wave;
+  phase?: number;
+  everywhere?: boolean;
 }
 
 export interface Raster {

@@ -20,11 +20,15 @@
 //! valeur arrondie à un pas, disparition aléatoire (canal Taille). Un bruit
 //! « symétrique » va de la cible (maxima) à son opposé (minima) en passant
 //! par la valeur de base à mi-hauteur.
+//!
+//! Répétition (contrôleurs géométriques) : le poids devient
+//! `onde(d / période + phase / 360°) × atténuation` (ADR-0006) ; l'onde vaut
+//! 1 sur ses crêtes, 0 dans ses creux ; « partout » supprime l'atténuation.
 
 use crate::curve::{flatten, Polyline};
 use crate::geom::{Vec2, DEG};
 use crate::noise::Noise;
-use crate::project::{Channel, Controller, CullMode, Geometry, Influence, Side};
+use crate::project::{Channel, Controller, CullMode, Geometry, Influence, Repeat, Side, Wave};
 use crate::raster::Luma;
 use crate::rng::hash_unit;
 use std::f64::consts::TAU;
@@ -190,12 +194,19 @@ impl<'a> Source<'a> {
         if wanted != 0.0 && self.ctrl.geometry.is_open_path() && side != wanted {
             return (0.0, side);
         }
-        (falloff(inf, d), side)
+        let w = match &inf.repeat {
+            None => falloff(inf, d),
+            Some(r) if r.everywhere => wave(r, d),
+            Some(r) => wave(r, d) * falloff(inf, d),
+        };
+        (w, side)
     }
 
-    /// Proximité linéaire `1 − d / portée` dans la portée (poids pour une image).
+    /// Proximité linéaire `1 − d / portée` dans la portée ; pour une image,
+    /// un bruit ou une influence répétée, le poids lui-même (la disparition
+    /// suit alors les bandes).
     fn proximity(&self, inf: &Influence, p: Vec2) -> Option<f64> {
-        if matches!(self.form, Form::Image { .. } | Form::Noise(_)) {
+        if matches!(self.form, Form::Image { .. } | Form::Noise(_)) || inf.repeat.is_some() {
             let (w, _) = self.weight(inf, p);
             return (w > 0.0).then_some(w);
         }
@@ -265,6 +276,202 @@ pub fn preview(
         }
     }
     out
+}
+
+/// Nombre maximal de crêtes tracées par l'aperçu.
+const MAX_CRESTS: usize = 400;
+
+/// Crêtes de la répétition d'un contrôleur sur le canal `ch` (aperçu) :
+/// lignes de niveau de la distance au contrôleur où l'onde atteint sa crête
+/// (`d / période + phase / 360°` entier, `d > 0`), dans la portée (ou
+/// partout), en polylignes (une boucle fermée répète son premier point).
+/// Distance échantillonnée sur `cols × rows` cases du rectangle de coin bas
+/// gauche `at` et de `size` mm, puis carrés marchants ; le côté unique
+/// d'une ligne ou d'une courbe ouverte est respecté. Vide sans répétition
+/// sur `ch` ou pour une image, un bruit.
+pub fn crests(
+    ctrl: &Controller,
+    ch: Channel,
+    at: Vec2,
+    size: Vec2,
+    cols: usize,
+    rows: usize,
+) -> Vec<Vec<Vec2>> {
+    let Some(inf) = ctrl.influence(ch) else {
+        return Vec::new();
+    };
+    let Some(rep) = &inf.repeat else {
+        return Vec::new();
+    };
+    if ctrl.geometry.is_field()
+        || !(rep.period.is_finite() && rep.period > 0.0 && rep.phase.is_finite())
+        || cols == 0
+        || rows == 0
+    {
+        return Vec::new();
+    }
+    let src = Source::new(ctrl);
+    let wanted = match ctrl.side {
+        Side::Both => 0.0,
+        Side::Left => 1.0,
+        Side::Right => -1.0,
+    };
+    let one_sided = wanted != 0.0 && ctrl.geometry.is_open_path();
+    let (nx, ny) = (cols + 1, rows + 1);
+    let node = |i: usize, j: usize| {
+        at + Vec2::new(
+            size.x * i as f64 / cols as f64,
+            size.y * j as f64 / rows as f64,
+        )
+    };
+    let mut dist = Vec::with_capacity(nx * ny);
+    for j in 0..ny {
+        for i in 0..nx {
+            let (d, side) = src.probe(node(i, j));
+            dist.push(if one_sided && side != wanted {
+                f64::NAN
+            } else {
+                d
+            });
+        }
+    }
+    let limit = if rep.everywhere {
+        f64::INFINITY
+    } else {
+        inf.reach
+    };
+    // Trop de crêtes (période minuscule devant la plaque) : pas d'aperçu.
+    let far = dist
+        .iter()
+        .copied()
+        .filter(|d| d.is_finite())
+        .fold(0.0, f64::max)
+        .min(limit);
+    if far / rep.period > MAX_CRESTS as f64 {
+        return Vec::new();
+    }
+    let shift = rep.phase / 360.0;
+    // Crête k : d = (k − shift) · période.
+    let level = |k: i64| (k as f64 - shift) * rep.period;
+
+    // Segments : (crête, arête de départ, point, arête d'arrivée, point).
+    let mut segs: Vec<(i64, usize, Vec2, usize, Vec2)> = Vec::new();
+    let h_edge = |i: usize, j: usize| 2 * (j * nx + i);
+    let v_edge = |i: usize, j: usize| 2 * (j * nx + i) + 1;
+    for j in 0..rows {
+        for i in 0..cols {
+            let c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+            let v = c.map(|(a, b)| dist[b * nx + a]);
+            if v.iter().any(|x| !x.is_finite()) {
+                continue;
+            }
+            let lo = v.iter().copied().fold(f64::INFINITY, f64::min);
+            let hi = v.iter().copied().fold(0.0, f64::max).min(limit);
+            let k0 = (lo / rep.period + shift).ceil() as i64;
+            let k1 = (hi / rep.period + shift).floor() as i64;
+            for k in k0..=k1 {
+                let l = level(k);
+                if l <= 1e-9 || l > limit {
+                    continue;
+                }
+                // Arêtes bas, droite, haut, gauche : (coins, identifiant).
+                let edges = [
+                    (0, 1, h_edge(i, j)),
+                    (1, 2, v_edge(i + 1, j)),
+                    (3, 2, h_edge(i, j + 1)),
+                    (0, 3, v_edge(i, j)),
+                ];
+                let mut cross: Vec<(usize, Vec2)> = Vec::with_capacity(4);
+                for (a, b, e) in edges {
+                    if (v[a] >= l) != (v[b] >= l) {
+                        let t = (l - v[a]) / (v[b] - v[a]);
+                        let pa = node(c[a].0, c[a].1);
+                        let pb = node(c[b].0, c[b].1);
+                        cross.push((e, pa + (pb - pa) * t));
+                    }
+                }
+                match cross.len() {
+                    2 => segs.push((k, cross[0].0, cross[0].1, cross[1].0, cross[1].1)),
+                    4 => {
+                        // Col : le centre décide quels coins sont reliés.
+                        let centre_above = v.iter().sum::<f64>() / 4.0 >= l;
+                        let a_above = v[0] >= l;
+                        let pairs = if centre_above == a_above {
+                            // Coins b et d isolés : (bas, droite), (haut, gauche).
+                            [(0, 1), (2, 3)]
+                        } else {
+                            // Coins a et c isolés : (gauche, bas), (droite, haut).
+                            [(3, 0), (1, 2)]
+                        };
+                        for (x, y) in pairs {
+                            segs.push((k, cross[x].0, cross[x].1, cross[y].0, cross[y].1));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    chain(&segs)
+}
+
+/// Relie des segments qui partagent une arête (même crête) en polylignes.
+fn chain(segs: &[(i64, usize, Vec2, usize, Vec2)]) -> Vec<Vec<Vec2>> {
+    use std::collections::HashMap;
+    let mut by_edge: HashMap<(i64, usize), Vec<usize>> = HashMap::new();
+    for (n, s) in segs.iter().enumerate() {
+        by_edge.entry((s.0, s.1)).or_default().push(n);
+        by_edge.entry((s.0, s.3)).or_default().push(n);
+    }
+    let mut used = vec![false; segs.len()];
+    let mut out = Vec::new();
+    // Suit la chaîne depuis l'arête `e` du segment `n` ; renvoie les points.
+    let walk = |start: usize, mut e: usize, used: &mut Vec<bool>| {
+        let k = segs[start].0;
+        let mut pts = Vec::new();
+        let mut cur = start;
+        loop {
+            let next = by_edge
+                .get(&(k, e))
+                .and_then(|v| v.iter().copied().find(|&m| m != cur && !used[m]));
+            let Some(m) = next else { break };
+            used[m] = true;
+            let s = &segs[m];
+            let (pt, other) = if s.1 == e { (s.4, s.3) } else { (s.2, s.1) };
+            pts.push(pt);
+            e = other;
+            cur = m;
+        }
+        pts
+    };
+    for n in 0..segs.len() {
+        if used[n] {
+            continue;
+        }
+        used[n] = true;
+        let s = &segs[n];
+        let fwd = walk(n, s.3, &mut used);
+        let back = walk(n, s.1, &mut used);
+        let mut pts: Vec<Vec2> = back.into_iter().rev().collect();
+        pts.push(s.2);
+        pts.push(s.4);
+        pts.extend(fwd);
+        out.push(pts);
+    }
+    out
+}
+
+/// Onde de la répétition à la distance `d` : 1 sur les crêtes
+/// (`d / période + phase / 360°` entier), 0 dans les creux.
+pub fn wave(r: &Repeat, d: f64) -> f64 {
+    let u = d / r.period + r.phase / 360.0;
+    let f = u - u.floor();
+    match r.wave {
+        Wave::Sine => 0.5 + 0.5 * (TAU * f).cos(),
+        Wave::Triangle => (1.0 - 2.0 * f).abs(),
+        Wave::Square => f64::from(u8::from(!(0.25..0.75).contains(&f))),
+        Wave::Saw => 1.0 - f,
+    }
 }
 
 /// Atténuation avec la distance.
@@ -628,5 +835,150 @@ mod tests {
         let a = value(&cs, Channel::Size, 4.0, p) - 4.0;
         let b = value(&[inv], Channel::Size, 4.0, p) - 4.0;
         assert!((a + b - 4.0).abs() < 1e-9, "{a} {b}");
+    }
+
+    fn repeated(wave: Wave, reach: f64, everywhere: bool) -> Controller {
+        let mut c = point(1, 0.0, reach, 8.0);
+        c.size.as_mut().unwrap().repeat = Some(Repeat {
+            period: 20.0,
+            wave,
+            phase: 0.0,
+            everywhere,
+        });
+        c
+    }
+
+    #[test]
+    fn sine_repeat_everywhere_reaches_target_on_crests() {
+        let cs = [repeated(Wave::Sine, 5.0, true)];
+        let at = |d: f64| value(&cs, Channel::Size, 4.0, Vec2::new(d, 0.0));
+        for d in [0.0, 20.0, 40.0] {
+            assert!((at(d) - 8.0).abs() < 1e-3, "{d} : {}", at(d));
+        }
+        for d in [10.0, 30.0] {
+            assert!((at(d) - 4.0).abs() < 1e-3, "{d} : {}", at(d));
+        }
+        // Partout : la portée (5 mm) n'atténue rien, même à 200 mm.
+        assert!((at(200.0) - 8.0).abs() < 1e-3);
+        // Phase de 180° : crêtes et creux échangés.
+        let mut c = cs[0].clone();
+        c.size.as_mut().unwrap().repeat.as_mut().unwrap().phase = 180.0;
+        assert!((value(&[c], Channel::Size, 4.0, Vec2::new(10.0, 0.0)) - 8.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn square_repeat_has_two_values_and_sharp_edges() {
+        let cs = [repeated(Wave::Square, 5.0, true)];
+        let at = |d: f64| value(&cs, Channel::Size, 4.0, Vec2::new(d, 0.0));
+        let mut seen = Vec::new();
+        for i in 0..=1000 {
+            let v = at(i as f64 * 0.06);
+            assert!(v == 8.0 || v == 4.0, "{v}");
+            if !seen.contains(&v) {
+                seen.push(v);
+            }
+        }
+        assert_eq!(seen.len(), 2);
+        // Transitions franches à chaque demi-période (5, 15, 25… mm).
+        for k in 0..5 {
+            let edge = 5.0 + 10.0 * k as f64;
+            let (inside, outside) = if k % 2 == 0 { (8.0, 4.0) } else { (4.0, 8.0) };
+            assert_eq!(at(edge - 1e-3), inside, "{edge}");
+            assert_eq!(at(edge + 1e-3), outside, "{edge}");
+        }
+    }
+
+    #[test]
+    fn finite_reach_is_the_envelope_of_the_waves() {
+        for wave in [Wave::Sine, Wave::Triangle, Wave::Square, Wave::Saw] {
+            let c = repeated(wave, 50.0, false);
+            let cs = [c.clone()];
+            let inf = c.size.as_ref().unwrap();
+            let mut prev = f64::INFINITY;
+            for d in [0.0, 20.0, 40.0] {
+                // Sur les crêtes, l'amplitude est l'atténuation habituelle.
+                let amp = value(&cs, Channel::Size, 4.0, Vec2::new(d, 0.0)) - 4.0;
+                assert!((amp - 4.0 * falloff(inf, d)).abs() < 1e-9, "{wave:?} {d}");
+                assert!(amp < prev);
+                prev = amp;
+            }
+            assert_eq!(value(&cs, Channel::Size, 4.0, Vec2::new(60.0, 0.0)), 4.0);
+        }
+    }
+
+    #[test]
+    fn repeat_keeps_side_and_extension() {
+        let mut c = line(Side::Left, true);
+        c.size.as_mut().unwrap().repeat = Some(Repeat {
+            period: 10.0,
+            wave: Wave::Square,
+            phase: 0.0,
+            everywhere: true,
+        });
+        let cs = [c];
+        // Bandes parallèles à la ligne prolongée, d'un seul côté.
+        assert_eq!(value(&cs, Channel::Size, 4.0, Vec2::new(-80.0, 1.0)), 8.0);
+        assert_eq!(value(&cs, Channel::Size, 4.0, Vec2::new(90.0, 5.0)), 4.0);
+        assert_eq!(value(&cs, Channel::Size, 4.0, Vec2::new(90.0, 10.0)), 8.0);
+        assert_eq!(value(&cs, Channel::Size, 4.0, Vec2::new(90.0, -10.0)), 4.0);
+    }
+
+    #[test]
+    fn square_repeat_on_angle_alternates_bands() {
+        // Créneau sur le canal Angle : bandes de fentes à 0° et 90°.
+        let mut c = line(Side::Both, true);
+        c.size = None;
+        c.angle = Some(Influence {
+            repeat: Some(Repeat {
+                period: 12.0,
+                wave: Wave::Square,
+                phase: 0.0,
+                everywhere: true,
+            }),
+            ..Influence::new(1.0, 90.0)
+        });
+        let cs = [c];
+        let at = |y: f64| value(&cs, Channel::Angle, 0.0, Vec2::new(5.0, y));
+        assert_eq!(at(1.0), 90.0);
+        assert_eq!(at(6.0), 0.0);
+        assert_eq!(at(12.0), 90.0);
+        assert_eq!(at(-18.0), 0.0);
+    }
+
+    #[test]
+    fn crests_are_rings_around_a_point() {
+        let mut c = repeated(Wave::Sine, 50.0, false);
+        c.geometry = Geometry::Point {
+            at: Vec2::new(50.0, 50.0),
+        };
+        let lines = crests(
+            &c,
+            Channel::Size,
+            Vec2::ZERO,
+            Vec2::new(100.0, 100.0),
+            200,
+            200,
+        );
+        // Deux anneaux fermés (20 et 40 mm), pas de crête à 0 ni au-delà de la portée.
+        assert_eq!(lines.len(), 2);
+        for l in &lines {
+            assert_eq!(l.first(), l.last());
+            let r = l[0].distance(Vec2::new(50.0, 50.0));
+            assert!((r - 20.0).abs() < 0.1 || (r - 40.0).abs() < 0.1, "{r}");
+            for p in l {
+                assert!((p.distance(Vec2::new(50.0, 50.0)) - r).abs() < 0.1);
+            }
+        }
+        // Sans répétition : rien.
+        let plain = point(1, 0.0, 50.0, 8.0);
+        assert!(crests(
+            &plain,
+            Channel::Size,
+            Vec2::ZERO,
+            Vec2::new(100.0, 100.0),
+            50,
+            50
+        )
+        .is_empty());
     }
 }

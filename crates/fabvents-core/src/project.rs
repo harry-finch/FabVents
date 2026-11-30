@@ -339,6 +339,52 @@ pub struct Grid {
     /// Rotation ajoutée aux formes à chaque rangée / colonne (degrés).
     pub row_twist: f64,
     pub col_twist: f64,
+    /// Alternance une case sur deux (rotation et décalage), absente par défaut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alternate: Option<Alternate>,
+}
+
+/// Cases de la grille qui alternent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlternateMode {
+    /// Une case sur deux, en damier (rangée + colonne impaire).
+    #[default]
+    Checker,
+    /// Une rangée sur deux.
+    Rows,
+    /// Une colonne sur deux.
+    Columns,
+}
+
+/// Alternance de la grille : les cases concernées (indice impair, compté
+/// depuis la case centrale, dans le repère de la grille tournée) tournent de
+/// `rotation` en plus de la rotation de base, des torsions et du canal Angle,
+/// et sont décalées de (`offset_x`, `offset_y`) dans le repère de la grille.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Alternate {
+    #[serde(default)]
+    pub mode: AlternateMode,
+    /// Rotation alternée (degrés) : 90 pour une vannerie de fentes, 180 pour
+    /// des triangles.
+    #[serde(default = "ninety")]
+    pub rotation: f64,
+    /// Décalage alterné (mm), dans le repère de la grille.
+    #[serde(default)]
+    pub offset_x: f64,
+    #[serde(default)]
+    pub offset_y: f64,
+}
+
+impl Default for Alternate {
+    fn default() -> Self {
+        Self {
+            mode: AlternateMode::Checker,
+            rotation: 90.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+        }
+    }
 }
 
 impl Default for Grid {
@@ -352,6 +398,7 @@ impl Default for Grid {
             offset_y: 0.0,
             row_twist: 0.0,
             col_twist: 0.0,
+            alternate: None,
         }
     }
 }
@@ -1025,6 +1072,41 @@ pub struct Influence {
     /// Taille : disparition aléatoire de perforations dans la portée.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cull: Option<Cull>,
+    /// Répétition : dégradé rendu périodique (bandes, ondes). Sans objet
+    /// pour une image ou un bruit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<Repeat>,
+}
+
+/// Répétition d'une influence : le poids devient
+/// `onde(distance / période + phase / 360°) × atténuation`. La portée reste
+/// l'enveloppe (les ondes s'effacent à la portée), sauf `everywhere`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Repeat {
+    /// Distance entre deux crêtes (mm), > 0.
+    pub period: f64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub wave: Wave,
+    /// Décalage de l'onde (degrés ; 360 = une période, 180 échange crêtes et creux).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub phase: f64,
+    /// Partout : sans atténuation, la portée est ignorée.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub everywhere: bool,
+}
+
+/// Forme d'onde de la répétition, de 1 (crête, cible) à 0 (creux, base).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Wave {
+    #[default]
+    Sine,
+    Triangle,
+    /// Créneau à 50 % : la cible sur la demi-période centrée sur la crête.
+    Square,
+    /// Dent de scie : la cible sur la crête, décroissance linéaire jusqu'à
+    /// la crête suivante.
+    Saw,
 }
 
 impl Influence {
@@ -1038,6 +1120,7 @@ impl Influence {
             symmetric: false,
             step: 0.0,
             cull: None,
+            repeat: None,
         }
     }
 }
@@ -1089,6 +1172,10 @@ fn is_one(v: &f64) -> bool {
 
 fn one() -> f64 {
     1.0
+}
+
+fn ninety() -> f64 {
+    90.0
 }
 
 fn one_u32() -> u32 {
@@ -1156,6 +1243,7 @@ mod tests {
         // Réécrit sans champ nouveau : le fichier reste lisible par la 1.0, à la version près.
         let json = p.to_json();
         assert!(!json.contains("scatter") && !json.contains("noise"));
+        assert!(!json.contains("repeat") && !json.contains("alternate"));
         assert_eq!(json.replace(r#""version":6"#, r#""version":5"#), v5);
     }
 
@@ -1203,6 +1291,49 @@ mod tests {
             }
         );
         assert!(c.geometry.is_field());
+    }
+
+    #[test]
+    fn repeat_and_alternate_roundtrip() {
+        let mut p = Project::example();
+        p.controllers[0].size.as_mut().unwrap().repeat = Some(Repeat {
+            period: 12.0,
+            wave: Wave::Square,
+            phase: 45.0,
+            everywhere: true,
+        });
+        p.layout = Layout::Grid(Grid {
+            alternate: Some(Alternate {
+                mode: AlternateMode::Rows,
+                rotation: 180.0,
+                offset_x: 0.0,
+                offset_y: 2.5,
+            }),
+            ..Grid::default()
+        });
+        let json = p.to_json();
+        assert!(json.contains(
+            r#""repeat":{"period":12.0,"wave":"square","phase":45.0,"everywhere":true}"#
+        ));
+        assert!(json.contains(
+            r#""alternate":{"mode":"rows","rotation":180.0,"offset_x":0.0,"offset_y":2.5}"#
+        ));
+        assert_eq!(Project::from_json(&json).unwrap(), p);
+        // Écrits à la main (agent, CLI) : sinus sans phase, limité à la portée ;
+        // damier tourné de 90° sans décalage.
+        let i: Influence =
+            serde_json::from_str(r#"{"reach":30,"target":6,"repeat":{"period":10}}"#).unwrap();
+        assert_eq!(
+            i.repeat,
+            Some(Repeat {
+                period: 10.0,
+                wave: Wave::Sine,
+                phase: 0.0,
+                everywhere: false
+            })
+        );
+        let g: Grid = serde_json::from_str(r#"{"alternate":{"mode":"checker"}}"#).unwrap();
+        assert_eq!(g.alternate, Some(Alternate::default()));
     }
 
     #[test]

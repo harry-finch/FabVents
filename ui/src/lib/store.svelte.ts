@@ -582,6 +582,12 @@ class Store {
     return this.engine.controllerPreview(JSON.stringify(c), ch, ext.x, ext.y, cols, rows);
   }
 
+  /** Crêtes de la répétition d'un contrôleur sur un canal, sur toute la plaque (`x, y…`, polylignes séparées par NaN). */
+  controllerCrests(c: Controller, ch: Channel, cols: number, rows: number): Promise<Float64Array> {
+    const ext = this.plateExtent();
+    return this.engine.controllerCrests(JSON.stringify(c), ch, ext.x, ext.y, cols, rows);
+  }
+
   // ---- Contour de la plaque, gabarits
 
   /** Charge un gabarit de grille de ventilateur (nouveau projet, annulable). */
@@ -763,6 +769,7 @@ class Store {
             const inf = c[ch];
             if (!inf) continue;
             if (!isField(c.geometry)) inf.reach = r(inf.reach);
+            if (inf.repeat) inf.repeat.period = r(inf.repeat.period);
             // Cibles en mm seulement (pas l'angle, pas la part de morphing).
             if (ch === 'size' || ch === 'spacing') inf.target = r(inf.target);
           }
@@ -803,6 +810,10 @@ class Store {
           l.pitch_y = r(l.pitch_y);
           l.offset_x = r(l.offset_x);
           l.offset_y = r(l.offset_y);
+          if (l.alternate) {
+            l.alternate.offset_x = r(l.alternate.offset_x);
+            l.alternate.offset_y = r(l.alternate.offset_y);
+          }
           break;
         case 'cross_hatch':
           l.step = r(l.step);

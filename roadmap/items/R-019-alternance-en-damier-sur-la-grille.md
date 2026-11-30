@@ -2,7 +2,7 @@
 id: R-019
 titre: "Alternance en damier sur la grille"
 resume: "Rotation et décalage alternés une case sur deux, par rangée ou par colonne : vannerie de fentes, triangles alternés."
-statut: specifiee
+statut: en-cours
 jalon: v1.1
 cree: 2026-11-30
 maj: 2026-11-30
@@ -40,3 +40,7 @@ Aucune.
 ## Vérifications de l'utilisateur
 
 - Composer une vannerie de fentes et une mosaïque de triangles alternés, et juger le rendu.
+
+## Notes de développement
+
+- Écart à la spécification : des triangles alternés ne pavent exactement qu'en **grille carrée en damier** (pas X = √3/2 · (taille/2 + nervure), pas Y = pas X · √3, rotation 180°, décalage Y = pas Y / 3), pas en quinconce. Le bouton « Paver des triangles » et le test utilisent donc la grille carrée (raisonnement dans ADR-0012).

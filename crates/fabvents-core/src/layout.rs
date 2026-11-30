@@ -7,8 +7,8 @@ use crate::field::{ChannelField, Field};
 use crate::geom::{Vec2, DEG};
 use crate::issue::{Issue, Severity};
 use crate::project::{
-    Channel, Concentric, CrossHatch, Feature, Fibonacci, Flow, Grid, GridPattern, Layout,
-    PathLayout, Plate, Random, Spiral, Voronoi,
+    AlternateMode, Channel, Concentric, CrossHatch, Feature, Fibonacci, Flow, Grid, GridPattern,
+    Layout, PathLayout, Plate, Random, Spiral, Voronoi,
 };
 use crate::rng::Rng;
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
@@ -499,7 +499,10 @@ fn path(p: &PathLayout, field: &ChannelField) -> Result<Vec<Seed>, Issue> {
 }
 
 /// Grille centrée sur la plaque (puis décalée) : le motif reste symétrique
-/// quand on change les dimensions.
+/// quand on change les dimensions. Alternance : les cases d'indice impair
+/// (rangée + colonne en damier, rangée, colonne ; la case centrale est
+/// d'indice 0) tournent de la rotation alternée et sont décalées, dans le
+/// repère de la grille tournée.
 pub(crate) fn grid(g: &Grid, plate: &Plate) -> Result<Vec<Seed>, Issue> {
     let (px, py, stagger) = match g.pattern {
         GridPattern::Square => (g.pitch_x, g.pitch_y, false),
@@ -509,7 +512,11 @@ pub(crate) fn grid(g: &Grid, plate: &Plate) -> Result<Vec<Seed>, Issue> {
     let ext = plate.extent();
     let origin = plate.center() + Vec2::new(g.offset_x, g.offset_y);
     // Rayon à couvrir autour de l'origine de la grille, quelle que soit sa rotation.
-    let reach = 0.5 * ext.length() + Vec2::new(g.offset_x, g.offset_y).length() + px.max(py);
+    let mut reach = 0.5 * ext.length() + Vec2::new(g.offset_x, g.offset_y).length() + px.max(py);
+    if let Some(a) = &g.alternate {
+        // Les cases décalées peuvent venir de plus loin.
+        reach += Vec2::new(a.offset_x, a.offset_y).length();
+    }
     let nx = (reach / px).ceil() as i64 + 1;
     let ny = (reach / py).ceil() as i64 + 1;
     let candidates = (2 * nx + 1) as f64 * (2 * ny + 1) as f64;
@@ -528,14 +535,26 @@ pub(crate) fn grid(g: &Grid, plate: &Plate) -> Result<Vec<Seed>, Issue> {
             0.0
         };
         for i in -nx..=nx {
-            let local = Vec2::new(i as f64 * px + shift, j as f64 * py);
+            let mut local = Vec2::new(i as f64 * px + shift, j as f64 * py);
+            let mut angle = g.angle + j as f64 * g.row_twist + i as f64 * g.col_twist;
+            if let Some(a) = &g.alternate {
+                let odd = match a.mode {
+                    AlternateMode::Checker => (i + j).rem_euclid(2) == 1,
+                    AlternateMode::Rows => j.rem_euclid(2) == 1,
+                    AlternateMode::Columns => i.rem_euclid(2) == 1,
+                };
+                if odd {
+                    local += Vec2::new(a.offset_x, a.offset_y);
+                    angle += a.rotation;
+                }
+            }
             let pos = origin + local.rotated(rot);
             if pos.x < 0.0 || pos.y < 0.0 || pos.x > ext.x || pos.y > ext.y {
                 continue;
             }
             out.push(Seed {
                 pos,
-                angle: g.angle + j as f64 * g.row_twist + i as f64 * g.col_twist,
+                angle,
                 shape: None,
             });
         }

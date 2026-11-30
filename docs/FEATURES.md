@@ -20,6 +20,7 @@ Périmètre fonctionnel de FabVents, établi à partir de l'inventaire des fonct
 | LAY-10 | Voronoï : Lloyd, nervures variables, congés aux sommets | v0.5 | fait |
 | LAY-11 | Lignes fluides : rubans d'épaisseur et de courbure variables | v0.5 | fait |
 | LAY-12 | Disposition scriptée (« IA sur mesure ») avec curseurs déclarés | v0.7 | fait |
+| LAY-13 | Alternance de la grille (carrée, hexagonale, quinconce) : damier, une rangée ou une colonne sur deux ; rotation alternée (ajoutée à la rotation de base, aux torsions et au canal Angle) et décalage alterné dans le repère de la grille ; vannerie de fentes, triangles alternés (bouton « Paver des triangles » : grille carrée en damier, nervure égale) | v1.1 | fait |
 
 ## Contrôleurs et canaux (FLD)
 
@@ -44,6 +45,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | FLD-15 | Angle symétrique, angle par paliers | v0.2 | fait |
 | FLD-16 | Canal Forme (morphing) | v0.6 | fait |
 | FLD-17 | Contrôleur Bruit : bruit de gradient fractal sur toute la plaque, sans portée, sur tous les canaux ; échelle, octaves (1 à 6), contraste, inverser, graine, décalage ; seuil, paliers, angle symétrique, disparition ; aperçu en niveaux de gris du contrôleur sélectionné | v1.1 | fait |
+| FLD-18 | Répétition d'une influence (point, ligne, courbe, cercle, ellipse, polygone) : période, onde (sinus, triangle, créneau, dent de scie), phase, « partout » (sans atténuation) ; ondes concentriques, bandes parallèles ou qui suivent une courbe ; crêtes en pointillés autour du contrôleur sélectionné | v1.1 | fait |
 
 ## Formes (SHP)
 

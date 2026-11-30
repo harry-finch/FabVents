@@ -116,6 +116,15 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             ] {
                 finite(v, f, &mut out);
             }
+            if let Some(a) = &g.alternate {
+                for (v, f) in [
+                    (a.rotation, "layout.alternate.rotation"),
+                    (a.offset_x, "layout.alternate.offset_x"),
+                    (a.offset_y, "layout.alternate.offset_y"),
+                ] {
+                    finite(v, f, &mut out);
+                }
+            }
         }
         Layout::Random(r) => positive(r.spacing, "layout.spacing", &mut out),
         Layout::Spiral(l) => {
@@ -327,10 +336,20 @@ pub fn validate(p: &Project) -> Vec<Issue> {
 }
 
 fn influence(i: &Influence, base: &str, image: bool, out: &mut Vec<Issue>) {
-    if !image {
+    let everywhere = i.repeat.as_ref().is_some_and(|r| r.everywhere);
+    if !image && !everywhere {
         positive(i.reach, &format!("{base}.reach"), out);
     }
     non_negative(i.contrast, &format!("{base}.contrast"), out);
+    if let Some(r) = &i.repeat {
+        if image {
+            // Image, bruit : pas de distance au contrôleur, rien à répéter.
+            out.push(Issue::warning("controller.repeat_ignored").field(format!("{base}.repeat")));
+        } else {
+            positive(r.period, &format!("{base}.repeat.period"), out);
+            finite(r.phase, &format!("{base}.repeat.phase"), out);
+        }
+    }
 }
 
 fn point(p: Vec2, field: &str, out: &mut Vec<Issue>) {
@@ -556,5 +575,72 @@ mod tests {
         let issues = validate(&p);
         assert_eq!(issues[0].code, "shape.corner_limited");
         assert_eq!(issues[0].value, Some(2.5));
+    }
+
+    #[test]
+    fn repeat_period_must_be_positive() {
+        use crate::project::{Controller, Repeat, Wave};
+        let mut p = Project::example();
+        let rep = |period: f64, everywhere: bool| Repeat {
+            period,
+            wave: Wave::Sine,
+            phase: 0.0,
+            everywhere,
+        };
+        p.controllers[0].size.as_mut().unwrap().repeat = Some(rep(0.0, false));
+        let issues = validate(&p);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "value.must_be_positive");
+        assert_eq!(issues[0].severity, Severity::Error);
+        assert_eq!(
+            issues[0].field.as_deref(),
+            Some("controllers.1.size.repeat.period")
+        );
+        p.controllers[0].size.as_mut().unwrap().repeat = Some(rep(-3.0, false));
+        assert_eq!(validate(&p)[0].code, "value.must_be_positive");
+        // Partout : la portée est ignorée, donc pas contrôlée.
+        let inf = p.controllers[0].size.as_mut().unwrap();
+        inf.repeat = Some(rep(12.0, true));
+        inf.reach = 0.0;
+        assert!(validate(&p).is_empty());
+        // Sur un bruit, la répétition est signalée comme ignorée.
+        p.controllers.push(Controller {
+            angle: Some(Influence {
+                repeat: Some(rep(10.0, false)),
+                ..Influence::new(0.0, 30.0)
+            }),
+            ..Controller::new(
+                2,
+                Geometry::Noise {
+                    scale: 20.0,
+                    octaves: 1,
+                    seed: 0,
+                    offset: Vec2::ZERO,
+                },
+            )
+        });
+        let issues = validate(&p);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "controller.repeat_ignored");
+        assert_eq!(issues[0].severity, Severity::Warning);
+    }
+
+    #[test]
+    fn alternate_values_must_be_finite() {
+        use crate::project::Alternate;
+        let mut p = Project::example();
+        p.layout = Layout::Grid(Grid {
+            alternate: Some(Alternate {
+                rotation: f64::NAN,
+                ..Alternate::default()
+            }),
+            ..Grid::default()
+        });
+        let issues = validate(&p);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(
+            issues[0].field.as_deref(),
+            Some("layout.alternate.rotation")
+        );
     }
 }

@@ -8,13 +8,14 @@
   import Disclosure from './Disclosure.svelte';
   import ShapeGlyph from './ShapeGlyph.svelte';
   import LayoutPicker from './LayoutPicker.svelte';
-  import { Dices, PenTool, Spline, Upload, Ban } from '@lucide/svelte';
+  import { Dices, PenTool, Spline, Upload, Ban, Triangle } from '@lucide/svelte';
   import { pickOutline } from '../lib/files';
   import { toCustom } from '../lib/shapes';
+  import { triangleTiling } from '../lib/geometry';
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { NO_SCATTER, shapesHoles, type EdgeMode, type FlowEnds, type GridPattern, type Outline, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { NO_SCATTER, shapesHoles, type AlternateMode, type EdgeMode, type FlowEnds, type GridPattern, type Outline, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
@@ -33,6 +34,36 @@
     store.edit((q) => {
       (q.layout as unknown as Record<string, unknown>)[field] = v;
     }, `layout.${field}`);
+  }
+
+  /** Alternance de la grille : mode (« aucune » la retire), puis ses réglages. */
+  function setAlternateMode(mode: AlternateMode | 'none') {
+    store.edit((q) => {
+      if (q.layout.mode !== 'grid') return;
+      if (mode === 'none') delete q.layout.alternate;
+      else q.layout.alternate = { ...(q.layout.alternate ?? { rotation: 90, offset_x: 0, offset_y: 0 }), mode };
+    }, 'layout.alternate.mode');
+  }
+  function setAlternate(field: 'rotation' | 'offset_x' | 'offset_y', v: number) {
+    store.edit((q) => {
+      if (q.layout.mode === 'grid' && q.layout.alternate) q.layout.alternate[field] = v;
+    }, `layout.alternate.${field}`);
+  }
+
+  /** Triangles alternés qui pavent la plaque : grille carrée en damier,
+   *  rotation 180°, pas et décalage calculés pour une nervure égale à la
+   *  nervure mini (1 mm si elle est nulle) ; la taille du triangle est gardée. */
+  function tileTriangles() {
+    store.edit((q) => {
+      if (q.layout.mode !== 'grid') return;
+      if (Math.abs(q.shape.rotation / 60 - Math.round(q.shape.rotation / 60)) > 1e-9) q.shape.rotation = 0;
+      const rib = q.fabrication.min_bridge > 0 ? q.fabrication.min_bridge : 1;
+      const tri = triangleTiling(q.shape.size, rib, q.shape.rotation);
+      q.layout.pattern = 'square';
+      q.layout.pitch_x = tri.pitch_x;
+      q.layout.pitch_y = tri.pitch_y;
+      q.layout.alternate = { mode: 'checker', rotation: 180, offset_x: 0, offset_y: tri.offset_y };
+    });
   }
 
   function setOutline(v: Outline) {
@@ -187,6 +218,27 @@
         <NumField label={t('layout.pitchY')} field="layout.pitch_y" min={0} value={l.pitch_y} onchange={(v) => setL('pitch_y', v)} />
       {/if}
       <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+      <p class="sub" use:tip={t('layout.alternate.hint')}>{t('layout.alternate.title')}</p>
+      <Segmented
+        label={t('layout.alternate.title')}
+        value={l.alternate?.mode ?? 'none'}
+        options={[
+          { id: 'none', label: t('layout.alternate.none'), hint: t('layout.alternate.noneHint') },
+          { id: 'checker', label: t('layout.alternate.checker'), hint: t('layout.alternate.checkerHint') },
+          { id: 'rows', label: t('layout.alternate.rows'), hint: t('layout.alternate.rowsHint') },
+          { id: 'columns', label: t('layout.alternate.columns'), hint: t('layout.alternate.columnsHint') },
+        ]}
+        onchange={setAlternateMode}
+      />
+      {#if l.alternate}
+        {@const alt = l.alternate}
+        <NumField label={t('layout.alternate.rotation')} hint={t('layout.alternate.rotationHint')} kind="angle" field="layout.alternate.rotation" value={alt.rotation} onchange={(v) => setAlternate('rotation', v)} />
+        <NumField label={t('layout.alternate.offsetX')} hint={t('layout.alternate.offsetHint')} field="layout.alternate.offset_x" value={alt.offset_x} onchange={(v) => setAlternate('offset_x', v)} />
+        <NumField label={t('layout.alternate.offsetY')} hint={t('layout.alternate.offsetHint')} field="layout.alternate.offset_y" value={alt.offset_y} onchange={(v) => setAlternate('offset_y', v)} />
+      {/if}
+      {#if kind.type === 'polygon' && kind.sides === 3}
+        <button class="btn quiet import" type="button" use:tip={t('layout.alternate.trianglesHint')} onclick={tileTriangles}><Triangle size={14} /> {t('layout.alternate.triangles')}</button>
+      {/if}
       <Disclosure id="layout.advanced" label={t('layout.advanced')}>
         <NumField label={t('layout.offsetX')} field="layout.offset_x" value={l.offset_x} onchange={(v) => setL('offset_x', v)} />
         <NumField label={t('layout.offsetY')} field="layout.offset_y" value={l.offset_y} onchange={(v) => setL('offset_y', v)} />

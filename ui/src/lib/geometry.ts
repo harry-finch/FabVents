@@ -390,3 +390,17 @@ export function scaleGeometry(g: CtrlGeometry, kx: number, ky: number, k: number
     }
   }
 }
+
+/** Pavage de triangles alternés (bouton « Paver des triangles ») : grille
+ *  carrée en damier, cases impaires tournées de 180° et remontées d'un tiers
+ *  de pas Y. Triangle de diamètre `size` (cercle circonscrit) et nervure
+ *  `rib` entre côtés voisins : pas X = √3/2 · (size/2 + rib), pas Y = pas X · √3.
+ *  `rotation` : rotation de la forme, multiple de 60° (pointe en bas si
+ *  cos 3θ < 0 : le triangle retourné descend). Même calcul que le test
+ *  `pipeline::alternate::alternating_triangles_tile_with_an_even_rib`. */
+export function triangleTiling(size: number, rib: number, rotation: number): { pitch_x: number; pitch_y: number; offset_y: number } {
+  const pitch_x = (Math.sqrt(3) / 2) * (size / 2 + rib);
+  const pitch_y = pitch_x * Math.sqrt(3);
+  const up = Math.cos(3 * rotation * DEG) >= 0;
+  return { pitch_x, pitch_y, offset_y: ((up ? 1 : -1) * pitch_y) / 3 };
+}

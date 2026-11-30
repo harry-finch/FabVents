@@ -1630,3 +1630,211 @@ mod reference_set {
 
     const NOISE_PROJECT: &str = r#"{"format":"fabvents.project","version":6,"name":"bruit","plate":{"outline":"rectangle","width":400,"height":300,"corner_radius":0,"thickness":3,"margin":2},"layout":{"mode":"grid","pattern":"hexagonal","pitch_x":8,"pitch_y":8,"angle":0,"offset_x":0,"offset_y":0,"row_twist":0,"col_twist":0},"shape":{"kind":{"type":"slot","aspect":0.4},"size":5,"rotation":0,"scatter":{"size":0.2,"angle":15,"position":0.6,"seed":7}},"edge":"whole","fabrication":{"min_size":0.5,"min_bridge":1},"controllers":[{"id":1,"geometry":{"type":"noise","scale":40,"octaves":4,"seed":3,"offset":{"x":5.5,"y":-2}},"size":{"reach":1,"target":7,"hard_edge":false,"contrast":1.4},"angle":{"reach":1,"target":40,"hard_edge":false,"symmetric":true}}]}"#;
 }
+
+#[cfg(test)]
+mod alternate {
+    use super::*;
+    use crate::geom::core_distance;
+    use crate::project::*;
+
+    fn grid_project(g: Grid, kind: ShapeKind, size: f64) -> Project {
+        let mut p = Project {
+            layout: Layout::Grid(g),
+            plate: Plate {
+                width: 200.0,
+                height: 150.0,
+                corner_radius: 0.0,
+                margin: 0.0,
+                ..Plate::default()
+            },
+            ..Project::default()
+        };
+        p.shape.kind = kind;
+        p.shape.size = size;
+        p
+    }
+
+    /// Voisins de chaque trou dont le centre est à moins de `within` mm.
+    fn neighbours(holes: &[Hole], n: usize, within: f64) -> Vec<usize> {
+        (0..holes.len())
+            .filter(|&m| m != n && holes[m].center.distance(holes[n].center) < within)
+            .collect()
+    }
+
+    #[test]
+    fn slot_weave_turns_every_direct_neighbour() {
+        let g = Grid {
+            pattern: GridPattern::Square,
+            pitch_x: 10.0,
+            pitch_y: 10.0,
+            alternate: Some(Alternate {
+                mode: AlternateMode::Checker,
+                rotation: 90.0,
+                ..Alternate::default()
+            }),
+            ..Grid::default()
+        };
+        let p = grid_project(g, ShapeKind::Slot { aspect: 0.3 }, 8.0);
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(!f.has_errors());
+        assert!(f.holes.len() > 200);
+        let mut full = 0;
+        for n in 0..f.holes.len() {
+            let direct = neighbours(f.holes, n, 10.0 + 1e-6);
+            assert!(direct.len() <= 4);
+            for m in &direct {
+                let d = (f.holes[n].angle - f.holes[*m].angle).abs();
+                assert!((d - 90.0).abs() < 1e-9, "{d}");
+            }
+            full += usize::from(direct.len() == 4);
+        }
+        assert!(full > 150, "{full}");
+        // Vannerie : aucune fente ne touche ses voisines.
+        assert_eq!(f.metrics.overlaps, 0);
+    }
+
+    /// Triangles qui pavent une grille carrée en damier, nervure `rib` :
+    /// pas et décalage calculés comme le fait l'interface (bouton « Paver
+    /// des triangles », `triangleTiling` de `ui/src/lib/geometry.ts`).
+    /// Triangle de diamètre `size` (cercle circonscrit), pointe en haut :
+    /// la grille d'un triangle « plein » de côté S a pour pas X = S / 2 et
+    /// pour pas Y = S·√3 / 2 ; le triangle retourné a son centre un tiers de
+    /// pas Y plus haut.
+    fn triangle_grid(size: f64, rib: f64) -> Grid {
+        let pitch_x = 3f64.sqrt() / 2.0 * (size / 2.0 + rib);
+        let pitch_y = pitch_x * 3f64.sqrt();
+        Grid {
+            pattern: GridPattern::Square,
+            pitch_x,
+            pitch_y,
+            alternate: Some(Alternate {
+                mode: AlternateMode::Checker,
+                rotation: 180.0,
+                offset_x: 0.0,
+                offset_y: pitch_y / 3.0,
+            }),
+            ..Grid::default()
+        }
+    }
+
+    #[test]
+    fn alternating_triangles_tile_with_an_even_rib() {
+        for (size, rib, angle) in [(12.0, 1.0, 0.0), (7.5, 0.6, 25.0)] {
+            let g = Grid {
+                angle,
+                ..triangle_grid(size, rib)
+            };
+            let p = grid_project(g, ShapeKind::Polygon { sides: 3 }, size);
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert!(!f.has_errors());
+            assert!(f.holes.len() > 300, "{}", f.holes.len());
+            assert_eq!(f.metrics.overlaps, 0);
+            let reach = size * 1.5;
+            let (mut lo, mut hi) = (f64::INFINITY, 0.0f64);
+            let mut full = 0;
+            for n in 0..f.holes.len() {
+                let mut nearest = f64::INFINITY;
+                let mut at_rib = 0;
+                for m in neighbours(f.holes, n, reach) {
+                    let d = core_distance(&f.holes[n].geom.core, &f.holes[m].geom.core);
+                    nearest = nearest.min(d);
+                    at_rib += usize::from((d - rib).abs() < 1e-6);
+                }
+                // Nervure minimale et maximale entre voisins directs.
+                lo = lo.min(nearest);
+                hi = hi.max(nearest);
+                assert!(at_rib <= 3);
+                full += usize::from(at_rib == 3);
+            }
+            assert!((lo - rib).abs() < 1e-6, "{lo}");
+            assert!((hi - rib).abs() < 1e-6, "{hi}");
+            assert!((f.metrics.bridge_min.unwrap() - rib).abs() < 1e-6);
+            // Pavage : l'intérieur a ses trois voisins par les côtés.
+            assert!(full > f.holes.len() / 2, "{full} / {}", f.holes.len());
+        }
+    }
+
+    #[test]
+    fn neutral_alternation_changes_nothing() {
+        for pattern in [
+            GridPattern::Square,
+            GridPattern::Hexagonal,
+            GridPattern::Staggered,
+        ] {
+            let base = Grid {
+                pattern,
+                angle: 15.0,
+                row_twist: 3.0,
+                ..Grid::default()
+            };
+            let p = grid_project(base.clone(), ShapeKind::Slot { aspect: 0.4 }, 4.0);
+            let fp = Pipeline::new().compute(&p).fingerprint();
+            for mode in [
+                AlternateMode::Checker,
+                AlternateMode::Rows,
+                AlternateMode::Columns,
+            ] {
+                let q = grid_project(
+                    Grid {
+                        alternate: Some(Alternate {
+                            mode,
+                            rotation: 0.0,
+                            offset_x: 0.0,
+                            offset_y: 0.0,
+                        }),
+                        ..base.clone()
+                    },
+                    ShapeKind::Slot { aspect: 0.4 },
+                    4.0,
+                );
+                assert_eq!(Pipeline::new().compute(&q).fingerprint(), fp);
+            }
+        }
+    }
+
+    #[test]
+    fn rows_and_columns_alternate_separately() {
+        let g = |mode| Grid {
+            pattern: GridPattern::Square,
+            pitch_x: 10.0,
+            pitch_y: 10.0,
+            alternate: Some(Alternate {
+                mode,
+                rotation: 30.0,
+                offset_x: 1.0,
+                offset_y: 2.0,
+            }),
+            ..Grid::default()
+        };
+        let plate = Plate {
+            width: 100.0,
+            height: 100.0,
+            ..Plate::default()
+        };
+        let seeds = |mode| {
+            crate::layout::seeds(
+                &Layout::Grid(g(mode)),
+                &plate,
+                &crate::field::Field::new(&[]).channel(Channel::Size),
+            )
+            .unwrap()
+        };
+        // Case (1, 0) : décalée en colonnes et en damier, pas en rangées.
+        let has = |s: &[crate::layout::Seed], x: f64, y: f64, a: f64| {
+            s.iter()
+                .any(|q| q.pos.distance(Vec2::new(x, y)) < 1e-9 && q.angle == a)
+        };
+        let rows = seeds(AlternateMode::Rows);
+        assert!(has(&rows, 60.0, 50.0, 0.0));
+        assert!(has(&rows, 51.0, 62.0, 30.0));
+        let cols = seeds(AlternateMode::Columns);
+        assert!(has(&cols, 61.0, 52.0, 30.0));
+        assert!(has(&cols, 50.0, 60.0, 0.0));
+        let checker = seeds(AlternateMode::Checker);
+        assert!(has(&checker, 61.0, 52.0, 30.0));
+        assert!(has(&checker, 51.0, 62.0, 30.0));
+        assert!(has(&checker, 60.0, 60.0, 0.0));
+    }
+}

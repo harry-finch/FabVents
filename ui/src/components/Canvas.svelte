@@ -167,6 +167,37 @@
       .catch(() => {});
   });
 
+  // ---- Crêtes de la répétition du contrôleur sélectionné : lignes
+  // calculées par le moteur (`controller_crests`), en pointillés fins.
+
+  /** Plus grand côté de la grille d'échantillonnage des crêtes. */
+  const CREST_SIDE = 400;
+  let crestView = $state.raw<{ id: number; key: string; pts: Float64Array } | null>(null);
+  let crestSeq = 0;
+
+  $effect(() => {
+    const c = store.selectedController;
+    const ch = store.channel;
+    const ext = store.plateExtent();
+    if (!c || isField(c.geometry) || !ch || !c[ch]?.repeat || !(ext.x > 0 && ext.y > 0)) {
+      crestView = null;
+      return;
+    }
+    const snap = $state.snapshot(c) as Controller;
+    const key = JSON.stringify([snap.geometry, snap.side, snap.extend, snap.fill, snap[ch], ch, ext]);
+    if (untrack(() => crestView?.key) === key) return;
+    const k = CREST_SIDE / Math.max(ext.x, ext.y);
+    const cols = Math.max(1, Math.round(ext.x * k));
+    const rows = Math.max(1, Math.round(ext.y * k));
+    const seq = ++crestSeq;
+    store
+      .controllerCrests(snap, ch, cols, rows)
+      .then((pts) => {
+        if (seq === crestSeq) crestView = { id: snap.id, key, pts };
+      })
+      .catch(() => {});
+  });
+
   // ---- Dessin
 
   interface Scene {
@@ -185,6 +216,8 @@
     extent: Vec2;
     /** Aperçu du bruit sélectionné (le précédent reste affiché pendant le calcul du suivant). */
     noise: HTMLCanvasElement | null;
+    /** Crêtes de la répétition du contrôleur sélectionné (`x, y…`, polylignes séparées par NaN). */
+    crests: Float64Array | null;
   }
 
   let raf = 0;
@@ -208,6 +241,7 @@
       units: store.units,
       extent: store.plateExtent(),
       noise: noiseView && store.selection?.kind === 'ctrl' && noiseView.id === store.selection.id ? noiseView.img : null,
+      crests: crestView && store.selection?.kind === 'ctrl' && crestView.id === store.selection.id ? crestView.pts : null,
     };
     void view.scale;
     void view.ox;
@@ -372,6 +406,34 @@
       ctx.setLineDash([]);
     }
 
+    // Crêtes de la répétition du contrôleur sélectionné, sur la plaque.
+    if (f && scene.crests && scene.crests.length >= 4 && f.outline.length >= 6) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(X(f.outline[0]), Y(f.outline[1]));
+      for (let i = 2; i < f.outline.length; i += 2) ctx.lineTo(X(f.outline[i]), Y(f.outline[i + 1]));
+      ctx.closePath();
+      ctx.clip();
+      ctx.beginPath();
+      const cp = scene.crests;
+      let start = true;
+      for (let i = 0; i + 1 < cp.length; i += 2) {
+        if (Number.isNaN(cp[i])) {
+          start = true;
+          continue;
+        }
+        if (start) ctx.moveTo(X(cp[i]), Y(cp[i + 1]));
+        else ctx.lineTo(X(cp[i]), Y(cp[i + 1]));
+        start = false;
+      }
+      ctx.setLineDash([2, 3]);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = colors['ctrl-reach'];
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     for (const it of scene.items) drawItem(ctx, it, scene);
 
     // Ligne en cours de tracé.
@@ -421,8 +483,8 @@
     const s = view.scale;
     const o = outline(g);
 
-    // Portée.
-    if (inf && !isField(g)) {
+    // Portée (sans objet quand la répétition couvre toute la plaque).
+    if (inf && !isField(g) && !inf.repeat?.everywhere) {
       const fill = sel ? colors['ctrl-active-fill'] : colors['ctrl-reach-fill'];
       const stroke = sel ? colors['ctrl-active'] : colors['ctrl-reach'];
       const r = inf.reach * s;
@@ -506,7 +568,7 @@
 
     if (!sel || !inf) return;
     // Poignée de portée et valeur cible.
-    const ra = reachAnchor(g, inf.reach);
+    const ra = inf.repeat?.everywhere ? null : reachAnchor(g, inf.reach);
     if (ra) {
       const r = toScreen(ra);
       ctx.fillStyle = colors['ctrl'];
@@ -581,7 +643,7 @@
   function hitTest(sp: { x: number; y: number }): Hit | null {
     const items = store.items;
     const sel = items.find((i) => store.isSelected(i.key));
-    if (sel?.influence) {
+    if (sel?.influence && !sel.influence.repeat?.everywhere) {
       const ra = reachAnchor(sel.geometry, sel.influence.reach);
       const r = ra && toScreen(ra);
       if (r && Math.abs(sp.x - r.x) <= 7 && Math.abs(sp.y - r.y) <= 7) return { key: sel.key, part: 'reach' };

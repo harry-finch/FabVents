@@ -316,15 +316,10 @@ pub fn controller_preview(
     cols: u32,
     rows: u32,
 ) -> Result<Vec<f32>, JsError> {
-    use fabvents_core::project::{Channel, Controller};
+    use fabvents_core::project::Controller;
     let ctrl: Controller =
         serde_json::from_str(controller_json).map_err(|e| JsError::new(&e.to_string()))?;
-    let ch = match channel {
-        "spacing" => Channel::Spacing,
-        "angle" => Channel::Angle,
-        "morph" => Channel::Morph,
-        _ => Channel::Size,
-    };
+    let ch = parse_channel(channel);
     // Au plus 512 × 512 échantillons.
     let (cols, rows) = (cols.clamp(1, 512) as usize, rows.clamp(1, 512) as usize);
     Ok(fabvents_core::field::preview(
@@ -335,6 +330,56 @@ pub fn controller_preview(
         cols,
         rows,
     ))
+}
+
+/// Crêtes de la répétition d'un contrôleur sur un canal (aperçu du
+/// canevas), dans le rectangle de coin bas gauche (`x`, `y`) : polylignes
+/// `x, y, x, y…` séparées par une paire `NaN, NaN`. Vide sans répétition.
+/// Distance échantillonnée sur au plus 512 × 512 cases.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn controller_crests(
+    controller_json: &str,
+    channel: &str,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    cols: u32,
+    rows: u32,
+) -> Result<Vec<f64>, JsError> {
+    use fabvents_core::project::Controller;
+    let ctrl: Controller =
+        serde_json::from_str(controller_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let (cols, rows) = (cols.clamp(1, 512) as usize, rows.clamp(1, 512) as usize);
+    let lines = fabvents_core::field::crests(
+        &ctrl,
+        parse_channel(channel),
+        fabvents_core::Vec2::new(x, y),
+        fabvents_core::Vec2::new(width, height),
+        cols,
+        rows,
+    );
+    let mut out = Vec::new();
+    for (n, l) in lines.iter().enumerate() {
+        if n > 0 {
+            out.extend([f64::NAN, f64::NAN]);
+        }
+        for p in l {
+            out.extend([p.x, p.y]);
+        }
+    }
+    Ok(out)
+}
+
+fn parse_channel(channel: &str) -> fabvents_core::project::Channel {
+    use fabvents_core::project::Channel;
+    match channel {
+        "spacing" => Channel::Spacing,
+        "angle" => Channel::Angle,
+        "morph" => Channel::Morph,
+        _ => Channel::Size,
+    }
 }
 
 /// Script de départ d'une disposition scriptée.
@@ -459,6 +504,19 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn crests_are_exposed() {
+        let c = r#"{"id":1,"geometry":{"type":"point","at":{"x":50,"y":25}},"size":{"reach":40,"target":7,"hard_edge":false,"repeat":{"period":15}}}"#;
+        let v = controller_crests(c, "size", 0.0, 0.0, 100.0, 50.0, 200, 100).unwrap();
+        // Crêtes à 15 mm (anneau entier) et 30 mm (coupée en deux arcs par
+        // le rectangle) : trois polylignes, deux paires NaN.
+        assert_eq!(v.iter().filter(|x| x.is_nan()).count(), 4);
+        assert!(v.len() > 100 && v.len() % 2 == 0);
+        assert!(controller_crests(c, "angle", 0.0, 0.0, 100.0, 50.0, 40, 20)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
