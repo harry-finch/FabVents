@@ -51,6 +51,26 @@ export interface GridLayout {
   col_twist: number;
   /** Alternance une case sur deux (absente : aucune). */
   alternate?: Alternate;
+  /** Ondulation des rangées ou des colonnes (absente : grille droite). */
+  wave?: GridWave;
+}
+
+export type WaveAxis = 'rows' | 'columns';
+
+/** Ondulation de la grille, dans son repère : la ligne n suit
+ *  amplitude · sin(2π·t / longueur d'onde + n · déphasage). */
+export interface GridWave {
+  axis: WaveAxis;
+  /** Amplitude (mm, ≥ 0). */
+  amplitude: number;
+  /** Longueur d'onde (mm, > 0). */
+  wavelength: number;
+  /** Déphasage d'une ligne à la suivante (degrés). */
+  phase: number;
+  /** Pas mesuré le long de la vague (sinon projeté). */
+  along: boolean;
+  /** Formes orientées selon la tangente de la vague. */
+  orient: boolean;
 }
 
 export type AlternateMode = 'checker' | 'rows' | 'columns';
@@ -76,10 +96,20 @@ export interface RandomLayout {
   seed: number;
 }
 
+export type SpiralKind = 'archimedean' | 'logarithmic';
+export type SpiralSpacing = 'constant' | 'proportional';
+
 export interface SpiralLayout {
   mode: 'spiral';
+  /** Absent : Archimède. */
+  kind?: SpiralKind;
+  /** Écart entre spires (mm), Archimède. */
   pitch: number;
+  /** Croissance du rayon par tour (0,5 = 50 %), logarithmique ; absente : 0,5. */
+  growth?: number;
   spacing: number;
+  /** Absent : constant ; proportionnel : espacement × rayon / départ. */
+  spacing_mode?: SpiralSpacing;
   start: number;
   clockwise: boolean;
   offset_x: number;
@@ -96,6 +126,18 @@ export interface ConcentricLayout {
   offset_x: number;
   offset_y: number;
   orient: boolean;
+  /** Anneaux polygonaux (absents : cercles). */
+  polygon?: RingPolygon;
+}
+
+/** Anneau polygonal régulier : départ et pas mesurés entre côtés parallèles. */
+export interface RingPolygon {
+  /** 3 à 12. */
+  sides: number;
+  /** Degrés ; 0 : un côté à plat en bas. */
+  rotation: number;
+  /** Une perforation sur chaque sommet. */
+  vertices: boolean;
 }
 
 export type MeshCell = 'hexagon' | 'square' | 'triangle' | 'rhombus';

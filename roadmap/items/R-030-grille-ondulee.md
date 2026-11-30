@@ -2,7 +2,7 @@
 id: R-030
 titre: "Grille ondulée"
 resume: "Les rangées de la grille suivent une sinusoïde (amplitude, longueur d'onde, déphasage), à pas constant le long de la vague."
-statut: specifiee
+statut: en-cours
 jalon: v1.1
 cree: 2026-11-30
 maj: 2026-11-30

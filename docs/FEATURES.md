@@ -8,11 +8,11 @@ Périmètre fonctionnel de FabVents, établi à partir de l'inventaire des fonct
 
 | Id | Fonction | Jalon | État |
 | --- | --- | --- | --- |
-| LAY-01 | Grille carrée, hexagonale (60°), quinconce ; pas, angle, décalage | v0.1 | fait |
+| LAY-01 | Grille carrée, hexagonale (60°), quinconce ; pas, angle, décalage. v1.1 : **ondulation** des rangées ou des colonnes (sinusoïde : amplitude, longueur d'onde, déphasage d'une ligne à la suivante ; pas mesuré le long de la vague par l'abscisse curviligne ou projeté ; formes selon la tangente), compatible avec l'angle, les torsions, l'alternance et tous les canaux ; chevauchements signalés ; amplitude < 0 ou longueur d'onde ≤ 0 → erreur (ADR-0013) | v0.1, v1.1 | fait |
 | LAY-02 | Rotation des formes par rangée / colonne (surface vrillée) | v0.1 | fait |
 | LAY-03 | Aléatoire : Poisson-disc à densité variable, graine reproductible | v0.2 | fait |
-| LAY-04 | Spirale continue | v0.2 | fait |
-| LAY-05 | Anneaux concentriques | v0.2 | fait |
+| LAY-04 | Spirale continue. v1.1 : spirale d'**Archimède** (écart constant entre spires) ou **logarithmique** (rayon de départ > 0, croissance par tour en %) ; espacement le long de la spirale **régulier** ou **selon le rayon** (espacement × rayon / départ : motif autosimilaire) ; sens, centre, orientation selon la tangente (ADR-0013) | v0.2, v1.1 | fait |
+| LAY-05 | Anneaux concentriques. v1.1 : anneaux **polygonaux** (3 à 12 côtés, angle ; départ et pas mesurés entre côtés parallèles), perforations réparties sur le périmètre ou **sommets marqués** (une perforation sur chaque sommet), formes selon le côté (bissectrice au sommet) (ADR-0013) | v0.2, v1.1 | fait |
 | LAY-06 | Fibonacci (angle d'or 137,5°) ; l'espacement y varie avec la distance au centre | v0.2 | fait |
 | LAY-07 | Hachures croisées : treillis de fentes au milieu des arêtes, matière aux croisements | v0.2 | fait |
 | LAY-08 | Chemin : répétition le long d'un tracé | v0.2 | fait |

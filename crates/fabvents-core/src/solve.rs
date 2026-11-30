@@ -68,12 +68,17 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
                 } else {
                     1.0
                 };
-                // Le décalage alterné suit le pas (pavage de triangles).
-                if let Some(a) = &mut g.alternate {
-                    if g.pitch_x > 0.0 {
-                        let s = v / g.pitch_x;
+                // Le décalage alterné (pavage de triangles) et l'ondulation
+                // suivent le pas : le motif garde ses proportions.
+                if g.pitch_x > 0.0 {
+                    let s = v / g.pitch_x;
+                    if let Some(a) = &mut g.alternate {
                         a.offset_x *= s;
                         a.offset_y *= s;
+                    }
+                    if let Some(w) = &mut g.wave {
+                        w.amplitude *= s;
+                        w.wavelength *= s;
                     }
                 }
                 g.pitch_x = v;
@@ -299,6 +304,24 @@ mod tests {
     fn spacing_hits_the_target() {
         let (_, s) = solve_open_ratio(&grid(), 25.0, SolveParam::Spacing).unwrap();
         assert!(s.reached, "{s:?}");
+    }
+
+    #[test]
+    fn wave_follows_the_solved_pitch() {
+        let mut p = grid();
+        if let Layout::Grid(g) = &mut p.layout {
+            g.wave = Some(crate::project::GridWave {
+                amplitude: 1.5,
+                wavelength: 30.0,
+                ..Default::default()
+            });
+        }
+        set(&mut p, SolveParam::Spacing, 9.0);
+        let Layout::Grid(g) = &p.layout else {
+            unreachable!()
+        };
+        let w = g.wave.as_ref().unwrap();
+        assert!((w.amplitude - 2.25).abs() < 1e-12 && (w.wavelength - 45.0).abs() < 1e-12);
     }
 
     #[test]

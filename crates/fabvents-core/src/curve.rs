@@ -231,16 +231,7 @@ pub fn place_along(
     if n < 2 {
         return Ok(pts.iter().map(|&pos| Placed { pos, angle: 0.0 }).collect());
     }
-    let edges = if closed { n } else { n - 1 };
-    let mut du = Vec::with_capacity(edges);
-    let mut total = 0.0;
-    for i in 0..edges {
-        let (a, b) = (pts[i], pts[(i + 1) % n]);
-        let s = spacing(a.lerp(b, 0.5)).max(1e-6);
-        let u = a.distance(b) / s;
-        du.push(u);
-        total += u;
-    }
+    let (du, total) = spacing_units(pts, closed, spacing);
     let targets: Vec<f64> = if closed {
         let count = (total.round() as usize).max(1);
         if count > max {
@@ -260,8 +251,54 @@ pub fn place_along(
         let start = ((total - whole) / 2.0).max(0.0);
         (0..count).map(|k| start + k as f64).collect()
     };
+    Ok(walk(pts, &du, targets))
+}
 
-    let mut out = Vec::with_capacity(targets.len());
+/// Pose des points le long d'une polyligne ouverte dense, le premier sur son
+/// début, à intervalles égaux (en espacements locaux) jusqu'à sa fin
+/// exclue : un nombre entier d'intervalles, le plus proche de la longueur
+/// en espacements (au moins un). Côtés d'un anneau polygonal à sommets
+/// marqués. `Err(n)` si plus de `max` points.
+pub fn place_from_start(
+    pts: &[Vec2],
+    spacing: &dyn Fn(Vec2) -> f64,
+    max: usize,
+) -> Result<Vec<Placed>, usize> {
+    if pts.len() < 2 {
+        return Ok(pts.iter().map(|&pos| Placed { pos, angle: 0.0 }).collect());
+    }
+    let (du, total) = spacing_units(pts, false, spacing);
+    let count = (total.round() as usize).max(1);
+    if count > max {
+        return Err(count);
+    }
+    let step = total / count as f64;
+    Ok(walk(pts, &du, (0..count).map(|k| k as f64 * step)))
+}
+
+/// Longueur de chaque arête en espacements locaux (pris au milieu de
+/// l'arête), et leur somme.
+fn spacing_units(pts: &[Vec2], closed: bool, spacing: &dyn Fn(Vec2) -> f64) -> (Vec<f64>, f64) {
+    let n = pts.len();
+    let edges = if closed { n } else { n - 1 };
+    let mut du = Vec::with_capacity(edges);
+    let mut total = 0.0;
+    for i in 0..edges {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        let s = spacing(a.lerp(b, 0.5)).max(1e-6);
+        let u = a.distance(b) / s;
+        du.push(u);
+        total += u;
+    }
+    (du, total)
+}
+
+/// Points aux abscisses `targets` (en espacements, croissantes) le long des
+/// arêtes dont les longueurs en espacements sont `du`.
+fn walk(pts: &[Vec2], du: &[f64], targets: impl IntoIterator<Item = f64>) -> Vec<Placed> {
+    let n = pts.len();
+    let edges = du.len();
+    let mut out = Vec::new();
     let (mut seg, mut acc) = (0usize, 0.0);
     for u in targets {
         while seg + 1 < edges && acc + du[seg] < u {
@@ -279,7 +316,7 @@ pub fn place_along(
             angle: (b - a).angle().to_degrees(),
         });
     }
-    Ok(out)
+    out
 }
 
 #[cfg(test)]

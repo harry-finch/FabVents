@@ -1909,6 +1909,117 @@ mod reference_set {
         }
     }
 
+    /// Spirale, anneaux et grilles avec des réglages non nuls (départ, sens,
+    /// rotation par anneau, quinconce tournée et décalée) : le Bruit et
+    /// les options ajoutées en v1.1 (spirale logarithmique, anneaux
+    /// polygonaux, ondulation) laissent ces projets identiques.
+    fn radial_and_grid_projects() -> Vec<(&'static str, Project)> {
+        let layouts = [
+            (
+                "spiral",
+                Layout::Spiral(Spiral {
+                    pitch: 6.0,
+                    spacing: 5.0,
+                    start: 5.0,
+                    clockwise: true,
+                    offset_x: 3.0,
+                    offset_y: -2.0,
+                    orient: true,
+                    ..Spiral::default()
+                }),
+            ),
+            (
+                "concentric",
+                Layout::Concentric(Concentric {
+                    pitch: 6.0,
+                    spacing: 5.5,
+                    start: 4.0,
+                    phase: 7.0,
+                    offset_x: -4.0,
+                    offset_y: 1.5,
+                    orient: true,
+                    ..Concentric::default()
+                }),
+            ),
+            (
+                "staggered",
+                Layout::Grid(Grid {
+                    pattern: GridPattern::Staggered,
+                    pitch_x: 7.0,
+                    pitch_y: 5.0,
+                    angle: 20.0,
+                    offset_x: 1.5,
+                    offset_y: -2.5,
+                    col_twist: 5.0,
+                    ..Grid::default()
+                }),
+            ),
+        ];
+        layouts
+            .into_iter()
+            .map(|(name, l)| {
+                let mut p = Project {
+                    layout: l,
+                    plate: Plate {
+                        width: 120.0,
+                        height: 80.0,
+                        margin: 4.0,
+                        ..Plate::default()
+                    },
+                    ..Project::default()
+                };
+                p.shape.size = 3.0;
+                p.shape.kind = ShapeKind::Slot { aspect: 0.4 };
+                let mut c = Controller::new(
+                    1,
+                    Geometry::Point {
+                        at: Vec2::new(70.0, 30.0),
+                    },
+                );
+                c.spacing = Some(Influence::new(40.0, 7.0));
+                c.angle = Some(Influence::new(50.0, 30.0));
+                p.controllers.push(c);
+                (name, p)
+            })
+            .collect()
+    }
+
+    /// Empreintes calculées avant R-029 et R-030 (code de la v1.0 pour ces
+    /// dispositions).
+    const RADIAL_AND_GRID: [(&str, &str, usize); 3] = [
+        ("spiral", "d90d2c4ad70bbd92", 234),
+        ("concentric", "4a92e9cb2e27a75c", 223),
+        ("staggered", "6e044b5035b2a59f", 220),
+    ];
+
+    #[test]
+    fn radial_and_grid_geometry_is_unchanged() {
+        for ((name, p), (n, fp, holes)) in
+            radial_and_grid_projects().into_iter().zip(RADIAL_AND_GRID)
+        {
+            assert_eq!(name, n);
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert!(!f.has_errors(), "{name}");
+            assert_eq!(f.holes.len(), holes, "{name}");
+            assert_eq!(f.fingerprint(), fp, "{name}");
+            // Options de la v1.1 au neutre : ondulation d'amplitude nulle,
+            // croissance logarithmique sans effet sur une spirale d'Archimède.
+            let mut q = p.clone();
+            match &mut q.layout {
+                Layout::Grid(g) => {
+                    g.wave = Some(GridWave {
+                        amplitude: 0.0,
+                        ..GridWave::default()
+                    })
+                }
+                Layout::Spiral(sp) => sp.growth = 0.8,
+                _ => {}
+            }
+            assert_eq!(pl.compute(&q).fingerprint(), fp, "{name}");
+        }
+    }
+
     /// Bruit à 4 octaves sur la taille et l'angle, dispersion de taille,
     /// d'angle et de position : empreinte figée, identique à celle que
     /// calcule le moteur WebAssembly de l'interface (vérifiée avec Node sur
@@ -1924,6 +2035,42 @@ mod reference_set {
     }
 
     const NOISE_PROJECT: &str = r#"{"format":"fabvents.project","version":6,"name":"bruit","plate":{"outline":"rectangle","width":400,"height":300,"corner_radius":0,"thickness":3,"margin":2},"layout":{"mode":"grid","pattern":"hexagonal","pitch_x":8,"pitch_y":8,"angle":0,"offset_x":0,"offset_y":0,"row_twist":0,"col_twist":0},"shape":{"kind":{"type":"slot","aspect":0.4},"size":5,"rotation":0,"scatter":{"size":0.2,"angle":15,"position":0.6,"seed":7}},"edge":"whole","fabrication":{"min_size":0.5,"min_bridge":1},"controllers":[{"id":1,"geometry":{"type":"noise","scale":40,"octaves":4,"seed":3,"offset":{"x":5.5,"y":-2}},"size":{"reach":1,"target":7,"hard_edge":false,"contrast":1.4},"angle":{"reach":1,"target":40,"hard_edge":false,"symmetric":true}}]}"#;
+}
+
+#[cfg(test)]
+mod wave {
+    use super::*;
+    use crate::project::*;
+
+    /// Une forte amplitude en opposition rapproche les rangées : les
+    /// chevauchements sont comptés et signalés comme pour toute grille.
+    #[test]
+    fn strong_wave_overlaps_are_reported() {
+        let mut p = Project {
+            layout: Layout::Grid(Grid {
+                pattern: GridPattern::Square,
+                pitch_x: 8.0,
+                pitch_y: 8.0,
+                ..Grid::default()
+            }),
+            ..Project::default()
+        };
+        p.shape.size = 5.0;
+        let mut pl = Pipeline::new();
+        assert_eq!(pl.compute(&p).metrics.overlaps, 0);
+        if let Layout::Grid(g) = &mut p.layout {
+            g.wave = Some(GridWave {
+                amplitude: 4.0,
+                wavelength: 30.0,
+                phase: 180.0,
+                ..GridWave::default()
+            });
+        }
+        let f = pl.compute(&p);
+        assert!(!f.has_errors());
+        assert!(f.metrics.overlaps > 10, "{}", f.metrics.overlaps);
+        assert!(f.issues.iter().any(|i| i.code == "holes.merged"));
+    }
 }
 
 #[cfg(test)]

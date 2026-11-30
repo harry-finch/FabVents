@@ -347,6 +347,59 @@ pub struct Grid {
     /// Alternance une case sur deux (rotation et décalage), absente par défaut.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alternate: Option<Alternate>,
+    /// Ondulation des rangées ou des colonnes, absente par défaut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wave: Option<GridWave>,
+}
+
+/// Lignes de la grille qui ondulent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaveAxis {
+    /// Chaque rangée suit une sinusoïde (déplacement selon Y de la grille).
+    #[default]
+    Rows,
+    /// Chaque colonne suit une sinusoïde (déplacement selon X de la grille).
+    Columns,
+}
+
+/// Ondulation de la grille, dans le repère de la grille tournée : la ligne
+/// d'indice `n` (compté depuis la ligne centrale) suit
+/// `amplitude · sin(2π · t / longueur d'onde + n · déphasage)`, `t` étant
+/// la position le long de la ligne depuis la case centrale.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GridWave {
+    #[serde(default)]
+    pub axis: WaveAxis,
+    /// Amplitude (mm), crête à l'axe.
+    #[serde(default = "two")]
+    pub amplitude: f64,
+    /// Longueur d'onde (mm).
+    #[serde(default = "forty")]
+    pub wavelength: f64,
+    /// Déphasage d'une ligne à la suivante (degrés) : 180 met deux lignes
+    /// voisines en opposition.
+    #[serde(default)]
+    pub phase: f64,
+    /// Pas mesuré le long de la vague (sinon projeté sur l'axe de la ligne).
+    #[serde(default = "yes")]
+    pub along: bool,
+    /// Formes orientées selon la tangente de la vague.
+    #[serde(default = "yes")]
+    pub orient: bool,
+}
+
+impl Default for GridWave {
+    fn default() -> Self {
+        Self {
+            axis: WaveAxis::Rows,
+            amplitude: 2.0,
+            wavelength: 40.0,
+            phase: 0.0,
+            along: true,
+            orient: true,
+        }
+    }
 }
 
 /// Cases de la grille qui alternent.
@@ -404,6 +457,7 @@ impl Default for Grid {
             row_twist: 0.0,
             col_twist: 0.0,
             alternate: None,
+            wave: None,
         }
     }
 }
@@ -427,14 +481,45 @@ impl Default for Random {
     }
 }
 
-/// Spirale d'Archimède continue depuis le centre.
+/// Type de spirale.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpiralKind {
+    /// `r = départ + pas · θ / 2π` : écart constant entre les spires.
+    #[default]
+    Archimedean,
+    /// `r = départ · (1 + croissance)^(θ / 2π)` : la spirale s'ouvre de plus
+    /// en plus vite.
+    Logarithmic,
+}
+
+/// Espacement des perforations le long de la spirale.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpiralSpacing {
+    /// Le canal Espacement tel quel.
+    #[default]
+    Constant,
+    /// Le canal Espacement multiplié par `rayon / départ` : motif
+    /// autosimilaire (l'espacement vaut la base au rayon de départ).
+    Proportional,
+}
+
+/// Spirale continue depuis le centre, d'Archimède ou logarithmique.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Spiral {
-    /// Écart entre deux spires (mm).
+    #[serde(skip_serializing_if = "is_default")]
+    pub kind: SpiralKind,
+    /// Écart entre deux spires (mm), spirale d'Archimède.
     pub pitch: f64,
+    /// Croissance du rayon par tour (0,5 = 50 %), spirale logarithmique.
+    #[serde(skip_serializing_if = "is_half")]
+    pub growth: f64,
     /// Espacement le long de la spirale (mm), base du canal Espacement.
     pub spacing: f64,
+    #[serde(skip_serializing_if = "is_default")]
+    pub spacing_mode: SpiralSpacing,
     /// Rayon de départ (mm).
     pub start: f64,
     pub clockwise: bool,
@@ -447,8 +532,11 @@ pub struct Spiral {
 impl Default for Spiral {
     fn default() -> Self {
         Self {
+            kind: SpiralKind::Archimedean,
             pitch: 8.0,
+            growth: 0.5,
             spacing: 8.0,
+            spacing_mode: SpiralSpacing::Constant,
             start: 0.0,
             clockwise: false,
             offset_x: 0.0,
@@ -474,6 +562,36 @@ pub struct Concentric {
     pub offset_y: f64,
     /// Formes orientées selon l'anneau.
     pub orient: bool,
+    /// Anneaux polygonaux (absents : cercles).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub polygon: Option<RingPolygon>,
+}
+
+/// Anneaux polygonaux réguliers : le rayon d'un anneau est son apothème
+/// (le pas se mesure entre côtés parallèles). Rotation nulle : un côté à
+/// plat en bas.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RingPolygon {
+    /// Nombre de côtés (3 à 12).
+    #[serde(default = "six")]
+    pub sides: u32,
+    /// Rotation du polygone (degrés), avant la rotation par anneau.
+    #[serde(default)]
+    pub rotation: f64,
+    /// Une perforation sur chaque sommet, les autres réparties sur chaque
+    /// côté (sinon réparties sur tout le périmètre).
+    #[serde(default = "yes")]
+    pub vertices: bool,
+}
+
+impl Default for RingPolygon {
+    fn default() -> Self {
+        Self {
+            sides: 6,
+            rotation: 0.0,
+            vertices: true,
+        }
+    }
 }
 
 impl Default for Concentric {
@@ -486,6 +604,7 @@ impl Default for Concentric {
             offset_x: 0.0,
             offset_y: 0.0,
             orient: true,
+            polygon: None,
         }
     }
 }
@@ -1335,6 +1454,26 @@ fn ninety() -> f64 {
     90.0
 }
 
+fn two() -> f64 {
+    2.0
+}
+
+fn forty() -> f64 {
+    40.0
+}
+
+fn six() -> u32 {
+    6
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_half(v: &f64) -> bool {
+    *v == 0.5
+}
+
 fn one_u32() -> u32 {
     1
 }
@@ -1402,6 +1541,77 @@ mod tests {
         assert!(!json.contains("scatter") && !json.contains("noise"));
         assert!(!json.contains("repeat") && !json.contains("alternate"));
         assert_eq!(json.replace(r#""version":6"#, r#""version":5"#), v5);
+    }
+
+    #[test]
+    fn v5_spiral_and_rings_are_read_unchanged() {
+        // Spirale et anneaux écrits par FabVents 1.0 (format 5).
+        let spiral = r#"{"mode":"spiral","pitch":6.0,"spacing":5.0,"start":2.0,"clockwise":true,"offset_x":0.0,"offset_y":0.0,"orient":true}"#;
+        let rings = r#"{"mode":"concentric","pitch":6.0,"spacing":5.0,"start":0.0,"phase":3.0,"offset_x":0.0,"offset_y":0.0,"orient":false}"#;
+        for json in [spiral, rings] {
+            let l: Layout = serde_json::from_str(json).unwrap();
+            match &l {
+                Layout::Spiral(s) => {
+                    assert_eq!(s.kind, SpiralKind::Archimedean);
+                    assert_eq!(s.spacing_mode, SpiralSpacing::Constant);
+                }
+                Layout::Concentric(c) => assert_eq!(c.polygon, None),
+                _ => unreachable!(),
+            }
+            // Réécrits sans champ nouveau.
+            assert_eq!(serde_json::to_string(&l).unwrap(), json);
+        }
+        let g = Layout::Grid(Grid::default());
+        assert!(!serde_json::to_string(&g).unwrap().contains("wave"));
+    }
+
+    #[test]
+    fn log_spiral_polygon_rings_and_wave_roundtrip() {
+        let layouts = [
+            Layout::Spiral(Spiral {
+                kind: SpiralKind::Logarithmic,
+                growth: 0.25,
+                spacing_mode: SpiralSpacing::Proportional,
+                start: 6.0,
+                ..Spiral::default()
+            }),
+            Layout::Concentric(Concentric {
+                polygon: Some(RingPolygon {
+                    sides: 4,
+                    rotation: 15.0,
+                    vertices: false,
+                }),
+                ..Concentric::default()
+            }),
+            Layout::Grid(Grid {
+                wave: Some(GridWave {
+                    axis: WaveAxis::Columns,
+                    amplitude: 3.0,
+                    wavelength: 30.0,
+                    phase: 90.0,
+                    along: false,
+                    orient: false,
+                }),
+                ..Grid::default()
+            }),
+        ];
+        for l in layouts {
+            let json = serde_json::to_string(&l).unwrap();
+            assert_eq!(serde_json::from_str::<Layout>(&json).unwrap(), l);
+        }
+        // Écrits à la main (agent, CLI) : réglages absents à leur valeur par défaut.
+        let g: Grid = serde_json::from_str(r#"{"wave":{"amplitude":4}}"#).unwrap();
+        assert_eq!(
+            g.wave,
+            Some(GridWave {
+                amplitude: 4.0,
+                ..GridWave::default()
+            })
+        );
+        let c: Concentric = serde_json::from_str(r#"{"polygon":{}}"#).unwrap();
+        assert_eq!(c.polygon, Some(RingPolygon::default()));
+        let s: Spiral = serde_json::from_str(r#"{"kind":"logarithmic","start":5}"#).unwrap();
+        assert_eq!(s.growth, 0.5);
     }
 
     #[test]

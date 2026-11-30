@@ -824,6 +824,10 @@ class Store {
             l.alternate.offset_x = r(l.alternate.offset_x);
             l.alternate.offset_y = r(l.alternate.offset_y);
           }
+          if (l.wave) {
+            l.wave.amplitude = r(l.wave.amplitude);
+            l.wave.wavelength = r(l.wave.wavelength);
+          }
           break;
         case 'cross_hatch':
           l.step = r(l.step);

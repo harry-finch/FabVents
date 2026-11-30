@@ -30,9 +30,9 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Anneaux dont les perforations sont alignées sur des rayons, nombre fixe ou doublé, avec torsion : grilles de haut-parleur et rosaces.
 7. **[R-020 Nouvelles formes : anneau à ponts, losange, croix, chevron, ellipse, feuille](roadmap/items/R-020-nouvelles-formes-anneau-a-ponts-losange-croix.md)** · En cours · jalon v1.1
    Six formes simples de plus, à contours exacts ; l'anneau est interrompu par des ponts pour que son centre tienne.
-8. **[R-029 Spirale logarithmique et anneaux polygonaux](roadmap/items/R-029-spirale-logarithmique-et-anneaux-polygonaux.md)** · Spécifiée · jalon v1.1
+8. **[R-029 Spirale logarithmique et anneaux polygonaux](roadmap/items/R-029-spirale-logarithmique-et-anneaux-polygonaux.md)** · En cours · jalon v1.1
    Spirale qui s'ouvre de plus en plus vite, avec un espacement autosimilaire possible, et anneaux carrés, hexagonaux ou polygonaux.
-9. **[R-030 Grille ondulée](roadmap/items/R-030-grille-ondulee.md)** · Spécifiée · jalon v1.1
+9. **[R-030 Grille ondulée](roadmap/items/R-030-grille-ondulee.md)** · En cours · jalon v1.1
    Les rangées de la grille suivent une sinusoïde (amplitude, longueur d'onde, déphasage), à pas constant le long de la vague.
 10. **[R-031 Pas lié à la taille (proportionnel ou écart constant)](roadmap/items/R-031-pas-lie-a-la-taille-proportionnel-ou-ecart.md)** · Spécifiée · jalon v1.1
    Le pas suit la taille des trous, en facteur ou avec une nervure constante, pour garder les proportions quand la taille change.

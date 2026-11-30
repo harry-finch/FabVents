@@ -15,7 +15,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { NO_SCATTER, shapesHoles, type AlternateMode, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { NO_SCATTER, shapesHoles, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
@@ -48,6 +48,59 @@
     store.edit((q) => {
       if (q.layout.mode === 'grid' && q.layout.alternate) q.layout.alternate[field] = v;
     }, `layout.alternate.${field}`);
+  }
+
+  /** Ondulation de la grille : axe (« aucune » la retire), puis ses réglages.
+   *  Première ondulation : amplitude d'un quart du pas des lignes, longueur
+   *  d'onde de cinq pas le long des lignes. */
+  function setWaveAxis(axis: WaveAxis | 'none') {
+    store.edit((q) => {
+      const g = q.layout;
+      if (g.mode !== 'grid') return;
+      if (axis === 'none') {
+        delete g.wave;
+        return;
+      }
+      const py = g.pattern === 'hexagonal' ? (g.pitch_x * Math.sqrt(3)) / 2 : g.pitch_y;
+      const across = axis === 'rows' ? py : g.pitch_x;
+      const along = axis === 'rows' ? g.pitch_x : py;
+      const r = (v: number) => Math.round(v * 10) / 10;
+      g.wave = { ...(g.wave ?? { amplitude: r(across / 4), wavelength: r(along * 5), phase: 0, along: true, orient: true }), axis };
+    }, 'layout.wave.axis');
+  }
+  function setWave<K extends keyof GridWave>(field: K, v: GridWave[K]) {
+    store.edit((q) => {
+      if (q.layout.mode === 'grid' && q.layout.wave) q.layout.wave[field] = v;
+    }, `layout.wave.${field}`);
+  }
+
+  /** Type de spirale et répartition : la spirale logarithmique et
+   *  l'espacement proportionnel partent d'un rayon non nul ; un départ nul
+   *  devient l'espacement (le champ reste modifiable). */
+  function setSpiral(field: 'kind' | 'spacing_mode', v: SpiralKind | SpiralSpacing) {
+    store.edit((q) => {
+      const sp = q.layout;
+      if (sp.mode !== 'spiral') return;
+      if (field === 'kind') sp.kind = v as SpiralKind;
+      else sp.spacing_mode = v as SpiralSpacing;
+      const needsStart = sp.kind === 'logarithmic' || sp.spacing_mode === 'proportional';
+      if (needsStart && sp.start <= 0) sp.start = sp.spacing;
+    }, `layout.${field}`);
+  }
+
+  /** Forme des anneaux : cercle (retire le polygone) ou polygone. */
+  function setRingShape(shape: 'circle' | 'polygon') {
+    store.edit((q) => {
+      const c = q.layout;
+      if (c.mode !== 'concentric') return;
+      if (shape === 'circle') delete c.polygon;
+      else c.polygon ??= { sides: 6, rotation: 0, vertices: true };
+    }, 'layout.polygon');
+  }
+  function setPolygon<K extends keyof RingPolygon>(field: K, v: RingPolygon[K]) {
+    store.edit((q) => {
+      if (q.layout.mode === 'concentric' && q.layout.polygon) q.layout.polygon[field] = v;
+    }, `layout.polygon.${field}`);
   }
 
   /** Triangles alternés qui pavent la plaque : grille carrée en damier,
@@ -262,6 +315,31 @@
       {#if kind.type === 'polygon' && kind.sides === 3}
         <button class="btn quiet import" type="button" use:tip={t('layout.alternate.trianglesHint')} onclick={tileTriangles}><Triangle size={14} /> {t('layout.alternate.triangles')}</button>
       {/if}
+      <p class="sub" use:tip={t('layout.wave.hint')}>{t('layout.wave.title')}</p>
+      <Segmented
+        label={t('layout.wave.title')}
+        value={l.wave?.axis ?? 'none'}
+        options={[
+          { id: 'none', label: t('layout.wave.none'), hint: t('layout.wave.noneHint') },
+          { id: 'rows', label: t('layout.wave.rows'), hint: t('layout.wave.rowsHint') },
+          { id: 'columns', label: t('layout.wave.columns'), hint: t('layout.wave.columnsHint') },
+        ]}
+        onchange={setWaveAxis}
+      />
+      {#if l.wave}
+        {@const w = l.wave}
+        <NumField label={t('layout.wave.amplitude')} hint={t('layout.wave.amplitudeHint')} field="layout.wave.amplitude" min={0} value={w.amplitude} onchange={(v) => setWave('amplitude', v)} />
+        <NumField label={t('layout.wave.wavelength')} hint={t('layout.wave.wavelengthHint')} field="layout.wave.wavelength" min={0} value={w.wavelength} onchange={(v) => setWave('wavelength', v)} />
+        <NumField label={t('layout.wave.phase')} hint={t('layout.wave.phaseHint')} kind="angle" field="layout.wave.phase" value={w.phase} onchange={(v) => setWave('phase', v)} />
+        <label class="check" use:tip={t('layout.wave.alongHint')}>
+          <input type="checkbox" checked={w.along} onchange={(e) => setWave('along', (e.currentTarget as HTMLInputElement).checked)} />
+          {t('layout.wave.along')}
+        </label>
+        <label class="check" use:tip={t('layout.wave.orientHint')}>
+          <input type="checkbox" checked={w.orient} onchange={(e) => setWave('orient', (e.currentTarget as HTMLInputElement).checked)} />
+          {t('layout.wave.orient')}
+        </label>
+      {/if}
       <Disclosure id="layout.advanced" label={t('layout.advanced')}>
         <NumField label={t('layout.offsetX')} field="layout.offset_x" value={l.offset_x} onchange={(v) => setL('offset_x', v)} />
         <NumField label={t('layout.offsetY')} field="layout.offset_y" value={l.offset_y} onchange={(v) => setL('offset_y', v)} />
@@ -322,9 +400,36 @@
         <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
       </Field>
     {:else if l.mode === 'spiral'}
-      <NumField label={t('layout.turnPitch')} hint={t('layout.turnPitchHint')} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
+      {@const log = l.kind === 'logarithmic'}
+      <Field label={t('layout.spiral.kind')}>
+        <Segmented
+          label={t('layout.spiral.kind')}
+          value={l.kind ?? 'archimedean'}
+          options={[
+            { id: 'archimedean', label: t('layout.spiral.archimedean'), hint: t('layout.spiral.archimedeanHint') },
+            { id: 'logarithmic', label: t('layout.spiral.logarithmic'), hint: t('layout.spiral.logarithmicHint') },
+          ]}
+          onchange={(v: SpiralKind) => setSpiral('kind', v)}
+        />
+      </Field>
+      {#if log}
+        <NumField label={t('layout.spiral.growth')} hint={t('layout.spiral.growthHint')} kind="percent" field="layout.growth" min={0} value={l.growth ?? 0.5} onchange={(v) => setL('growth', v)} />
+      {:else}
+        <NumField label={t('layout.turnPitch')} hint={t('layout.turnPitchHint')} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
+      {/if}
       <NumField label={t('layout.spacingAlong')} hint={t('layout.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
-      <NumField label={t('layout.start')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
+      <Field label={t('layout.spiral.spacingMode')}>
+        <Segmented
+          label={t('layout.spiral.spacingMode')}
+          value={l.spacing_mode ?? 'constant'}
+          options={[
+            { id: 'constant', label: t('layout.spiral.constant'), hint: t('layout.spiral.constantHint') },
+            { id: 'proportional', label: t('layout.spiral.proportional'), hint: t('layout.spiral.proportionalHint') },
+          ]}
+          onchange={(v: SpiralSpacing) => setSpiral('spacing_mode', v)}
+        />
+      </Field>
+      <NumField label={t('layout.start')} hint={t(log || l.spacing_mode === 'proportional' ? 'layout.spiral.startHint' : 'layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
       <Segmented
         label={t('layout.direction')}
         value={l.clockwise ? 'cw' : 'ccw'}
@@ -335,9 +440,29 @@
         onchange={(v: 'cw' | 'ccw') => setL('clockwise', v === 'cw')}
       />
     {:else if l.mode === 'concentric'}
-      <NumField label={t('layout.ringPitch')} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
+      <Field label={t('layout.rings.shape')}>
+        <Segmented
+          label={t('layout.rings.shape')}
+          value={l.polygon ? 'polygon' : 'circle'}
+          options={[
+            { id: 'circle', label: t('layout.rings.circle'), hint: t('layout.rings.circleHint') },
+            { id: 'polygon', label: t('layout.rings.polygon'), hint: t('layout.rings.polygonHint') },
+          ]}
+          onchange={setRingShape}
+        />
+      </Field>
+      {#if l.polygon}
+        {@const poly = l.polygon}
+        <NumField label={t('layout.rings.sides')} hint={t('layout.rings.sidesHint')} kind="count" field="layout.polygon.sides" min={3} max={12} value={poly.sides} onchange={(v) => setPolygon('sides', Math.round(v))} />
+        <NumField label={t('layout.rings.rotation')} hint={t('layout.rings.rotationHint')} kind="angle" field="layout.polygon.rotation" value={poly.rotation} onchange={(v) => setPolygon('rotation', v)} />
+        <label class="check" use:tip={t('layout.rings.verticesHint')}>
+          <input type="checkbox" checked={poly.vertices} onchange={(e) => setPolygon('vertices', (e.currentTarget as HTMLInputElement).checked)} />
+          {t('layout.rings.vertices')}
+        </label>
+      {/if}
+      <NumField label={t('layout.ringPitch')} hint={l.polygon ? t('layout.rings.pitchHint') : undefined} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
       <NumField label={t('layout.spacingAlong')} hint={t('layout.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
-      <NumField label={t('layout.start')} hint={t('layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
+      <NumField label={t('layout.start')} hint={t(l.polygon ? 'layout.rings.startHint' : 'layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
       <NumField label={t('layout.phase')} hint={t('layout.phaseHint')} kind="angle" field="layout.phase" value={l.phase} onchange={(v) => setL('phase', v)} />
     {:else if l.mode === 'fibonacci'}
       <NumField label={t('layout.spacing')} hint={t('layout.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />

@@ -7,7 +7,7 @@ use crate::issue::Issue;
 use crate::noise::MAX_OCTAVES;
 use crate::project::{
     Curve, CustomShape, FeatureShape, Geometry, GridPattern, Influence, LayerRole, Layout, Outline,
-    Project, ShapeKind, Symmetry, Zone,
+    Project, ShapeKind, SpiralKind, SpiralSpacing, Symmetry, Zone,
 };
 use crate::raster::Luma;
 
@@ -28,6 +28,9 @@ pub const MIN_RHOMBUS: f64 = 30.0;
 /// Nombre de rayons de la disposition Rayons.
 pub const MIN_SPOKES: u32 = 2;
 pub const MAX_SPOKES: u32 = 360;
+/// Côtés d'un anneau polygonal (disposition Concentrique).
+pub const MIN_RING_SIDES: u32 = 3;
+pub const MAX_RING_SIDES: u32 = 12;
 /// Ponts d'un anneau.
 pub const MIN_BRIDGES: u32 = 2;
 pub const MAX_BRIDGES: u32 = 12;
@@ -133,12 +136,26 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                     finite(v, f, &mut out);
                 }
             }
+            if let Some(w) = &g.wave {
+                non_negative(w.amplitude, "layout.wave.amplitude", &mut out);
+                positive(w.wavelength, "layout.wave.wavelength", &mut out);
+                finite(w.phase, "layout.wave.phase", &mut out);
+            }
         }
         Layout::Random(r) => positive(r.spacing, "layout.spacing", &mut out),
         Layout::Spiral(l) => {
-            positive(l.pitch, "layout.pitch", &mut out);
+            match l.kind {
+                SpiralKind::Archimedean => positive(l.pitch, "layout.pitch", &mut out),
+                SpiralKind::Logarithmic => positive(l.growth, "layout.growth", &mut out),
+            }
             positive(l.spacing, "layout.spacing", &mut out);
-            non_negative(l.start, "layout.start", &mut out);
+            // Logarithmique ou espacement proportionnel : le rayon de départ
+            // est un facteur (r = départ · …, espacement · r / départ).
+            if l.kind == SpiralKind::Logarithmic || l.spacing_mode == SpiralSpacing::Proportional {
+                positive(l.start, "layout.start", &mut out);
+            } else {
+                non_negative(l.start, "layout.start", &mut out);
+            }
             finite(l.offset_x, "layout.offset_x", &mut out);
             finite(l.offset_y, "layout.offset_y", &mut out);
         }
@@ -149,6 +166,15 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             finite(l.phase, "layout.phase", &mut out);
             finite(l.offset_x, "layout.offset_x", &mut out);
             finite(l.offset_y, "layout.offset_y", &mut out);
+            if let Some(poly) = &l.polygon {
+                if !(MIN_RING_SIDES..=MAX_RING_SIDES).contains(&poly.sides) {
+                    out.push(
+                        Issue::error("value.out_of_range", "layout.polygon.sides")
+                            .value(poly.sides as f64),
+                    );
+                }
+                finite(poly.rotation, "layout.polygon.rotation", &mut out);
+            }
         }
         Layout::Fibonacci(l) => {
             positive(l.spacing, "layout.spacing", &mut out);
@@ -798,6 +824,89 @@ mod tests {
         assert_eq!(
             issues[0].field.as_deref(),
             Some("layout.alternate.rotation")
+        );
+    }
+
+    fn layout_errors(l: Layout) -> Vec<(&'static str, Option<String>)> {
+        let mut p = Project::example();
+        p.layout = l;
+        validate(&p)
+            .into_iter()
+            .map(|i| (i.code, i.field))
+            .collect()
+    }
+
+    #[test]
+    fn log_spiral_polygon_rings_and_wave_are_checked() {
+        use crate::project::{Concentric, GridWave, RingPolygon, Spiral};
+        let err = |code: &'static str, field: &str| vec![(code, Some(field.to_string()))];
+        let log = Spiral {
+            kind: SpiralKind::Logarithmic,
+            start: 10.0,
+            ..Spiral::default()
+        };
+        assert_eq!(layout_errors(Layout::Spiral(log.clone())), vec![]);
+        assert_eq!(
+            layout_errors(Layout::Spiral(Spiral {
+                start: 0.0,
+                ..log.clone()
+            })),
+            err("value.must_be_positive", "layout.start")
+        );
+        for growth in [0.0, -0.2] {
+            assert_eq!(
+                layout_errors(Layout::Spiral(Spiral {
+                    growth,
+                    ..log.clone()
+                })),
+                err("value.must_be_positive", "layout.growth")
+            );
+        }
+        // Le pas des spires ne compte pas pour la logarithmique.
+        assert_eq!(
+            layout_errors(Layout::Spiral(Spiral { pitch: 0.0, ..log })),
+            vec![]
+        );
+        // Espacement proportionnel : départ non nul, même en Archimède.
+        assert_eq!(
+            layout_errors(Layout::Spiral(Spiral {
+                spacing_mode: SpiralSpacing::Proportional,
+                ..Spiral::default()
+            })),
+            err("value.must_be_positive", "layout.start")
+        );
+        for (sides, ok) in [(2, false), (3, true), (12, true), (13, false)] {
+            let issues = layout_errors(Layout::Concentric(Concentric {
+                polygon: Some(RingPolygon {
+                    sides,
+                    ..RingPolygon::default()
+                }),
+                ..Concentric::default()
+            }));
+            if ok {
+                assert!(issues.is_empty(), "{sides}");
+            } else {
+                assert_eq!(issues, err("value.out_of_range", "layout.polygon.sides"));
+            }
+        }
+        let wave = |amplitude: f64, wavelength: f64| {
+            layout_errors(Layout::Grid(Grid {
+                wave: Some(GridWave {
+                    amplitude,
+                    wavelength,
+                    ..GridWave::default()
+                }),
+                ..Grid::default()
+            }))
+        };
+        assert!(wave(0.0, 40.0).is_empty());
+        assert_eq!(
+            wave(-1.0, 40.0),
+            err("value.must_be_non_negative", "layout.wave.amplitude")
+        );
+        assert_eq!(
+            wave(2.0, 0.0),
+            err("value.must_be_positive", "layout.wave.wavelength")
         );
     }
 

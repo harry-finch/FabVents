@@ -2,17 +2,17 @@
 //! connaître la forme. Les dispositions à espacement libre (aléatoire,
 //! spirale, concentrique, Fibonacci, chemin) suivent le canal Espacement.
 
-use crate::curve::{densify, flatten, offset, place_along};
+use crate::curve::{densify, flatten, offset, place_along, place_from_start};
 use crate::field::{ChannelField, Field};
 use crate::geom::{Vec2, DEG};
 use crate::issue::{Issue, Severity};
 use crate::project::{
     AlternateMode, Channel, Concentric, CrossHatch, Feature, Fibonacci, Flow, Grid, GridPattern,
-    Layout, Mesh, MeshCell, PathLayout, Plate, Polar, PolarCount, PolarOrient, Random, Spiral,
-    Voronoi,
+    GridWave, Layout, Mesh, MeshCell, PathLayout, Plate, Polar, PolarCount, PolarOrient, Random,
+    RingPolygon, Spiral, SpiralKind, SpiralSpacing, Voronoi, WaveAxis,
 };
 use crate::rng::Rng;
-use std::f64::consts::{FRAC_1_SQRT_2, TAU};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
 /// Nombre maximal de positions candidates explorées par une disposition.
 pub const MAX_CANDIDATES: usize = 400_000;
@@ -441,10 +441,79 @@ fn random(r: &Random, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, 
         .collect())
 }
 
-/// Spirale d'Archimède `r = départ + pas · θ / 2π`.
+/// Rayon de la spirale à l'angle `θ` (radians, depuis le départ) :
+/// Archimède `départ + pas · θ / 2π`, logarithmique
+/// `départ · (1 + croissance)^(θ / 2π)`.
+pub(crate) fn spiral_radius(s: &Spiral, theta: f64) -> f64 {
+    match s.kind {
+        SpiralKind::Archimedean => s.start + s.pitch / TAU * theta,
+        SpiralKind::Logarithmic => s.start * (1.0 + s.growth).powf(theta / TAU),
+    }
+}
+
+/// Spirale d'Archimède ou logarithmique. Espacement proportionnel : le
+/// canal Espacement est multiplié par `rayon / départ`.
 fn spiral(s: &Spiral, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, Issue> {
     let (spacing, lo, hi) = spacing_fn(field, s.spacing);
     let (o, reach) = center_and_reach(plate, s.offset_x, s.offset_y, hi);
+    let pts = match s.kind {
+        SpiralKind::Archimedean => archimedean(s, o, reach, lo)?,
+        SpiralKind::Logarithmic => logarithmic(s, o, reach, lo)?,
+    };
+    let mut out = Vec::new();
+    match s.spacing_mode {
+        SpiralSpacing::Constant => {
+            along(&pts, false, &spacing, s.orient, &mut out, "layout.spacing")?
+        }
+        SpiralSpacing::Proportional => {
+            let start = s.start;
+            let prop = |p: Vec2| spacing(p) * (p - o).length() / start;
+            along(&pts, false, &prop, s.orient, &mut out, "layout.spacing")?
+        }
+    }
+    Ok(out)
+}
+
+/// Spirale logarithmique dense, de `départ` à `reach` : pas de tracé
+/// `ds` (le quart de l'espacement mini ; proportionnel au rayon si
+/// l'espacement l'est), au plus 2° d'angle par pas.
+fn logarithmic(s: &Spiral, o: Vec2, reach: f64, lo: f64) -> Result<Vec<Vec2>, Issue> {
+    let ds = (lo / 4.0).max(0.25);
+    // r = départ · e^(bθ) : ds = r · √(1 + b²) · dθ, longueur jusqu'au
+    // rayon R = (R − départ) · √(1 + b²) / b.
+    let b = (1.0 + s.growth).ln() / TAU;
+    let k = (1.0 + b * b).sqrt();
+    let cap = 2.0 * DEG;
+    let sweep = ((reach / s.start).ln() / b).max(0.0);
+    let proportional = s.spacing_mode == SpiralSpacing::Proportional;
+    let dense = if proportional {
+        sweep / (ds / (s.start * k)).min(cap)
+    } else {
+        (reach - s.start).max(0.0) * k / b / ds + sweep / cap
+    };
+    if dense.is_nan() || dense > MAX_DENSE as f64 {
+        return Err(too_many(
+            "layout.growth",
+            (dense * ds / lo).min(1e12) as usize,
+        ));
+    }
+    let dir = if s.clockwise { -1.0 } else { 1.0 };
+    let mut pts = Vec::new();
+    let mut theta = 0.0f64;
+    loop {
+        let r = spiral_radius(s, theta);
+        pts.push(o + Vec2::from_angle(dir * theta) * r);
+        if r > reach {
+            break;
+        }
+        let step = if proportional { ds * r / s.start } else { ds };
+        theta += (step / (r * k)).min(cap);
+    }
+    Ok(pts)
+}
+
+/// Spirale d'Archimède `r = départ + pas · θ / 2π`, dense.
+fn archimedean(s: &Spiral, o: Vec2, reach: f64, lo: f64) -> Result<Vec<Vec2>, Issue> {
     let b = s.pitch / TAU;
     let ds = (lo / 4.0).max(0.25);
     let length =
@@ -463,13 +532,14 @@ fn spiral(s: &Spiral, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, 
         }
         theta += ds / (r * r + b * b).sqrt().max(1e-6);
     }
-    let mut out = Vec::new();
-    along(&pts, false, &spacing, s.orient, &mut out, "layout.spacing")?;
-    Ok(out)
+    Ok(pts)
 }
 
 /// Anneaux `r = départ + k · pas`, chacun tourné de `k · phase`.
 fn concentric(c: &Concentric, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, Issue> {
+    if let Some(poly) = &c.polygon {
+        return polygon_rings(c, poly, plate, field);
+    }
     let (spacing, lo, hi) = spacing_fn(field, c.spacing);
     let (o, reach) = center_and_reach(plate, c.offset_x, c.offset_y, hi);
     let ds = (lo / 4.0).max(0.25);
@@ -501,6 +571,87 @@ fn concentric(c: &Concentric, plate: &Plate, field: &ChannelField) -> Result<Vec
         // Points ramenés sur le cercle exact (la polyligne passe sous les arcs).
         for q in &mut out[first..] {
             q.pos = o + (q.pos - o).normalized() * r;
+        }
+    }
+    Ok(out)
+}
+
+/// Sommets de l'anneau polygonal d'apothème `a` (sens trigonométrique),
+/// tourné de `rotation` (radians) : à rotation nulle, un côté à plat en bas.
+pub(crate) fn ring_polygon(o: Vec2, sides: usize, a: f64, rotation: f64) -> Vec<Vec2> {
+    let n = sides as f64;
+    let circum = a / (PI / n).cos();
+    let first = rotation - FRAC_PI_2 + PI / n;
+    (0..sides)
+        .map(|i| o + Vec2::from_angle(first + TAU * i as f64 / n) * circum)
+        .collect()
+}
+
+/// Anneaux polygonaux : l'anneau `k` a pour apothème `départ + k · pas`
+/// (le pas se mesure entre côtés parallèles) et tourne de la rotation du
+/// polygone plus `k · phase`. Sommets marqués : une perforation sur chaque
+/// sommet, les autres réparties sur chaque côté ; sinon réparties sur tout
+/// le périmètre depuis le premier sommet. Une perforation posée sur un
+/// sommet suit la bissectrice des deux côtés.
+fn polygon_rings(
+    c: &Concentric,
+    poly: &RingPolygon,
+    plate: &Plate,
+    field: &ChannelField,
+) -> Result<Vec<Seed>, Issue> {
+    let (spacing, lo, hi) = spacing_fn(field, c.spacing);
+    let (o, reach) = center_and_reach(plate, c.offset_x, c.offset_y, hi);
+    let ds = (lo / 4.0).max(0.25);
+    let n = poly.sides.max(3) as usize;
+    // Périmètre d'un polygone régulier d'apothème 1.
+    let perimeter = 2.0 * n as f64 * (PI / n as f64).tan();
+    let rings = ((reach - c.start) / c.pitch).floor().max(0.0) as usize + 1;
+    let dense: f64 = (0..rings)
+        .map(|k| perimeter * (c.start + k as f64 * c.pitch) / ds + n as f64)
+        .sum();
+    if dense > MAX_DENSE as f64 {
+        return Err(too_many("layout.pitch", (dense * ds / lo) as usize));
+    }
+    let mut out: Vec<Seed> = Vec::new();
+    for k in 0..rings {
+        let a = c.start + k as f64 * c.pitch;
+        if a < 1e-9 {
+            out.push(Seed {
+                pos: o,
+                angle: 0.0,
+                shape: None,
+            });
+            continue;
+        }
+        let rot = (poly.rotation + k as f64 * c.phase) * DEG;
+        let verts = ring_polygon(o, n, a, rot);
+        let first = out.len();
+        if poly.vertices {
+            for i in 0..n {
+                let side = densify(&[verts[i], verts[(i + 1) % n]], false, ds);
+                let left = MAX_CANDIDATES.saturating_sub(out.len());
+                let placed = place_from_start(&side, &spacing, left)
+                    .map_err(|m| too_many("layout.spacing", out.len() + m))?;
+                out.extend(placed.into_iter().map(|q| Seed {
+                    pos: q.pos,
+                    angle: q.angle,
+                    shape: None,
+                }));
+            }
+        } else {
+            let ring = densify(&verts, true, ds);
+            along(&ring, true, &spacing, true, &mut out, "layout.spacing")?;
+        }
+        // Sur un sommet (à 1 nm près) : la bissectrice, perpendiculaire au
+        // rayon du sommet ; sans orientation, la rotation de la forme seule.
+        for q in &mut out[first..] {
+            if let Some(v) = verts.iter().find(|v| v.distance(q.pos) < 1e-6) {
+                q.pos = *v;
+                q.angle = (*v - o).angle().to_degrees() + 90.0;
+            }
+            if !c.orient {
+                q.angle = 0.0;
+            }
         }
     }
     Ok(out)
@@ -679,8 +830,30 @@ pub(crate) fn grid(g: &Grid, plate: &Plate) -> Result<Vec<Seed>, Issue> {
         // Les cases décalées peuvent venir de plus loin.
         reach += Vec2::new(a.offset_x, a.offset_y).length();
     }
-    let nx = (reach / px).ceil() as i64 + 1;
-    let ny = (reach / py).ceil() as i64 + 1;
+    // Ondulation (amplitude nulle : la grille droite, sans aucun calcul).
+    let wave = g
+        .wave
+        .as_ref()
+        .filter(|w| w.amplitude != 0.0)
+        .map(|w| (w, WaveTable::new(w.amplitude, w.wavelength)));
+    let (mut rx, mut ry) = (reach, reach);
+    if let Some((w, table)) = &wave {
+        // Les lignes s'écartent de l'amplitude ; à pas mesuré le long de la
+        // vague, les cases se resserrent le long de la ligne.
+        let stretch = if w.along { table.stretch() } else { 1.0 };
+        match w.axis {
+            WaveAxis::Rows => {
+                rx *= stretch;
+                ry += w.amplitude;
+            }
+            WaveAxis::Columns => {
+                ry *= stretch;
+                rx += w.amplitude;
+            }
+        }
+    }
+    let nx = (rx / px).ceil() as i64 + 1;
+    let ny = (ry / py).ceil() as i64 + 1;
     let candidates = (2 * nx + 1) as f64 * (2 * ny + 1) as f64;
     if candidates > MAX_CANDIDATES as f64 {
         return Err(Issue::new("layout.too_many_holes", Severity::Error)
@@ -699,6 +872,28 @@ pub(crate) fn grid(g: &Grid, plate: &Plate) -> Result<Vec<Seed>, Issue> {
         for i in -nx..=nx {
             let mut local = Vec2::new(i as f64 * px + shift, j as f64 * py);
             let mut angle = g.angle + j as f64 * g.row_twist + i as f64 * g.col_twist;
+            if let Some((w, table)) = &wave {
+                let (line, t) = match w.axis {
+                    WaveAxis::Rows => (j, local.x),
+                    WaveAxis::Columns => (i, local.y),
+                };
+                let (t, d, slope) = table.place(w, line, t);
+                let tilt = slope.atan().to_degrees();
+                match w.axis {
+                    WaveAxis::Rows => {
+                        local = Vec2::new(t, local.y + d);
+                        if w.orient {
+                            angle += tilt;
+                        }
+                    }
+                    WaveAxis::Columns => {
+                        local = Vec2::new(local.x + d, t);
+                        if w.orient {
+                            angle -= tilt;
+                        }
+                    }
+                }
+            }
             if let Some(a) = &g.alternate {
                 let odd = match a.mode {
                     AlternateMode::Checker => (i + j).rem_euclid(2) == 1,
@@ -722,6 +917,111 @@ pub(crate) fn grid(g: &Grid, plate: &Plate) -> Result<Vec<Seed>, Issue> {
         }
     }
     Ok(out)
+}
+
+/// Sinusoïde d'une grille ondulée `d(t) = A · sin(k·t + φ)` et son abscisse
+/// curviligne, tabulée sur une période (Simpson composite, 1024 intervalles)
+/// en fonction de la phase `u = k·t + φ` : `arc(u)` est la longueur de la
+/// courbe (mm) de la phase 0 à `u`. Calcul déterministe, sans itération
+/// dépendant de l'ordre des cases.
+pub(crate) struct WaveTable {
+    amplitude: f64,
+    k: f64,
+    /// `A · k`, pente maximale.
+    ak: f64,
+    /// Longueur cumulée aux nœuds `u_i = 2π · i / N`, `N + 1` valeurs.
+    cum: Vec<f64>,
+}
+
+impl WaveTable {
+    const N: usize = 1024;
+
+    pub(crate) fn new(amplitude: f64, wavelength: f64) -> Self {
+        let k = TAU / wavelength;
+        let mut t = Self {
+            amplitude,
+            k,
+            ak: amplitude * k,
+            cum: Vec::with_capacity(Self::N + 1),
+        };
+        let h = TAU / Self::N as f64;
+        let mut acc = 0.0;
+        t.cum.push(0.0);
+        for i in 0..Self::N {
+            let u = i as f64 * h;
+            acc += t.simpson(u, u + h);
+            t.cum.push(acc);
+        }
+        t
+    }
+
+    /// Longueur de courbe par unité de phase.
+    fn g(&self, u: f64) -> f64 {
+        let s = self.ak * u.cos();
+        (1.0 + s * s).sqrt() / self.k
+    }
+
+    fn simpson(&self, a: f64, b: f64) -> f64 {
+        (b - a) / 6.0 * (self.g(a) + 4.0 * self.g(0.5 * (a + b)) + self.g(b))
+    }
+
+    /// Longueur d'une période divisée par la longueur d'onde (≥ 1).
+    pub(crate) fn stretch(&self) -> f64 {
+        self.cum[Self::N] * self.k / TAU
+    }
+
+    /// Abscisse curviligne de la phase `u` (fonction impaire, croissante).
+    pub(crate) fn arc(&self, u: f64) -> f64 {
+        let turns = (u / TAU).floor();
+        let r = u - turns * TAU;
+        let h = TAU / Self::N as f64;
+        let i = ((r / h) as usize).min(Self::N - 1);
+        let ui = i as f64 * h;
+        turns * self.cum[Self::N] + self.cum[i] + self.simpson(ui, r)
+    }
+
+    /// Phase `u` telle que `arc(u) = s` : Newton gardé par un encadrement
+    /// (la pente de `arc` est comprise entre `1/k` et `√(1 + (Ak)²)/k`).
+    fn inverse(&self, s: f64) -> f64 {
+        let gmin = 1.0 / self.k;
+        let gmax = (1.0 + self.ak * self.ak).sqrt() / self.k;
+        let (a, b) = (s / gmax, s / gmin);
+        let (mut lo, mut hi) = (a.min(b), a.max(b));
+        let mut u = s / (self.cum[Self::N] / TAU);
+        for _ in 0..60 {
+            let f = self.arc(u) - s;
+            if f.abs() < 1e-12 * (1.0 + s.abs()) {
+                break;
+            }
+            if f > 0.0 {
+                hi = u;
+            } else {
+                lo = u;
+            }
+            let next = u - f / self.g(u);
+            u = if next > lo && next < hi {
+                next
+            } else {
+                0.5 * (lo + hi)
+            };
+        }
+        u
+    }
+
+    /// Case à la position `t` le long de la ligne `line` (sans ondulation) :
+    /// position le long de la ligne (reparamétrée par l'abscisse curviligne
+    /// si le pas est mesuré sur la vague), écart à l'axe de la ligne, pente.
+    pub(crate) fn place(&self, w: &GridWave, line: i64, t: f64) -> (f64, f64, f64) {
+        let phi = (line as f64 * w.phase).rem_euclid(360.0) * DEG;
+        let t = if w.along {
+            // Abscisse curviligne mesurée depuis la case centrale de la ligne.
+            (self.inverse(self.arc(phi) + t) - phi) / self.k
+        } else {
+            t
+        };
+        let u = self.k * t + phi;
+        (t, self.amplitude * u.sin(), self.ak * u.cos())
+    }
 }
 
 #[cfg(test)]
@@ -957,6 +1257,309 @@ mod tests {
             assert_eq!(s.iter().filter(|q| (q.pos.y - y).abs() < 1e-9).count(), 9);
         }
         assert!(s.iter().all(|q| q.angle.abs() < 1e-9));
+    }
+
+    #[test]
+    fn logarithmic_spiral_grows_by_its_ratio_each_turn() {
+        let sp = Spiral {
+            kind: SpiralKind::Logarithmic,
+            start: 10.0,
+            growth: 0.5,
+            spacing: 4.0,
+            ..Spiral::default()
+        };
+        assert!((spiral_radius(&sp, TAU) - 15.0).abs() < 1e-9);
+        assert!((spiral_radius(&sp, 2.0 * TAU) - 22.5).abs() < 1e-9);
+        // Les perforations sont sur la spirale (à la flèche du tracé dense
+        // près, pas de 1 mm) et à 4 mm les unes des autres (dans le disque
+        // inscrit : au-delà, la spirale sort de la plaque et y revient).
+        let p = plate(200.0, 200.0);
+        let o = Vec2::new(100.0, 100.0);
+        let s = run(&Layout::Spiral(sp.clone()), &p, &[]);
+        assert!(s.len() > 50);
+        let b = 1.5f64.ln() / TAU;
+        for q in &s {
+            // Écart radial à la spire la plus proche, sous l'angle polaire
+            // du point.
+            let r = q.pos.distance(o);
+            let a = (q.pos - o).angle().rem_euclid(TAU);
+            let turn = (((r / 10.0).ln() / b - a) / TAU).round();
+            let on = 10.0 * (b * (a + turn * TAU)).exp();
+            assert!((on - r).abs() < 0.02, "{}", on - r);
+        }
+        for w in s.windows(2).filter(|w| w[1].pos.distance(o) < 95.0) {
+            let d = w[0].pos.distance(w[1].pos);
+            assert!((d - 4.0).abs() < 0.05, "{d}");
+        }
+    }
+
+    #[test]
+    fn proportional_spacing_keeps_the_spiral_self_similar() {
+        let p = plate(200.0, 200.0);
+        let o = Vec2::new(100.0, 100.0);
+        let s = run(
+            &Layout::Spiral(Spiral {
+                kind: SpiralKind::Logarithmic,
+                start: 5.0,
+                growth: 0.3,
+                spacing: 2.0,
+                spacing_mode: SpiralSpacing::Proportional,
+                ..Spiral::default()
+            }),
+            &p,
+            &[],
+        );
+        let ratios: Vec<f64> = s
+            .windows(2)
+            .filter(|w| w[1].pos.distance(o) < 95.0)
+            .map(|w| w[0].pos.distance(w[1].pos) / w[0].pos.distance(o))
+            .collect();
+        assert!(ratios.len() > 30, "{}", ratios.len());
+        let lo = ratios.iter().cloned().fold(f64::INFINITY, f64::min);
+        let hi = ratios.iter().cloned().fold(0.0, f64::max);
+        assert!(hi / lo - 1.0 < 0.01, "{lo} … {hi}");
+        // Au départ, l'espacement vaut la base (2 mm à 5 mm du centre).
+        assert!((ratios[0] - 0.4).abs() < 0.01, "{}", ratios[0]);
+    }
+
+    #[test]
+    fn hexagonal_rings_are_one_pitch_apart_with_marked_vertices() {
+        let p = plate(160.0, 160.0);
+        let o = Vec2::new(80.0, 80.0);
+        let c = Concentric {
+            pitch: 8.0,
+            spacing: 5.0,
+            phase: 4.0,
+            polygon: Some(RingPolygon {
+                sides: 6,
+                rotation: 10.0,
+                vertices: true,
+            }),
+            ..Concentric::default()
+        };
+        let s = run(&Layout::Concentric(c), &p, &[]);
+        // Apothème d'un point : sa plus grande projection sur les normales
+        // des côtés de son anneau (qui tourne de 4° par anneau).
+        let apothem = |q: Vec2, k: usize| {
+            let verts = ring_polygon(o, 6, 1.0, (10.0 + 4.0 * k as f64) * DEG);
+            (0..6)
+                .map(|i| {
+                    let n = ((verts[i] + verts[(i + 1) % 6]) * 0.5 - o).normalized();
+                    (q - o).dot(n)
+                })
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        let mut rings = std::collections::BTreeSet::new();
+        for q in &s {
+            let r = q.pos.distance(o);
+            if r < 1e-9 {
+                rings.insert(0);
+                continue;
+            }
+            // Anneau k : apothème 8k ; on cherche celui qui convient.
+            let k = (1..20)
+                .find(|&k| (apothem(q.pos, k) - 8.0 * k as f64).abs() < 1e-9)
+                .unwrap_or_else(|| panic!("{:?} hors des anneaux", q.pos));
+            rings.insert(k);
+        }
+        // Côtés parallèles d'anneaux voisins à 8 mm : apothèmes 0, 8, 16…
+        assert!(rings.len() >= 9, "{rings:?}");
+        assert!(rings.iter().enumerate().all(|(i, &k)| i == k));
+        // Une perforation exactement sur chaque sommet des anneaux entiers.
+        for k in 1..9 {
+            let a = 8.0 * k as f64;
+            for v in ring_polygon(o, 6, a, (10.0 + 4.0 * k as f64) * DEG) {
+                assert!(
+                    s.iter().any(|q| q.pos.distance(v) < 1e-9),
+                    "sommet {v:?} de l'anneau {k}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn square_rings_spread_evenly_without_marked_vertices() {
+        let p = plate(100.0, 100.0);
+        let o = Vec2::new(50.0, 50.0);
+        let c = Concentric {
+            pitch: 10.0,
+            spacing: 5.0,
+            start: 10.0,
+            orient: false,
+            polygon: Some(RingPolygon {
+                sides: 4,
+                rotation: 0.0,
+                vertices: false,
+            }),
+            ..Concentric::default()
+        };
+        let s = run(&Layout::Concentric(c), &p, &[]);
+        // Premier anneau : carré de 20 mm à côtés horizontaux, 80 mm de
+        // périmètre, 16 perforations.
+        let first: Vec<_> = s
+            .iter()
+            .filter(|q| {
+                let d = q.pos - o;
+                (d.x.abs().max(d.y.abs()) - 10.0).abs() < 1e-9
+            })
+            .collect();
+        assert_eq!(first.len(), 16);
+        assert!(s.iter().all(|q| q.angle == 0.0));
+    }
+
+    /// Grille carrée ondulée de pas 8 × 20 sur une plaque 200 × 200.
+    fn wavy(w: GridWave) -> (Vec<Seed>, Vec2) {
+        let g = Grid {
+            pattern: GridPattern::Square,
+            pitch_x: 8.0,
+            pitch_y: 20.0,
+            wave: Some(w),
+            ..Grid::default()
+        };
+        (
+            grid(&g, &plate(200.0, 200.0)).unwrap(),
+            Vec2::new(100.0, 100.0),
+        )
+    }
+
+    /// Longueur de la sinusoïde `A · sin(k·x + φ)` entre `x0` et `x1`.
+    fn sine_length(a: f64, lambda: f64, phi: f64, x0: f64, x1: f64) -> f64 {
+        let k = TAU / lambda;
+        let n = 4000;
+        let h = (x1 - x0) / n as f64;
+        let f = |x: f64| (1.0 + (a * k * (k * x + phi).cos()).powi(2)).sqrt();
+        (0..n)
+            .map(|i| {
+                let x = x0 + i as f64 * h;
+                h / 6.0 * (f(x) + 4.0 * f(x + h / 2.0) + f(x + h))
+            })
+            .sum()
+    }
+
+    #[test]
+    fn wavy_rows_follow_their_sine_at_constant_arc_spacing() {
+        let k = TAU / 40.0;
+        for along in [false, true] {
+            let (s, o) = wavy(GridWave {
+                amplitude: 5.0,
+                wavelength: 40.0,
+                along,
+                ..GridWave::default()
+            });
+            assert!(s.len() > 200);
+            for q in &s {
+                let l = q.pos - o;
+                let row = (l.y - 5.0 * (k * l.x).sin()) / 20.0;
+                assert!((row - row.round()).abs() * 20.0 < 1e-3, "{:?}", q.pos);
+                // Orientation : la tangente de la vague.
+                let tilt = (5.0 * k * (k * l.x).cos()).atan().to_degrees();
+                assert!((q.angle - tilt).abs() < 1e-9);
+            }
+            // Rangée centrale, de gauche à droite.
+            let mut row: Vec<Vec2> = s
+                .iter()
+                .map(|q| q.pos - o)
+                .filter(|l| (l.y - 5.0 * (k * l.x).sin()).abs() < 1e-6)
+                .collect();
+            row.sort_by(|a, b| a.x.total_cmp(&b.x));
+            assert!(row.iter().any(|l| l.length() < 1e-9));
+            for w in row.windows(2) {
+                if along {
+                    let arc = sine_length(5.0, 40.0, 0.0, w[0].x, w[1].x);
+                    assert!((arc / 8.0 - 1.0).abs() < 0.005, "{arc}");
+                } else {
+                    assert!((w[1].x - w[0].x - 8.0).abs() < 1e-9);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn half_turn_phase_puts_neighbouring_rows_in_opposition() {
+        let k = TAU / 40.0;
+        let (s, o) = wavy(GridWave {
+            amplitude: 5.0,
+            wavelength: 40.0,
+            phase: 180.0,
+            ..GridWave::default()
+        });
+        let offset = |j: f64| -> Vec<(f64, f64)> {
+            let mut v: Vec<(f64, f64)> = s
+                .iter()
+                .map(|q| q.pos - o)
+                .filter(|l| ((l.y / 20.0).round() - j).abs() < 1e-9)
+                .map(|l| (l.x, l.y - 20.0 * j))
+                .collect();
+            v.sort_by(|a, b| a.0.total_cmp(&b.0));
+            v
+        };
+        let (r0, r1) = (offset(0.0), offset(1.0));
+        assert!(r0.len() > 15 && r0.len() == r1.len());
+        let mut peaks = 0;
+        for ((x0, d0), (x1, d1)) in r0.iter().zip(&r1) {
+            assert!((x0 - x1).abs() < 1e-9);
+            assert!((d0 + d1).abs() < 1e-9, "{d0} {d1}");
+            assert!((d0 - 5.0 * (k * x0).sin()).abs() < 1e-9);
+            peaks += usize::from(d0.abs() > 3.0);
+        }
+        assert!(peaks > 4);
+    }
+
+    #[test]
+    fn wavy_columns_and_alternate_combine() {
+        let g = Grid {
+            pattern: GridPattern::Hexagonal,
+            pitch_x: 10.0,
+            angle: 30.0,
+            row_twist: 2.0,
+            alternate: Some(crate::project::Alternate::default()),
+            wave: Some(GridWave {
+                axis: WaveAxis::Columns,
+                amplitude: 2.0,
+                wavelength: 30.0,
+                orient: false,
+                ..GridWave::default()
+            }),
+            ..Grid::default()
+        };
+        let s = grid(&g, &plate(150.0, 150.0)).unwrap();
+        assert!(s.len() > 150);
+        // Case centrale en place ; ses voisines de damier tournent de 90°.
+        let c = s
+            .iter()
+            .find(|q| q.pos.distance(Vec2::new(75.0, 75.0)) < 1e-9)
+            .unwrap();
+        assert_eq!(c.angle, 30.0);
+        assert!(s.iter().any(|q| (q.angle - 120.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn zero_amplitude_keeps_the_straight_grid() {
+        let base = Grid {
+            pattern: GridPattern::Staggered,
+            pitch_x: 7.0,
+            pitch_y: 5.0,
+            angle: 12.0,
+            ..Grid::default()
+        };
+        let flat = Grid {
+            wave: Some(GridWave {
+                amplitude: 0.0,
+                ..GridWave::default()
+            }),
+            ..base.clone()
+        };
+        let p = plate(100.0, 70.0);
+        assert_eq!(grid(&base, &p).unwrap(), grid(&flat, &p).unwrap());
+    }
+
+    #[test]
+    fn wave_table_inverts_its_arc_length() {
+        let t = WaveTable::new(6.0, 25.0);
+        for s in [-100.0, -3.3, 0.0, 0.7, 12.5, 400.0] {
+            assert!((t.arc(t.inverse(s)) - s).abs() < 1e-9, "{s}");
+        }
+        assert!((t.stretch() * 25.0 - sine_length(6.0, 25.0, 0.0, 0.0, 25.0)).abs() < 1e-6);
     }
 
     #[test]
