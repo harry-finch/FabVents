@@ -20,18 +20,18 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Release GitHub v1.0.0 en brouillon : application de bureau pour macOS (Apple Silicon), Windows et Linux, construite par un workflow sur tag, installeurs non signés.
 2. **[R-015 Contrôleur Bruit et dispersion](roadmap/items/R-015-controleur-bruit.md)** · En cours · jalon v1.1
    Un contrôleur Bruit qui fait varier doucement taille, espacement, angle ou forme sur toute la plaque, et une dispersion aléatoire trou par trou, reproductibles par leur graine.
-3. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
-   Tests de bout en bout de l'interface, issus du découpage de R-008.
-4. **[R-016 Répétition des contrôleurs (bandes, vagues, ondes)](roadmap/items/R-016-repetition-des-controleurs-bandes-vagues-ondes.md)** · Spécifiée · jalon v1.1
+3. **[R-016 Répétition des contrôleurs (bandes, vagues, ondes)](roadmap/items/R-016-repetition-des-controleurs-bandes-vagues-ondes.md)** · Spécifiée · jalon v1.1
    Option qui rend périodique le dégradé d'un contrôleur : ondes concentriques, bandes parallèles ou qui suivent une courbe.
-5. **[R-017 Disposition Maillage (nid d'abeille à nervure réglée)](roadmap/items/R-017-disposition-maillage-nid-d-abeille-a-nervure.md)** · Spécifiée · jalon v1.1
+4. **[R-017 Disposition Maillage (nid d'abeille à nervure réglée)](roadmap/items/R-017-disposition-maillage-nid-d-abeille-a-nervure.md)** · Spécifiée · jalon v1.1
    Réseau de cellules hexagonales, carrées, triangulaires ou en losange où l'on règle la nervure, pas la taille du trou.
-6. **[R-018 Disposition Rayons (réseau polaire)](roadmap/items/R-018-disposition-rayons-reseau-polaire.md)** · Spécifiée · jalon v1.1
+5. **[R-018 Disposition Rayons (réseau polaire)](roadmap/items/R-018-disposition-rayons-reseau-polaire.md)** · Spécifiée · jalon v1.1
    Anneaux dont les perforations sont alignées sur des rayons, nombre fixe ou doublé, avec torsion : grilles de haut-parleur et rosaces.
-7. **[R-019 Alternance en damier sur la grille](roadmap/items/R-019-alternance-en-damier-sur-la-grille.md)** · Spécifiée · jalon v1.1
+6. **[R-019 Alternance en damier sur la grille](roadmap/items/R-019-alternance-en-damier-sur-la-grille.md)** · Spécifiée · jalon v1.1
    Rotation et décalage alternés une case sur deux, par rangée ou par colonne : vannerie de fentes, triangles alternés.
-8. **[R-020 Nouvelles formes : anneau à ponts, losange, croix, chevron, ellipse, feuille](roadmap/items/R-020-nouvelles-formes-anneau-a-ponts-losange-croix.md)** · Spécifiée · jalon v1.1
+7. **[R-020 Nouvelles formes : anneau à ponts, losange, croix, chevron, ellipse, feuille](roadmap/items/R-020-nouvelles-formes-anneau-a-ponts-losange-croix.md)** · Spécifiée · jalon v1.1
    Six formes simples de plus, à contours exacts ; l'anneau est interrompu par des ponts pour que son centre tienne.
+8. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
+   Tests de bout en bout de l'interface, issus du découpage de R-008.
 9. **[R-029 Spirale logarithmique et anneaux polygonaux](roadmap/items/R-029-spirale-logarithmique-et-anneaux-polygonaux.md)** · Spécifiée · jalon v1.1
    Spirale qui s'ouvre de plus en plus vite, avec un espacement autosimilaire possible, et anneaux carrés, hexagonaux ou polygonaux.
 10. **[R-030 Grille ondulée](roadmap/items/R-030-grille-ondulee.md)** · Spécifiée · jalon v1.1
