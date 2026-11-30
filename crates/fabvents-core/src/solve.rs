@@ -5,9 +5,15 @@
 //! chevauchement ni nervure plus fine que le minimum demandé. Si le taux
 //! n'est pas atteignable dans ces limites, le meilleur réglage possible est
 //! rendu et signalé (`reached: false`).
+//!
+//! Pas lié à la taille (R-031) : l'espacement devient le facteur (mode
+//! Proportionnel) ou l'écart (mode Écart constant). En mode Proportionnel,
+//! le taux ne dépend pas de la taille (aux bords près) : régler la taille
+//! est refusé (`solve.size_proportional`).
 
 use crate::pipeline::Pipeline;
-use crate::project::{Layout, Project};
+use crate::project::{Layout, PitchMode, Project};
+use crate::shape::PreparedShape;
 use serde::{Deserialize, Serialize};
 
 /// Réglage que fait varier le solveur.
@@ -32,6 +38,10 @@ pub struct Solution {
     pub bridge_min: Option<f64>,
     /// Calculs du motif effectués.
     pub evaluations: usize,
+    /// La valeur est un facteur (pas proportionnel à la taille), pas une
+    /// longueur.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub factor: bool,
 }
 
 /// Écart toléré sur le taux d'ouverture (points de %) : le nombre de
@@ -43,6 +53,13 @@ const ITERATIONS: usize = 40;
 pub fn get(p: &Project, param: SolveParam) -> Option<f64> {
     match param {
         SolveParam::Size => Some(p.layout.base_size(&p.shape)),
+        SolveParam::Spacing if p.layout.linked_pitch().is_some() => {
+            let l = p.layout.linked_pitch()?;
+            Some(match l.mode {
+                PitchMode::Proportional => l.factor,
+                _ => l.gap,
+            })
+        }
         SolveParam::Spacing => match &p.layout {
             Layout::Grid(g) => Some(g.pitch_x),
             Layout::CrossHatch(c) => Some(c.step),
@@ -52,8 +69,53 @@ pub fn get(p: &Project, param: SolveParam) -> Option<f64> {
     }
 }
 
+/// Pas lié : le facteur ou l'écart « le long » devient `v`, celui « entre
+/// les lignes » suit dans la même proportion (ou prend `v` si l'ancien est
+/// nul) ; l'ondulation et le décalage alterné de la grille suivent le pas
+/// obtenu.
+fn set_linked(p: &mut Project, v: f64) {
+    let d = PreparedShape::new(&p.shape).reference_diameter(p.shape.size, 0.0);
+    let Some(link) = p.layout.pitch_link_mut() else {
+        return;
+    };
+    let before = link.along(d);
+    let (along, across) = match link.mode {
+        PitchMode::Proportional => (&mut link.factor, &mut link.factor_across),
+        _ => (&mut link.gap, &mut link.gap_across),
+    };
+    *across = if *along > 0.0 {
+        *across * v / *along
+    } else {
+        v
+    };
+    *along = v;
+    let after = link.along(d);
+    if let Layout::Grid(g) = &mut p.layout {
+        if before > 0.0 {
+            scale_grid_extras(g, after / before);
+        }
+    }
+}
+
+/// L'ondulation et le décalage alterné (pavage de triangles) suivent le pas
+/// de la grille : le motif garde ses proportions.
+fn scale_grid_extras(g: &mut crate::project::Grid, s: f64) {
+    if let Some(a) = &mut g.alternate {
+        a.offset_x *= s;
+        a.offset_y *= s;
+    }
+    if let Some(w) = &mut g.wave {
+        w.amplitude *= s;
+        w.wavelength *= s;
+    }
+}
+
 /// Fixe le réglage. Grille : le pas vertical suit dans la même proportion.
 pub fn set(p: &mut Project, param: SolveParam, v: f64) {
+    if param == SolveParam::Spacing && p.layout.linked_pitch().is_some() {
+        set_linked(p, v);
+        return;
+    }
     match param {
         SolveParam::Size => match &mut p.layout {
             Layout::Voronoi(l) => l.rib = v,
@@ -68,18 +130,8 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
                 } else {
                     1.0
                 };
-                // Le décalage alterné (pavage de triangles) et l'ondulation
-                // suivent le pas : le motif garde ses proportions.
                 if g.pitch_x > 0.0 {
-                    let s = v / g.pitch_x;
-                    if let Some(a) = &mut g.alternate {
-                        a.offset_x *= s;
-                        a.offset_y *= s;
-                    }
-                    if let Some(w) = &mut g.wave {
-                        w.amplitude *= s;
-                        w.wavelength *= s;
-                    }
+                    scale_grid_extras(g, v / g.pitch_x);
                 }
                 g.pitch_x = v;
                 g.pitch_y = v * k;
@@ -136,6 +188,10 @@ pub fn solve_open_ratio(
     target: f64,
     param: SolveParam,
 ) -> Result<(Project, Solution), &'static str> {
+    let link = p.layout.linked_pitch().map(|l| l.mode);
+    if param == SolveParam::Size && link == Some(PitchMode::Proportional) {
+        return Err("solve.size_proportional");
+    }
     let start = get(p, param).ok_or("solve.unsupported")?;
     if !(target.is_finite() && target > 0.0 && target < 100.0) {
         return Err("solve.target_range");
@@ -170,17 +226,29 @@ pub fn solve_open_ratio(
     let (lo_limit, hi_limit) = match (param, &p.layout) {
         (SolveParam::Size, _) if rib => (min_bridge.max(0.05), start.max(1.0) * 8.0),
         (SolveParam::Size, _) => (p.fabrication.min_size.max(0.05), start.max(1.0) * 8.0),
+        // Pas lié : un facteur (> 0) ou un écart (≥ 0).
+        (SolveParam::Spacing, _) if link == Some(PitchMode::Proportional) => {
+            (0.05, start.max(1.0) * 8.0)
+        }
+        (SolveParam::Spacing, _) if link == Some(PitchMode::Gap) => (0.0, start.max(1.0) * 8.0),
         (SolveParam::Spacing, _) => (0.2, start.max(1.0) * 8.0),
     };
     // Valeur la plus ouvrante qui respecte encore les nervures : on part de
     // la valeur actuelle et on avance vers l'ouverture tant que c'est permis.
     let more_open = |a: f64, b: f64| if opens { a.max(b) } else { a.min(b) };
-    let limit = if let (SolveParam::Spacing, Layout::Mesh(m)) = (param, &p.layout) {
-        // Maillage : la nervure ne dépend pas du pas, tout pas la respecte.
-        // Le plus ouvert est le pas au plus grand taux (au-delà, les
-        // cellules perdues au bord l'emportent), cherché par échantillons.
-        let lo = (1.05 * m.rib).max(lo_limit);
-        let hi = (4.0 * start).max(2.0 * lo);
+    // Maillage (pas) et écart constant (taille) : la nervure ne dépend pas
+    // du réglage, toute valeur la respecte. Le plus ouvert est la valeur au
+    // plus grand taux (au-delà, les perforations perdues au bord
+    // l'emportent), cherchée par échantillons.
+    let sampled = match (param, &p.layout) {
+        (SolveParam::Spacing, Layout::Mesh(m)) => {
+            let lo = (1.05 * m.rib).max(lo_limit);
+            Some((lo, (4.0 * start).max(2.0 * lo)))
+        }
+        (SolveParam::Size, _) if link == Some(PitchMode::Gap) => Some((lo_limit, hi_limit)),
+        _ => None,
+    };
+    let limit = if let Some((lo, hi)) = sampled {
         let mut best: Option<(f64, f64)> = None;
         for k in 0..=24 {
             let v = lo * (hi / lo).powf(k as f64 / 24.0);
@@ -228,6 +296,7 @@ pub fn solve_open_ratio(
                 reached: (ratio - target).abs() <= TOLERANCE,
                 bridge_min: pr.and_then(|x| x.bridge),
                 evaluations: 0,
+                factor: param == SolveParam::Spacing && link == Some(PitchMode::Proportional),
             },
         )
     };
@@ -332,6 +401,44 @@ mod tests {
         // Pas de 6 mm, nervure 1 mm, marge 5 mm : environ 46 % au plus.
         assert!(s.open_ratio > 40.0 && s.open_ratio < 95.0, "{s:?}");
         assert!(s.bridge_min.unwrap() >= 1.0 - 1e-6);
+    }
+
+    fn linked(mode: crate::project::PitchMode) -> Project {
+        let mut p = grid();
+        if let Some(l) = p.layout.pitch_link_mut() {
+            l.mode = mode;
+        }
+        p.shape.size = 4.0;
+        p.fabrication.min_bridge = 0.5;
+        p
+    }
+
+    #[test]
+    fn linked_pitch_solves_the_gap_or_the_factor() {
+        use crate::project::PitchMode;
+        // Écart constant : le solveur règle l'écart (« entre » suit).
+        let p = linked(PitchMode::Gap);
+        assert_eq!(get(&p, SolveParam::Spacing), Some(1.5));
+        let (q, s) = solve_open_ratio(&p, 30.0, SolveParam::Spacing).unwrap();
+        assert!(s.reached && !s.factor, "{s:?}");
+        let l = q.layout.linked_pitch().unwrap();
+        assert_eq!((l.gap, l.gap_across), (s.value, s.value));
+        assert!(s.bridge_min.unwrap() >= 0.5 - 1e-9);
+        // … ou la taille, à nervure constante.
+        let (q, s) = solve_open_ratio(&p, 42.0, SolveParam::Size).unwrap();
+        assert!(s.reached, "{s:?}");
+        assert_eq!(q.layout.linked_pitch().unwrap().gap, 1.5);
+        // Proportionnel : le facteur.
+        let p = linked(PitchMode::Proportional);
+        let (q, s) = solve_open_ratio(&p, 30.0, SolveParam::Spacing).unwrap();
+        assert!(s.reached && s.factor, "{s:?}");
+        assert_eq!(q.layout.linked_pitch().unwrap().factor, s.value);
+        assert_eq!(q.shape.size, 4.0);
+        // La taille n'y change pas le taux : refusé.
+        assert_eq!(
+            solve_open_ratio(&p, 30.0, SolveParam::Size).unwrap_err(),
+            "solve.size_proportional"
+        );
     }
 
     #[test]

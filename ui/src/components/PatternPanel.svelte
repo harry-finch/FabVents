@@ -15,7 +15,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { NO_SCATTER, shapesHoles, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
@@ -35,6 +35,35 @@
       (q.layout as unknown as Record<string, unknown>)[field] = v;
     }, `layout.${field}`);
   }
+
+  /** Mode de pas (R-031) : libre, proportionnel ou écart constant. Revenu
+   *  au pas libre avec les valeurs par défaut, le champ disparaît du projet. */
+  const link = $derived(pitchLink(l));
+  const linked = $derived(link != null && link.mode !== 'free');
+  function setLinkMode(mode: PitchMode) {
+    store.edit((q) => {
+      const ql = q.layout;
+      if (!isLinkable(ql)) return;
+      const next: PitchLink = { ...FREE_PITCH, ...(ql.pitch_link ?? {}), mode };
+      if ((Object.keys(FREE_PITCH) as (keyof PitchLink)[]).every((k) => next[k] === FREE_PITCH[k])) delete ql.pitch_link;
+      else ql.pitch_link = next;
+    }, 'layout.pitch_link.mode');
+  }
+  type LinkValue = 'factor' | 'factor_across' | 'gap' | 'gap_across';
+  function setLink(field: LinkValue, v: number) {
+    store.edit((q) => {
+      const ql = q.layout;
+      if (isLinkable(ql)) ql.pitch_link = { ...FREE_PITCH, ...(ql.pitch_link ?? {}), [field]: v };
+    }, `layout.pitch_link.${field}`);
+  }
+  /** Nom de l'axe d'une valeur liée, selon la disposition (aucun : pas seul). */
+  const alongAxis = $derived(l.mode === 'grid' && l.pattern !== 'hexagonal' ? 'x' : null);
+  const acrossAxis = $derived(
+    l.mode === 'grid' ? 'y' : l.mode === 'spiral' ? 'turns' : l.mode === 'concentric' ? 'rings' : l.mode === 'cross_hatch' || l.mode === 'path' ? 'rows' : null,
+  );
+  /** Les distances « le long » suivent-elles la taille locale (dispositions
+   *  qui suivent le canal Espacement) ou la taille de base ? */
+  const localPitch = $derived(baseSpacing(l) != null);
 
   /** Alternance de la grille : mode (« aucune » la retire), puis ses réglages. */
   function setAlternateMode(mode: AlternateMode | 'none') {
@@ -217,6 +246,46 @@
   );
 </script>
 
+{#snippet pitchMode()}
+  {#if link}
+    <p class="sub" use:tip={t('layout.link.hint')}>{t('layout.link.title')}</p>
+    <Segmented
+      label={t('layout.link.title')}
+      value={link.mode}
+      options={[
+        { id: 'free', label: t('layout.link.free'), hint: t('layout.link.freeHint') },
+        { id: 'proportional', label: t('layout.link.proportional'), hint: t('layout.link.proportionalHint') },
+        { id: 'gap', label: t('layout.link.gap'), hint: t('layout.link.gapHint') },
+      ]}
+      onchange={setLinkMode}
+    />
+    {#if linked}
+      <p class="note">{t('layout.link.reference')}{localPitch ? ` ${t('layout.link.spacingInactive')}` : ''}</p>
+    {/if}
+  {/if}
+{/snippet}
+
+<!-- Une distance de la disposition : en mm (pas libre), ou son facteur ou
+     son écart (pas lié). `across` : distance entre les lignes. -->
+{#snippet pitch(across: boolean, label: string, hint: string | undefined, field: string, value: number)}
+  {#if !link || link.mode === 'free'}
+    <NumField {label} {hint} field={`layout.${field}`} min={0} {value} onchange={(v) => setL(field, v)} />
+  {:else}
+    {@const prop = link.mode === 'proportional'}
+    {@const key = (prop ? (across ? 'factor_across' : 'factor') : across ? 'gap_across' : 'gap') as LinkValue}
+    {@const axis = across ? acrossAxis : alongAxis}
+    {@const name = axis
+      ? t(prop ? 'layout.link.factorOf' : 'layout.link.gapOf', { axis: t(`layout.link.axis.${axis}`) })
+      : t(prop ? 'layout.link.factor' : 'layout.link.gap')}
+    {@const follows = t(across || !localPitch ? 'layout.link.base' : 'layout.link.local')}
+    {#if prop}
+      <NumField label={name} hint={`${t('layout.link.factorHint')} ${follows}`} kind="plain" decimals={2} step={0.05} unit="×" field={`layout.pitch_link.${key}`} min={0} value={link[key]} onchange={(v) => setLink(key, v)} />
+    {:else}
+      <NumField label={name} hint={`${t('layout.link.gapValueHint')} ${follows}`} field={`layout.pitch_link.${key}`} min={0} value={link[key]} onchange={(v) => setLink(key, v)} />
+    {/if}
+  {/if}
+{/snippet}
+
 <aside class="panel" aria-label={t('panel.pattern')}>
   <Section id="plate" title={t('plate.title')} step={1}>
     <Segmented
@@ -287,11 +356,12 @@
         ]}
         onchange={(v: GridPattern) => setL('pattern', v as never)}
       />
+      {@render pitchMode()}
       {#if l.pattern === 'hexagonal'}
-        <NumField label={t('layout.pitch')} hint={t('layout.pitchHint')} field="layout.pitch_x" min={0} value={l.pitch_x} onchange={(v) => setL('pitch_x', v)} />
+        {@render pitch(false, t('layout.pitch'), t('layout.pitchHint'), 'pitch_x', l.pitch_x)}
       {:else}
-        <NumField label={t('layout.pitchX')} hint={t('layout.pitchHint')} field="layout.pitch_x" min={0} value={l.pitch_x} onchange={(v) => setL('pitch_x', v)} />
-        <NumField label={t('layout.pitchY')} field="layout.pitch_y" min={0} value={l.pitch_y} onchange={(v) => setL('pitch_y', v)} />
+        {@render pitch(false, t('layout.pitchX'), t('layout.pitchHint'), 'pitch_x', l.pitch_x)}
+        {@render pitch(true, t('layout.pitchY'), undefined, 'pitch_y', l.pitch_y)}
       {/if}
       <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
       <p class="sub" use:tip={t('layout.alternate.hint')}>{t('layout.alternate.title')}</p>
@@ -379,7 +449,8 @@
           onchange={(v: PolarCount) => setL('count', v)}
         />
       </Field>
-      <NumField label={t('layout.polar.pitch')} hint={t('layout.polar.pitchHint')} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
+      {@render pitchMode()}
+      {@render pitch(false, t('layout.polar.pitch'), t('layout.polar.pitchHint'), 'pitch', l.pitch)}
       <NumField label={t('layout.start')} hint={t('layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
       <NumField label={t('layout.polar.twist')} hint={t('layout.polar.twistHint')} kind="angle" field="layout.twist" value={l.twist} onchange={(v) => setL('twist', v)} />
       <p class="sub">{t('layout.polar.orient')}</p>
@@ -394,7 +465,8 @@
         onchange={(v: PolarOrient) => setL('orient', v)}
       />
     {:else if l.mode === 'random'}
-      <NumField label={t('layout.spacing')} hint={t('layout.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
+      {@render pitchMode()}
+      {@render pitch(false, t('layout.spacing'), t('layout.spacingHint'), 'spacing', l.spacing)}
       <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
         <span class="val tabular">{l.seed}</span>
         <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
@@ -414,10 +486,12 @@
       </Field>
       {#if log}
         <NumField label={t('layout.spiral.growth')} hint={t('layout.spiral.growthHint')} kind="percent" field="layout.growth" min={0} value={l.growth ?? 0.5} onchange={(v) => setL('growth', v)} />
-      {:else}
-        <NumField label={t('layout.turnPitch')} hint={t('layout.turnPitchHint')} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
       {/if}
-      <NumField label={t('layout.spacingAlong')} hint={t('layout.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
+      {@render pitchMode()}
+      {#if !log}
+        {@render pitch(true, t('layout.turnPitch'), t('layout.turnPitchHint'), 'pitch', l.pitch)}
+      {/if}
+      {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
       <Field label={t('layout.spiral.spacingMode')}>
         <Segmented
           label={t('layout.spiral.spacingMode')}
@@ -460,23 +534,27 @@
           {t('layout.rings.vertices')}
         </label>
       {/if}
-      <NumField label={t('layout.ringPitch')} hint={l.polygon ? t('layout.rings.pitchHint') : undefined} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
-      <NumField label={t('layout.spacingAlong')} hint={t('layout.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
+      {@render pitchMode()}
+      {@render pitch(true, t('layout.ringPitch'), l.polygon ? t('layout.rings.pitchHint') : undefined, 'pitch', l.pitch)}
+      {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
       <NumField label={t('layout.start')} hint={t(l.polygon ? 'layout.rings.startHint' : 'layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
       <NumField label={t('layout.phase')} hint={t('layout.phaseHint')} kind="angle" field="layout.phase" value={l.phase} onchange={(v) => setL('phase', v)} />
     {:else if l.mode === 'fibonacci'}
-      <NumField label={t('layout.spacing')} hint={t('layout.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
+      {@render pitchMode()}
+      {@render pitch(false, t('layout.spacing'), t('layout.spacingHint'), 'spacing', l.spacing)}
       <NumField label={t('layout.divergence')} hint={t('layout.divergenceHint')} kind="angle" decimals={3} field="layout.divergence" value={l.divergence} onchange={(v) => setL('divergence', v)} />
     {:else if l.mode === 'cross_hatch'}
-      <NumField label={t('layout.step')} hint={t('layout.stepHint')} field="layout.step" min={0} value={l.step} onchange={(v) => setL('step', v)} />
-      <NumField label={t('layout.lineSpacing')} field="layout.line_spacing" min={0} value={l.line_spacing} onchange={(v) => setL('line_spacing', v)} />
+      {@render pitchMode()}
+      {@render pitch(false, t('layout.step'), t('layout.stepHint'), 'step', l.step)}
+      {@render pitch(true, t('layout.lineSpacing'), undefined, 'line_spacing', l.line_spacing)}
       <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
       <NumField label={t('layout.cross')} hint={t('layout.crossHint')} kind="angle" field="layout.cross" value={l.cross} onchange={(v) => setL('cross', v)} />
     {:else if l.mode === 'path'}
-      <NumField label={t('layout.spacingAlong')} hint={t('layout.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
+      {@render pitchMode()}
+      {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
       <NumField label={t('layout.rows')} kind="count" field="layout.rows" min={1} max={50} value={l.rows} onchange={(v) => setL('rows', Math.round(v))} />
       {#if l.rows > 1}
-        <NumField label={t('layout.rowGap')} field="layout.row_gap" min={0} value={l.row_gap} onchange={(v) => setL('row_gap', v)} />
+        {@render pitch(true, t('layout.rowGap'), undefined, 'row_gap', l.row_gap)}
       {/if}
       <button class="btn" type="button" onclick={drawPath}><Spline size={14} /> {l.paths.length ? t('layout.drawAnother') : t('layout.drawPath')}</button>
     {:else if l.mode === 'voronoi'}

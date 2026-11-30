@@ -12,7 +12,7 @@
 //! découpe au contour) ; 4 et 5 (v0.4 à v1.0, fabrication, Voronoï, lignes
 //! fluides, formes dessinées, disposition scriptée) ; 6 (v1.1, contrôleur
 //! Bruit, dispersion des formes, dispositions Maillage et Rayons, six
-//! formes de plus). Les
+//! formes de plus, pas lié à la taille). Les
 //! versions précédentes se lisent telles quelles.
 
 use crate::geom::Vec2;
@@ -275,6 +275,43 @@ pub enum Layout {
 }
 
 impl Layout {
+    /// Mode de pas des dispositions qui posent des formes (R-031) ; `None`
+    /// pour celles qui règlent elles-mêmes leur nervure (Voronoï, lignes
+    /// fluides, maillage) et pour le script. Une nouvelle disposition qui
+    /// pose des formes ajoute un champ `pitch_link` et une branche ici.
+    pub fn pitch_link(&self) -> Option<&PitchLink> {
+        match self {
+            Layout::Grid(l) => Some(&l.pitch_link),
+            Layout::Random(l) => Some(&l.pitch_link),
+            Layout::Spiral(l) => Some(&l.pitch_link),
+            Layout::Concentric(l) => Some(&l.pitch_link),
+            Layout::Fibonacci(l) => Some(&l.pitch_link),
+            Layout::CrossHatch(l) => Some(&l.pitch_link),
+            Layout::Path(l) => Some(&l.pitch_link),
+            Layout::Polar(l) => Some(&l.pitch_link),
+            Layout::Voronoi(_) | Layout::Flow(_) | Layout::Script(_) | Layout::Mesh(_) => None,
+        }
+    }
+
+    pub fn pitch_link_mut(&mut self) -> Option<&mut PitchLink> {
+        match self {
+            Layout::Grid(l) => Some(&mut l.pitch_link),
+            Layout::Random(l) => Some(&mut l.pitch_link),
+            Layout::Spiral(l) => Some(&mut l.pitch_link),
+            Layout::Concentric(l) => Some(&mut l.pitch_link),
+            Layout::Fibonacci(l) => Some(&mut l.pitch_link),
+            Layout::CrossHatch(l) => Some(&mut l.pitch_link),
+            Layout::Path(l) => Some(&mut l.pitch_link),
+            Layout::Polar(l) => Some(&mut l.pitch_link),
+            Layout::Voronoi(_) | Layout::Flow(_) | Layout::Script(_) | Layout::Mesh(_) => None,
+        }
+    }
+
+    /// Pas lié à la taille (mode Proportionnel ou Écart constant), s'il l'est.
+    pub fn linked_pitch(&self) -> Option<&PitchLink> {
+        self.pitch_link().filter(|l| l.is_linked())
+    }
+
     /// Valeur de base du canal Espacement, pour les dispositions qui le
     /// suivent (aléatoire, spirale, concentrique, Fibonacci, chemin).
     pub fn base_spacing(&self) -> Option<f64> {
@@ -317,6 +354,79 @@ impl Default for Layout {
     }
 }
 
+/// Mode de pas d'une disposition qui pose des formes (R-031).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PitchMode {
+    /// Pas et espacements en mm, réglés dans la disposition.
+    #[default]
+    Free,
+    /// Pas = facteur × taille de référence.
+    Proportional,
+    /// Pas = taille de référence + écart : nervure constante.
+    Gap,
+}
+
+/// Pas lié à la taille des perforations. La taille de référence est le
+/// diamètre du cercle circonscrit à la forme, centré sur son point de pose
+/// (ADR-0014). Deux valeurs par mode : « le long » (pas X de la grille, pas
+/// le long d'une rangée des hachures, espacement le long d'une spirale, d'un
+/// anneau ou d'un chemin, espacement de l'aléatoire, de Fibonacci, écart
+/// entre anneaux des rayons) et « entre » les lignes (pas Y de la grille
+/// carrée ou décalée, pas des rangées des hachures, écart entre spires
+/// d'Archimède, entre anneaux concentriques, entre rangées d'un chemin).
+/// Les distances « le long » des dispositions qui suivent le canal
+/// Espacement prennent la taille locale (canal Taille au point) ; les
+/// autres, la taille de base. Dans les deux modes liés, le canal Espacement
+/// est inactif.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PitchLink {
+    pub mode: PitchMode,
+    /// Facteur le long (Proportionnel), > 0.
+    pub factor: f64,
+    /// Facteur entre les lignes (Proportionnel), > 0.
+    pub factor_across: f64,
+    /// Écart le long (Écart constant, mm), ≥ 0.
+    pub gap: f64,
+    /// Écart entre les lignes (Écart constant, mm), ≥ 0.
+    pub gap_across: f64,
+}
+
+impl Default for PitchLink {
+    fn default() -> Self {
+        Self {
+            mode: PitchMode::Free,
+            factor: 1.5,
+            factor_across: 1.5,
+            gap: 1.5,
+            gap_across: 1.5,
+        }
+    }
+}
+
+impl PitchLink {
+    pub fn is_linked(&self) -> bool {
+        self.mode != PitchMode::Free
+    }
+
+    /// Pas le long pour une taille de référence `d` (mode lié).
+    pub fn along(&self, d: f64) -> f64 {
+        match self.mode {
+            PitchMode::Proportional => self.factor * d,
+            PitchMode::Gap | PitchMode::Free => d + self.gap,
+        }
+    }
+
+    /// Pas entre les lignes pour une taille de référence `d` (mode lié).
+    pub fn across(&self, d: f64) -> f64 {
+        match self.mode {
+            PitchMode::Proportional => self.factor_across * d,
+            PitchMode::Gap | PitchMode::Free => d + self.gap_across,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GridPattern {
@@ -350,6 +460,9 @@ pub struct Grid {
     /// Ondulation des rangées ou des colonnes, absente par défaut.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wave: Option<GridWave>,
+    /// Pas lié à la taille des perforations (libre par défaut).
+    #[serde(skip_serializing_if = "is_default")]
+    pub pitch_link: PitchLink,
 }
 
 /// Lignes de la grille qui ondulent.
@@ -458,6 +571,7 @@ impl Default for Grid {
             col_twist: 0.0,
             alternate: None,
             wave: None,
+            pitch_link: PitchLink::default(),
         }
     }
 }
@@ -470,6 +584,9 @@ pub struct Random {
     /// Distance minimale entre deux centres (mm), valeur de base du canal Espacement.
     pub spacing: f64,
     pub seed: u64,
+    /// Pas lié à la taille des perforations (libre par défaut).
+    #[serde(skip_serializing_if = "is_default")]
+    pub pitch_link: PitchLink,
 }
 
 impl Default for Random {
@@ -477,6 +594,7 @@ impl Default for Random {
         Self {
             spacing: 8.0,
             seed: 1,
+            pitch_link: PitchLink::default(),
         }
     }
 }
@@ -527,6 +645,9 @@ pub struct Spiral {
     pub offset_y: f64,
     /// Formes orientées selon la tangente.
     pub orient: bool,
+    /// Pas lié à la taille des perforations (libre par défaut).
+    #[serde(skip_serializing_if = "is_default")]
+    pub pitch_link: PitchLink,
 }
 
 impl Default for Spiral {
@@ -542,6 +663,7 @@ impl Default for Spiral {
             offset_x: 0.0,
             offset_y: 0.0,
             orient: true,
+            pitch_link: PitchLink::default(),
         }
     }
 }
@@ -565,6 +687,9 @@ pub struct Concentric {
     /// Anneaux polygonaux (absents : cercles).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub polygon: Option<RingPolygon>,
+    /// Pas lié à la taille des perforations (libre par défaut).
+    #[serde(skip_serializing_if = "is_default")]
+    pub pitch_link: PitchLink,
 }
 
 /// Anneaux polygonaux réguliers : le rayon d'un anneau est son apothème
@@ -605,6 +730,7 @@ impl Default for Concentric {
             offset_y: 0.0,
             orient: true,
             polygon: None,
+            pitch_link: PitchLink::default(),
         }
     }
 }
@@ -622,6 +748,9 @@ pub struct Fibonacci {
     pub offset_y: f64,
     /// Formes orientées vers le centre.
     pub orient: bool,
+    /// Pas lié à la taille des perforations (libre par défaut).
+    #[serde(skip_serializing_if = "is_default")]
+    pub pitch_link: PitchLink,
 }
 
 pub const GOLDEN_ANGLE_DEG: f64 = 137.507_764_050_037_85;
@@ -634,6 +763,7 @@ impl Default for Fibonacci {
             offset_x: 0.0,
             offset_y: 0.0,
             orient: false,
+            pitch_link: PitchLink::default(),
         }
     }
 }
@@ -654,6 +784,9 @@ pub struct CrossHatch {
     pub cross: f64,
     pub offset_x: f64,
     pub offset_y: f64,
+    /// Pas lié à la taille des perforations (libre par défaut).
+    #[serde(skip_serializing_if = "is_default")]
+    pub pitch_link: PitchLink,
 }
 
 impl Default for CrossHatch {
@@ -665,6 +798,7 @@ impl Default for CrossHatch {
             cross: 90.0,
             offset_x: 0.0,
             offset_y: 0.0,
+            pitch_link: PitchLink::default(),
         }
     }
 }
@@ -682,6 +816,9 @@ pub struct PathLayout {
     pub row_gap: f64,
     /// Formes orientées selon le tracé.
     pub orient: bool,
+    /// Pas lié à la taille des perforations (libre par défaut).
+    #[serde(skip_serializing_if = "is_default")]
+    pub pitch_link: PitchLink,
 }
 
 /// Voronoï : cellules autour de germes Poisson-disc (densité du canal
@@ -808,6 +945,9 @@ pub struct Polar {
     pub orient: PolarOrient,
     pub offset_x: f64,
     pub offset_y: f64,
+    /// Pas lié à la taille des perforations (libre par défaut).
+    #[serde(skip_serializing_if = "is_default")]
+    pub pitch_link: PitchLink,
 }
 
 impl Default for Polar {
@@ -821,6 +961,7 @@ impl Default for Polar {
             orient: PolarOrient::Radial,
             offset_x: 0.0,
             offset_y: 0.0,
+            pitch_link: PitchLink::default(),
         }
     }
 }
@@ -889,6 +1030,7 @@ impl Default for PathLayout {
             rows: 1,
             row_gap: 8.0,
             orient: true,
+            pitch_link: PitchLink::default(),
         }
     }
 }
@@ -1563,6 +1705,46 @@ mod tests {
         }
         let g = Layout::Grid(Grid::default());
         assert!(!serde_json::to_string(&g).unwrap().contains("wave"));
+    }
+
+    #[test]
+    fn v5_layouts_read_with_a_free_pitch_and_linked_pitch_roundtrips() {
+        // Dispositions écrites par FabVents 1.0 (format 5) : pas libre.
+        for json in [
+            r#"{"mode":"grid","pattern":"square","pitch_x":7.0,"pitch_y":9.0,"angle":0.0,"offset_x":0.0,"offset_y":0.0,"row_twist":0.0,"col_twist":0.0}"#,
+            r#"{"mode":"random","spacing":6.0,"seed":3}"#,
+            r#"{"mode":"fibonacci","spacing":6.0,"divergence":137.0,"offset_x":0.0,"offset_y":0.0,"orient":false}"#,
+            r#"{"mode":"cross_hatch","line_spacing":10.0,"step":8.0,"angle":45.0,"cross":90.0,"offset_x":0.0,"offset_y":0.0}"#,
+            r#"{"mode":"path","paths":[],"spacing":8.0,"rows":2,"row_gap":5.0,"orient":true}"#,
+        ] {
+            let l: Layout = serde_json::from_str(json).unwrap();
+            assert_eq!(l.pitch_link(), Some(&PitchLink::default()));
+            assert_eq!(l.linked_pitch(), None);
+            assert_eq!(serde_json::to_string(&l).unwrap(), json);
+        }
+        let linked = Layout::Polar(Polar {
+            pitch_link: PitchLink {
+                mode: PitchMode::Gap,
+                gap: 2.0,
+                ..PitchLink::default()
+            },
+            ..Polar::default()
+        });
+        let json = serde_json::to_string(&linked).unwrap();
+        assert!(json.contains(r#""pitch_link":{"mode":"gap""#), "{json}");
+        let back: Layout = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, linked);
+        assert_eq!(back.linked_pitch().unwrap().along(5.0), 7.0);
+        // Valeurs partielles : les autres prennent leur défaut.
+        let l: Layout = serde_json::from_str(
+            r#"{"mode":"random","spacing":6.0,"seed":3,"pitch_link":{"mode":"proportional","factor":2}}"#,
+        )
+        .unwrap();
+        let link = l.linked_pitch().unwrap();
+        assert_eq!((link.along(4.0), link.across(4.0)), (8.0, 6.0));
+        // Les dispositions qui règlent leur nervure n'ont pas de mode de pas.
+        assert_eq!(Layout::Mesh(Mesh::default()).pitch_link(), None);
+        assert_eq!(Layout::Voronoi(Voronoi::default()).pitch_link(), None);
     }
 
     #[test]

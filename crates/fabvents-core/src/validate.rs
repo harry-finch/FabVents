@@ -7,7 +7,7 @@ use crate::issue::Issue;
 use crate::noise::MAX_OCTAVES;
 use crate::project::{
     Curve, CustomShape, FeatureShape, Geometry, GridPattern, Influence, LayerRole, Layout, Outline,
-    Project, ShapeKind, SpiralKind, SpiralSpacing, Symmetry, Zone,
+    PitchMode, Project, ShapeKind, SpiralKind, SpiralSpacing, Symmetry, Zone,
 };
 use crate::raster::Luma;
 
@@ -244,6 +244,36 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             }
             for (i, c) in l.paths.iter().enumerate() {
                 curve(c, &format!("layout.paths.{i}"), &mut out);
+            }
+        }
+    }
+
+    // Pas lié à la taille : facteur > 0, écart ≥ 0 (la valeur « entre les
+    // lignes » seulement si la disposition en a une).
+    if let Some(link) = p.layout.pitch_link() {
+        let across = match &p.layout {
+            Layout::Grid(g) => g.pattern != GridPattern::Hexagonal,
+            Layout::Spiral(l) => l.kind == SpiralKind::Archimedean,
+            Layout::CrossHatch(_) | Layout::Concentric(_) | Layout::Path(_) => true,
+            _ => false,
+        };
+        match link.mode {
+            PitchMode::Free => {}
+            PitchMode::Proportional => {
+                positive(link.factor, "layout.pitch_link.factor", &mut out);
+                if across {
+                    positive(
+                        link.factor_across,
+                        "layout.pitch_link.factor_across",
+                        &mut out,
+                    );
+                }
+            }
+            PitchMode::Gap => {
+                non_negative(link.gap, "layout.pitch_link.gap", &mut out);
+                if across {
+                    non_negative(link.gap_across, "layout.pitch_link.gap_across", &mut out);
+                }
             }
         }
     }
@@ -834,6 +864,75 @@ mod tests {
             .into_iter()
             .map(|i| (i.code, i.field))
             .collect()
+    }
+
+    #[test]
+    fn linked_pitch_values_are_checked_only_in_their_mode() {
+        use crate::project::{PitchLink, PitchMode, Random};
+        let grid = |mode, factor: f64, gap: f64, pattern| {
+            Layout::Grid(Grid {
+                pattern,
+                pitch_link: PitchLink {
+                    mode,
+                    factor,
+                    factor_across: factor,
+                    gap,
+                    gap_across: gap,
+                },
+                ..Grid::default()
+            })
+        };
+        let err = |code, field: &str| vec![(code, Some(field.to_string()))];
+        use GridPattern::{Hexagonal, Square};
+        // Valeurs hors domaine d'un autre mode : rien.
+        assert_eq!(
+            layout_errors(grid(PitchMode::Free, 0.0, -1.0, Square)),
+            vec![]
+        );
+        assert_eq!(
+            layout_errors(grid(PitchMode::Gap, -1.0, 0.0, Square)),
+            vec![]
+        );
+        assert_eq!(
+            layout_errors(grid(PitchMode::Proportional, 1.0, -1.0, Square)),
+            vec![]
+        );
+        // Facteur ≤ 0, écart < 0 : erreurs ; la valeur « entre » seulement
+        // si la disposition en a une (pas en hexagonal).
+        assert_eq!(
+            layout_errors(grid(PitchMode::Proportional, 0.0, 1.0, Hexagonal)),
+            err("value.must_be_positive", "layout.pitch_link.factor")
+        );
+        assert_eq!(
+            layout_errors(grid(PitchMode::Proportional, -2.0, 1.0, Square)),
+            vec![
+                (
+                    "value.must_be_positive",
+                    Some("layout.pitch_link.factor".into())
+                ),
+                (
+                    "value.must_be_positive",
+                    Some("layout.pitch_link.factor_across".into())
+                )
+            ]
+        );
+        assert_eq!(
+            layout_errors(grid(PitchMode::Gap, 1.0, -0.5, Hexagonal)),
+            err("value.must_be_non_negative", "layout.pitch_link.gap")
+        );
+        let random = Layout::Random(Random {
+            pitch_link: PitchLink {
+                mode: PitchMode::Gap,
+                gap: f64::NAN,
+                gap_across: -1.0,
+                ..PitchLink::default()
+            },
+            ..Random::default()
+        });
+        assert_eq!(
+            layout_errors(random),
+            err("value.must_be_non_negative", "layout.pitch_link.gap")
+        );
     }
 
     #[test]

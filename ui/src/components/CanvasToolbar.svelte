@@ -8,7 +8,7 @@
   import { tip } from '../lib/tip';
   import { pct } from '../lib/format';
   import { pickImage } from '../lib/files';
-  import type { Tab, Tool } from '../lib/types';
+  import { pitchLinked, type Tab, type Tool } from '../lib/types';
 
   const TOOLS: { id: Tool; icon: typeof Hand; key: string }[] = [
     { id: 'select', icon: MousePointer2, key: 'V' },
@@ -83,7 +83,8 @@
         role="tab"
         aria-selected={store.tab === tab}
         class:on={store.tab === tab}
-        use:tip={`${t(`channels.hint.${tab}`)} (${KEYS[tab]})`}
+        class:inactive={tab === 'spacing' && pitchLinked(store.p.layout)}
+        use:tip={`${tab === 'spacing' && pitchLinked(store.p.layout) ? t('channels.spacingLinkedTab') : t(`channels.hint.${tab}`)} (${KEYS[tab]})`}
         onclick={() => store.setTab(tab)}
       >
         {t(`channels.${tab}`)}
@@ -191,6 +192,13 @@
   .channels button.on {
     color: var(--text-primary);
     border-bottom-color: var(--accent);
+  }
+
+  /* Canal sans effet (Espacement quand le pas suit la taille) : gardé
+     pour ses contrôleurs, atténué. */
+  .channels button.inactive,
+  .channels button.inactive.on {
+    color: var(--text-disabled);
   }
 
   .count {

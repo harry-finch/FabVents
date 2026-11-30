@@ -34,7 +34,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Spirale qui s'ouvre de plus en plus vite, avec un espacement autosimilaire possible, et anneaux carrés, hexagonaux ou polygonaux.
 9. **[R-030 Grille ondulée](roadmap/items/R-030-grille-ondulee.md)** · En cours · jalon v1.1
    Les rangées de la grille suivent une sinusoïde (amplitude, longueur d'onde, déphasage), à pas constant le long de la vague.
-10. **[R-031 Pas lié à la taille (proportionnel ou écart constant)](roadmap/items/R-031-pas-lie-a-la-taille-proportionnel-ou-ecart.md)** · Spécifiée · jalon v1.1
+10. **[R-031 Pas lié à la taille (proportionnel ou écart constant)](roadmap/items/R-031-pas-lie-a-la-taille-proportionnel-ou-ecart.md)** · En cours · jalon v1.1
    Le pas suit la taille des trous, en facteur ou avec une nervure constante, pour garder les proportions quand la taille change.
 11. **[R-021 Disposition Labyrinthe de Turing](roadmap/items/R-021-disposition-labyrinthe-de-turing.md)** · Spécifiée · jalon v1.2
    Labyrinthes, empreintes et bandes par réaction-diffusion, orientés et mis à l'échelle localement par les contrôleurs.

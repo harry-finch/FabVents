@@ -36,10 +36,11 @@ import {
   baseAngle,
   baseSize,
   followsAngle,
+  isLinkable,
   shapesHoles,
 } from './types';
 import type { UnitSystem } from './format';
-import { fmtLen, pct } from './format';
+import { fmtLen, num, pct } from './format';
 
 const PROJECT_KEY = 'fabvents.project.v1';
 const PREFS_KEY = 'fabvents.prefs.v1';
@@ -649,8 +650,9 @@ class Store {
       const r = JSON.parse(await this.engine.solve(JSON.stringify(this.project), target, param));
       this.#push(this.#snapshot());
       this.#replace(JSON.stringify(r.project));
-      const s = r.solution as { value: number; open_ratio: number; reached: boolean };
-      const value = fmtLen(s.value, this.units, 2);
+      const s = r.solution as { value: number; open_ratio: number; reached: boolean; factor?: boolean };
+      // Pas proportionnel : le solveur règle un facteur, pas une longueur.
+      const value = s.factor ? `${num(s.value, 2)} ×` : fmtLen(s.value, this.units, 2);
       this.toast(t(s.reached ? 'solve.reached' : 'solve.closest', { ratio: pct(s.open_ratio, 1), value, target: pct(target, 1) }));
     } catch (e) {
       const code = e instanceof Error ? e.message : '';
@@ -741,8 +743,11 @@ class Store {
       flow: { mode: 'flow', spacing: s, angle: 0, width: Math.max(1, Math.round(s * 4) / 10), ends: 'round' },
       script: { mode: 'script', source: this.engine.scriptExample, params: {}, seed: 1 },
     };
+    // Le mode de pas suit d'une disposition qui pose des formes à l'autre.
+    const target = next[mode];
+    if (isLinkable(cur) && cur.pitch_link && isLinkable(target)) target.pitch_link = $state.snapshot(cur.pitch_link);
     this.edit((p) => {
-      p.layout = next[mode];
+      p.layout = target;
     });
     this.#checkTab();
     if (this.selection?.kind === 'path') this.select(null);
@@ -799,6 +804,9 @@ class Store {
         if (s) f.shape = s;
       }
       const l = p.layout;
+      // Le mode de pas et ses valeurs (facteur, écart) ne changent pas : un
+      // facteur suit la taille d'elle-même, un écart est une nervure de
+      // fabrication (préréglages, EXP-10).
       if (l.mode === 'path') {
         l.paths = l.paths.map((c) => {
           const g = scaleGeometry(curveGeometry(c), kx, ky, k, all) as Extract<CtrlGeometry, { type: 'curve' }>;

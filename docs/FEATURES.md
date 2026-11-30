@@ -23,6 +23,7 @@ Périmètre fonctionnel de FabVents, établi à partir de l'inventaire des fonct
 | LAY-13 | Alternance de la grille (carrée, hexagonale, quinconce) : damier, une rangée ou une colonne sur deux ; rotation alternée (ajoutée à la rotation de base, aux torsions et au canal Angle) et décalage alterné dans le repère de la grille ; vannerie de fentes, triangles alternés (bouton « Paver des triangles » : grille carrée en damier, nervure égale) | v1.1 | fait |
 | LAY-14 | Maillage (nid d'abeille à nervure réglée) : cellules hexagonales, carrées, triangulaires alternées ou en losange (angle aigu 30 à 90°) ; pas = diamètre du cercle inscrit nervure comprise, nervure (canal Taille, constante sur chaque côté), congé (canal Forme jusqu'au cercle inscrit ; au-delà, avertissement `layout.fillet_limited` et cercle inscrit), angle, décalage ; canaux Espacement et Angle sans effet ; modes de bord ; contours exacts (SVG, DXF, STEP) ; solveur sur la nervure ou le pas (ADR-0009) | v1.1 | fait |
 | LAY-15 | Rayons (réseau polaire) : N rayons (2 à 360), nombre fixe ou doublé (écart le long de l'anneau entre une et deux fois celui du premier anneau, nouvelles perforations au milieu des rayons), pas des anneaux (canal Espacement, moyenne sur l'anneau), rayon de départ (0 : perforation au centre), torsion par anneau, orientation aucune / radiale / tangentielle, décalage | v1.1 | fait |
+| LAY-16 | **Pas lié à la taille** (grille, y compris ondulée et alternée, hachures, aléatoire, spirales, anneaux circulaires et polygonaux, Fibonacci, chemin, rayons) : mode **Libre** (mm, par défaut), **Proportionnel** (pas = facteur × taille) ou **Écart constant** (pas = taille + écart : nervure constante) ; taille de référence = diamètre du cercle circonscrit à la forme ; valeurs « le long » et « entre les lignes » (pas X / Y de la grille, rangées des hachures, spires, anneaux, rangées d'un chemin) ; grille, hachures et distances entre lignes suivent la taille de base, les espacements des dispositions à espacement libre la taille locale (canal Taille au point ; un dégradé de taille écarte les perforations de lui-même) ; canal Espacement inactif dans les modes liés (onglet atténué, note dans les panneaux) ; facteur ≤ 0 ou écart < 0 → erreur ; le solveur règle le facteur ou l'écart, la taille est refusée en Proportionnel (`solve.size_proportional`) ; préréglages : mode et valeurs gardés (ADR-0014) | v1.1 | fait |
 
 ## Contrôleurs et canaux (FLD)
 
@@ -86,7 +87,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | FAB-03 | *Ajout* : trous trop petits supprimés et comptés (jamais en silence) | v0.1 | fait |
 | FAB-04 | Chevauchements détectés et signalés | v0.1 | fait |
 | FAB-05 | Taux d'ouverture exact (booléens) avec chevauchements et découpe | v0.3 | fait |
-| FAB-06 | Solveur de taux d'ouverture cible (dichotomie) ; nervure ou pas du maillage (v1.1) | v0.7 | fait |
+| FAB-06 | Solveur de taux d'ouverture cible (dichotomie) ; nervure ou pas du maillage (v1.1) ; facteur ou écart du pas lié à la taille (LAY-16, v1.1) | v0.7 | fait |
 
 ## Exports et fichiers (EXP)
 
@@ -101,7 +102,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | EXP-07 | STEP : découpage en dalles (ZIP ou assemblage) | v0.4 | fait |
 | EXP-08 | STEP : angle de dépouille avec validation | v0.4 | fait |
 | EXP-09 | DXF : arcs exacts (*bulge*), simplification RDP (découpes et congés, tous les exports) | v0.4 | fait |
-| EXP-10 | Préréglages : bibliothèque locale, adaptation aux proportions | v0.7 | fait |
+| EXP-10 | Préréglages : bibliothèque locale, adaptation aux proportions (le mode de pas et ses valeurs sont gardés, v1.1) | v0.7 | fait |
 | EXP-11 | Wrap : projection sur une face 3D courbe | — | hors périmètre |
 
 ## Canevas et ergonomie (UX)

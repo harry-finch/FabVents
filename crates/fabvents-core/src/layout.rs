@@ -1,6 +1,8 @@
-//! Dispositions : placement des germes (centres des perforations), sans
-//! connaître la forme. Les dispositions à espacement libre (aléatoire,
-//! spirale, concentrique, Fibonacci, chemin) suivent le canal Espacement.
+//! Dispositions : placement des germes (centres des perforations). Les
+//! dispositions à espacement libre (aléatoire, spirale, concentrique,
+//! Fibonacci, chemin, rayons) suivent le canal Espacement. Elles ne
+//! connaissent la forme que si le pas est lié à la taille (R-031,
+//! [`SizeRef`]) : le pas suit alors la taille de référence des perforations.
 
 use crate::curve::{densify, flatten, offset, place_along, place_from_start};
 use crate::field::{ChannelField, Field};
@@ -8,10 +10,11 @@ use crate::geom::{Vec2, DEG};
 use crate::issue::{Issue, Severity};
 use crate::project::{
     AlternateMode, Channel, Concentric, CrossHatch, Feature, Fibonacci, Flow, Grid, GridPattern,
-    GridWave, Layout, Mesh, MeshCell, PathLayout, Plate, Polar, PolarCount, PolarOrient, Random,
-    RingPolygon, Spiral, SpiralKind, SpiralSpacing, Voronoi, WaveAxis,
+    GridWave, Layout, Mesh, MeshCell, PathLayout, PitchLink, PitchMode, Plate, Polar, PolarCount,
+    PolarOrient, Random, RingPolygon, Shape, Spiral, SpiralKind, SpiralSpacing, Voronoi, WaveAxis,
 };
 use crate::rng::Rng;
+use crate::shape::PreparedShape;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
 /// Nombre maximal de positions candidates explorées par une disposition.
@@ -44,19 +47,154 @@ pub struct Seeds {
 }
 
 pub fn seeds(layout: &Layout, plate: &Plate, spacing: &ChannelField) -> Result<Vec<Seed>, Issue> {
-    Ok(layout_seeds(layout, plate, &[], spacing, &Field::new(&[]))?.seeds)
+    Ok(layout_seeds(layout, plate, &[], spacing, &Field::new(&[]), None)?.seeds)
+}
+
+/// Taille des perforations vue par une disposition dont le pas est lié à
+/// la taille (R-031) : mode de pas, canaux Taille et Forme, forme préparée.
+/// La taille de référence d'une perforation est le diamètre de son cercle
+/// circonscrit ([`PreparedShape::reference_diameter`], ADR-0014), à la
+/// taille et au morphing lus au germe, comme pour la perforation elle-même.
+pub struct SizeRef<'a> {
+    pub link: PitchLink,
+    size: ChannelField<'a>,
+    morph: ChannelField<'a>,
+    /// Taille de base (valeur de base du canal Taille).
+    base: f64,
+    morphing: bool,
+    shape: PreparedShape,
+    /// Diamètre de référence par mm de taille, s'il y est proportionnel.
+    ratio: Option<f64>,
+}
+
+impl<'a> SizeRef<'a> {
+    /// `field` : contrôleurs des canaux Taille et Forme.
+    pub fn new(link: &PitchLink, shape: &Shape, field: &'a Field<'_>) -> Self {
+        let prepared = PreparedShape::new(shape);
+        Self {
+            link: link.clone(),
+            size: field.channel(Channel::Size),
+            morph: field.channel(Channel::Morph),
+            base: shape.size,
+            morphing: shape.morph.is_some(),
+            ratio: prepared.reference_ratio(),
+            shape: prepared,
+        }
+    }
+
+    fn diameter(&self, size: f64, morph: f64) -> f64 {
+        if size.is_nan() || size <= 0.0 {
+            return 0.0;
+        }
+        match self.ratio {
+            Some(k) => k * size,
+            None => self.shape.reference_diameter(size, morph),
+        }
+    }
+
+    /// Taille de référence à la taille de base (grille, hachures, distances
+    /// entre les lignes).
+    pub fn base_diameter(&self) -> f64 {
+        self.diameter(self.base, 0.0)
+    }
+
+    /// Taille de référence locale : canal Taille (et Forme) au point `p`.
+    pub fn at(&self, p: Vec2) -> f64 {
+        let morph = if self.morphing {
+            self.morph.value(0.0, p).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.diameter(self.size.value(self.base, p), morph)
+    }
+
+    /// Plus petite et plus grande taille de référence que le canal Taille
+    /// peut donner. Avec un morphing ou une forme dont les calques
+    /// répondent différemment à la taille, le diamètre n'est pas
+    /// proportionnel à la taille : on l'échantillonne entre les bornes (le
+    /// cercle circonscrit d'un mélange de deux contours est au plus celui
+    /// du plus grand des deux).
+    fn range(&self) -> (f64, f64) {
+        let (lo, hi) = self.size.bounds(self.base);
+        if self.ratio.is_some() {
+            return (self.diameter(lo, 0.0), self.diameter(hi, 0.0));
+        }
+        let morphs: &[f64] = if self.morphing { &[0.0, 1.0] } else { &[0.0] };
+        let (mut dlo, mut dhi) = (f64::INFINITY, 0.0f64);
+        const SAMPLES: usize = 8;
+        for i in 0..=SAMPLES {
+            let size = lo + (hi - lo) * i as f64 / SAMPLES as f64;
+            for &m in morphs {
+                let d = self.diameter(size, m);
+                dlo = dlo.min(d);
+                dhi = dhi.max(d);
+            }
+        }
+        (dlo, dhi)
+    }
+
+    /// Disposition dont les pas réglés par la taille de base (pas de la
+    /// grille et des hachures, distances entre les lignes) sont remplacés
+    /// par ceux du mode de pas. Les espacements locaux passent par
+    /// [`local_spacing`].
+    pub fn resolve(&self, layout: &Layout) -> Layout {
+        let d = self.base_diameter();
+        let (along, across) = (self.link.along(d), self.link.across(d));
+        let mut out = layout.clone();
+        match &mut out {
+            Layout::Grid(g) => {
+                g.pitch_x = along;
+                g.pitch_y = across;
+            }
+            Layout::CrossHatch(c) => {
+                c.step = along;
+                c.line_spacing = across;
+            }
+            Layout::Spiral(s) => s.pitch = across,
+            Layout::Concentric(c) => c.pitch = across,
+            Layout::Path(p) => p.row_gap = across,
+            _ => {}
+        }
+        out
+    }
+
+    /// Champ du réglage qui fixe le pas, pour les messages.
+    fn field(&self, across: bool) -> &'static str {
+        match (self.link.mode, across) {
+            (PitchMode::Proportional, false) => "layout.pitch_link.factor",
+            (PitchMode::Proportional, true) => "layout.pitch_link.factor_across",
+            (_, false) => "layout.pitch_link.gap",
+            (_, true) => "layout.pitch_link.gap_across",
+        }
+    }
 }
 
 /// Germes et contours imposés. `spacing` : canal Espacement ; `field` :
 /// tous les contrôleurs (les lignes fluides suivent aussi les canaux Angle
-/// et Taille) ; `features` : trous de fixation que contournent les lignes.
+/// et Taille) ; `features` : trous de fixation que contournent les lignes ;
+/// `size` : taille des perforations quand le pas y est lié (le canal
+/// Espacement est alors inactif).
 pub fn layout_seeds(
     layout: &Layout,
     plate: &Plate,
     features: &[Feature],
     spacing: &ChannelField,
     field: &Field,
+    size: Option<&SizeRef>,
 ) -> Result<Seeds, Issue> {
+    let size = size.filter(|_| layout.linked_pitch().is_some());
+    let resolved;
+    let layout = match size {
+        Some(s) => {
+            resolved = s.resolve(layout);
+            &resolved
+        }
+        None => layout,
+    };
+    let sp = Spacing {
+        field: spacing,
+        size,
+    };
     let raw = match layout {
         Layout::Voronoi(v) => return voronoi(v, plate, spacing),
         Layout::Mesh(m) => return mesh(m, plate),
@@ -69,20 +207,21 @@ pub fn layout_seeds(
                 sliders: r.sliders,
             });
         }
-        Layout::CrossHatch(c) => cross_hatch(c, plate)?,
-        Layout::Random(r) => random(r, plate, spacing)?,
-        Layout::Spiral(s) => spiral(s, plate, spacing)?,
-        Layout::Concentric(c) => concentric(c, plate, spacing)?,
-        Layout::Polar(r) => polar(r, plate, spacing)?,
-        Layout::Fibonacci(f) => fibonacci(f, plate, spacing)?,
-        Layout::Path(p) => path(p, spacing)?,
+        Layout::CrossHatch(c) => cross_hatch(c, plate),
+        Layout::Random(r) => random(r, plate, &sp),
+        Layout::Spiral(s) => spiral(s, plate, &sp),
+        Layout::Concentric(c) => concentric(c, plate, &sp),
+        Layout::Polar(r) => polar(r, plate, &sp),
+        Layout::Fibonacci(f) => fibonacci(f, plate, &sp),
+        Layout::Path(p) => path(p, &sp),
         Layout::Grid(g) => {
             return Ok(Seeds {
-                seeds: grid(g, plate)?,
+                seeds: grid(g, plate).map_err(|e| sp.blame(e, layout))?,
                 ..Seeds::default()
             })
         }
     };
+    let raw = raw.map_err(|e| sp.blame(e, layout))?;
     Ok(Seeds {
         seeds: inside_extent(raw, plate),
         ..Seeds::default()
@@ -96,6 +235,7 @@ fn voronoi(v: &Voronoi, plate: &Plate, field: &ChannelField) -> Result<Seeds, Is
     let rnd = Random {
         spacing: v.spacing,
         seed: v.seed,
+        ..Random::default()
     };
     let (sp, lo_s, _) = spacing_fn(field, v.spacing);
     let area = plate.perforable();
@@ -111,7 +251,7 @@ fn voronoi(v: &Voronoi, plate: &Plate, field: &ChannelField) -> Result<Seeds, Is
         return Ok(Seeds::default());
     }
     let inside = |p: &Vec2| p.x >= lo.x && p.y >= lo.y && p.x <= hi.x && p.y <= hi.y;
-    let mut pts: Vec<Vec2> = random(&rnd, plate, field)?
+    let mut pts: Vec<Vec2> = random(&rnd, plate, &Spacing { field, size: None })?
         .into_iter()
         .map(|s| s.pos)
         .filter(inside)
@@ -327,6 +467,55 @@ fn spacing_fn<'a>(field: &'a ChannelField, base: f64) -> (impl Fn(Vec2) -> f64 +
     (move |p: Vec2| field.value(base, p).clamp(lo, hi), lo, hi)
 }
 
+/// Espacement local d'une disposition qui suit le canal Espacement : ce
+/// canal en pas libre, sinon le pas « le long » du mode de pas à la taille
+/// de référence locale.
+struct Spacing<'a, 'b> {
+    field: &'a ChannelField<'b>,
+    size: Option<&'a SizeRef<'b>>,
+}
+
+type LocalSpacing<'a> = (Box<dyn Fn(Vec2) -> f64 + 'a>, f64, f64);
+
+impl<'a> Spacing<'a, '_> {
+    /// Fonction d'espacement local et ses bornes `[lo, hi]` ; `base` :
+    /// espacement de base de la disposition (pas libre).
+    fn local(&self, base: f64) -> LocalSpacing<'a> {
+        match self.size {
+            Some(s) => {
+                let (dlo, dhi) = s.range();
+                let lo = s.link.along(dlo).max(MIN_SPACING);
+                let hi = s.link.along(dhi).max(lo);
+                (
+                    Box::new(move |p: Vec2| s.link.along(s.at(p)).clamp(lo, hi)),
+                    lo,
+                    hi,
+                )
+            }
+            None => {
+                let (f, lo, hi) = spacing_fn(self.field, base);
+                (Box::new(f), lo, hi)
+            }
+        }
+    }
+
+    /// Message « trop de perforations » rapporté au réglage du mode de pas
+    /// quand le pas est lié.
+    fn blame(&self, mut e: Issue, layout: &Layout) -> Issue {
+        let Some(s) = self.size else { return e };
+        let across = match e.field.as_deref().unwrap_or_default() {
+            "layout.spacing" | "layout.pitch_x" | "layout.step" => false,
+            "layout.pitch_y" | "layout.line_spacing" | "layout.row_gap" => true,
+            // Écart entre anneaux des rayons : réglé « le long » (seul pas).
+            "layout.pitch" => !matches!(layout, Layout::Polar(_)),
+            // Croissance de la spirale logarithmique : pas un pas.
+            _ => return e,
+        };
+        e.field = Some(s.field(across).to_string());
+        e
+    }
+}
+
 fn along(
     pts: &[Vec2],
     closed: bool,
@@ -348,8 +537,8 @@ fn along(
 
 /// Poisson-disc à rayon variable (Bridson généralisé) : deux points restent
 /// au moins à la moyenne de leurs espacements locaux.
-fn random(r: &Random, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, Issue> {
-    let (spacing, lo, hi) = spacing_fn(field, r.spacing);
+fn random(r: &Random, plate: &Plate, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
+    let (spacing, lo, hi) = sp.local(r.spacing);
     let ext = plate.extent();
     let cell = lo * FRAC_1_SQRT_2;
     let (gw, gh) = ((ext.x / cell).ceil() + 1.0, (ext.y / cell).ceil() + 1.0);
@@ -453,8 +642,8 @@ pub(crate) fn spiral_radius(s: &Spiral, theta: f64) -> f64 {
 
 /// Spirale d'Archimède ou logarithmique. Espacement proportionnel : le
 /// canal Espacement est multiplié par `rayon / départ`.
-fn spiral(s: &Spiral, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, Issue> {
-    let (spacing, lo, hi) = spacing_fn(field, s.spacing);
+fn spiral(s: &Spiral, plate: &Plate, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
+    let (spacing, lo, hi) = sp.local(s.spacing);
     let (o, reach) = center_and_reach(plate, s.offset_x, s.offset_y, hi);
     let pts = match s.kind {
         SpiralKind::Archimedean => archimedean(s, o, reach, lo)?,
@@ -536,11 +725,11 @@ fn archimedean(s: &Spiral, o: Vec2, reach: f64, lo: f64) -> Result<Vec<Vec2>, Is
 }
 
 /// Anneaux `r = départ + k · pas`, chacun tourné de `k · phase`.
-fn concentric(c: &Concentric, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, Issue> {
+fn concentric(c: &Concentric, plate: &Plate, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
     if let Some(poly) = &c.polygon {
-        return polygon_rings(c, poly, plate, field);
+        return polygon_rings(c, poly, plate, sp);
     }
-    let (spacing, lo, hi) = spacing_fn(field, c.spacing);
+    let (spacing, lo, hi) = sp.local(c.spacing);
     let (o, reach) = center_and_reach(plate, c.offset_x, c.offset_y, hi);
     let ds = (lo / 4.0).max(0.25);
     let rings = ((reach - c.start) / c.pitch).floor().max(0.0) as usize + 1;
@@ -597,9 +786,9 @@ fn polygon_rings(
     c: &Concentric,
     poly: &RingPolygon,
     plate: &Plate,
-    field: &ChannelField,
+    sp: &Spacing,
 ) -> Result<Vec<Seed>, Issue> {
-    let (spacing, lo, hi) = spacing_fn(field, c.spacing);
+    let (spacing, lo, hi) = sp.local(c.spacing);
     let (o, reach) = center_and_reach(plate, c.offset_x, c.offset_y, hi);
     let ds = (lo / 4.0).max(0.25);
     let n = poly.sides.max(3) as usize;
@@ -664,8 +853,8 @@ fn polygon_rings(
 /// perforations double dès que l'écart le long de l'anneau dépasse le
 /// double de celui du premier anneau (hors centre) : les nouvelles tombent
 /// au milieu des anciennes.
-fn polar(pl: &Polar, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, Issue> {
-    let (spacing, _, hi) = spacing_fn(field, pl.pitch);
+fn polar(pl: &Polar, plate: &Plate, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
+    let (spacing, _, hi) = sp.local(pl.pitch);
     let (o, reach) = center_and_reach(plate, pl.offset_x, pl.offset_y, hi);
     let mut n = pl.spokes.max(1) as usize;
     let mut first_gap: Option<f64> = None;
@@ -718,8 +907,8 @@ fn polar(pl: &Polar, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, I
 /// Phyllotaxie : le point `k` tourne de `k · divergence` et son rayon
 /// suit l'aire déjà occupée, chaque point comptant `√3/2 · espacement²`
 /// (la densité d'un pavage hexagonal du même espacement).
-fn fibonacci(f: &Fibonacci, plate: &Plate, field: &ChannelField) -> Result<Vec<Seed>, Issue> {
-    let (spacing, _, hi) = spacing_fn(field, f.spacing);
+fn fibonacci(f: &Fibonacci, plate: &Plate, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
+    let (spacing, _, hi) = sp.local(f.spacing);
     let (o, reach) = center_and_reach(plate, f.offset_x, f.offset_y, hi);
     let cell = |s: f64| 3f64.sqrt() / 2.0 * s * s;
     let mut out = Vec::new();
@@ -781,8 +970,8 @@ fn cross_hatch(c: &CrossHatch, plate: &Plate) -> Result<Vec<Seed>, Issue> {
 }
 
 /// Rangées parallèles le long des tracés.
-fn path(p: &PathLayout, field: &ChannelField) -> Result<Vec<Seed>, Issue> {
-    let (spacing, lo, _) = spacing_fn(field, p.spacing);
+fn path(p: &PathLayout, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
+    let (spacing, lo, _) = sp.local(p.spacing);
     let ds = (lo / 4.0).max(0.25);
     let rows = p.rows.max(1);
     let mut out = Vec::new();
@@ -1110,6 +1299,7 @@ mod tests {
         let l = Layout::Random(Random {
             spacing: 6.0,
             seed: 4,
+            ..Random::default()
         });
         let a = run(&l, &p, &[]);
         let b = run(&l, &p, &[]);
@@ -1122,6 +1312,7 @@ mod tests {
             &Layout::Random(Random {
                 spacing: 6.0,
                 seed: 5,
+                ..Random::default()
             }),
             &p,
             &[],
@@ -1148,6 +1339,7 @@ mod tests {
             &Layout::Random(Random {
                 spacing: 9.0,
                 seed: 1,
+                ..Random::default()
             }),
             &p,
             &[dense],
@@ -1249,6 +1441,7 @@ mod tests {
             rows: 3,
             row_gap: 6.0,
             orient: true,
+            ..PathLayout::default()
         });
         let s = run(&l, &p, &[]);
         // 80 mm à 10 mm : 9 points par rangée, 3 rangées à y = 44, 50, 56.

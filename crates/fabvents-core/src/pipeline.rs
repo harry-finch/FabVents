@@ -1,7 +1,8 @@
 //! Calcul d'un motif par étages, avec cache :
 //!
 //! ```text
-//! germes   (plaque, disposition, contrôleurs d'espacement)   ─┐
+//! germes   (plaque, disposition, contrôleurs d'espacement ;  ─┐
+//!           forme et contrôleurs de taille si le pas est lié) │
 //! trous    (germes, forme, contrôleurs, bords, zone,          │
 //!           éléments, taille mini)                            ├ recalculé seulement
 //! mesures  (trous, nervure mini)                              │ si ses entrées changent
@@ -22,7 +23,7 @@ use crate::field::Field;
 use crate::fit::{fit, Circles};
 use crate::geom::Vec2;
 use crate::issue::{Issue, Severity};
-use crate::layout::{layout_seeds, Seeds};
+use crate::layout::{layout_seeds, Seeds, SizeRef};
 use crate::metrics::{measure_with_overlaps, Metrics};
 use crate::project::{
     Channel, Controller, EdgeMode, Fabrication, Feature, FeatureShape, FlowEnds, Layout, Plate,
@@ -139,10 +140,13 @@ struct SeedsKey {
     layout: Layout,
     plate: Plate,
     /// Contrôleurs qui comptent pour les germes : canal Espacement pour les
-    /// dispositions qui le suivent, tous pour les lignes fluides.
+    /// dispositions qui le suivent, tous pour les lignes fluides ; canaux
+    /// Taille et Forme quand l'espacement est lié à la taille locale.
     spacing: Vec<Controller>,
     /// Trous de fixation que contournent les lignes fluides.
     features: Vec<Feature>,
+    /// Forme des perforations, quand le pas est lié à la taille.
+    shape: Option<Shape>,
 }
 
 #[derive(PartialEq)]
@@ -224,8 +228,25 @@ impl Pipeline {
 
         // Étage 1 : germes.
         let is_flow = matches!(p.layout, Layout::Flow(_));
+        let link = p.layout.linked_pitch();
         let spacing: Vec<Controller> = if is_flow {
             p.controllers.clone()
+        } else if link.is_some() {
+            // Pas lié : le canal Espacement est inactif ; les dispositions
+            // qui le suivent lisent la taille locale (canaux Taille et Forme).
+            if p.layout.base_spacing().is_some() {
+                p.controllers
+                    .iter()
+                    .filter(|c| c.size.is_some() || c.morph.is_some())
+                    .map(|c| Controller {
+                        spacing: None,
+                        angle: None,
+                        ..c.clone()
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            }
         } else if p.layout.base_spacing().is_some() {
             p.controllers
                 .iter()
@@ -244,15 +265,18 @@ impl Pipeline {
             } else {
                 Vec::new()
             },
+            shape: link.map(|_| p.shape.clone()),
         };
         if self.seeds_key.as_ref() != Some(&key) {
             let field = Field::new(&key.spacing);
+            let size = link.map(|l| SizeRef::new(l, &p.shape, &field));
             let result = layout_seeds(
                 &p.layout,
                 &p.plate,
                 &key.features,
                 &field.channel(Channel::Spacing),
                 &field,
+                size.as_ref(),
             );
             match result {
                 Ok(s) => {
@@ -1909,6 +1933,30 @@ mod reference_set {
         }
     }
 
+    /// Pas libre (R-031), quelles que soient les valeurs des modes liés :
+    /// la géométrie de la v1.0, et les champs du mode de pas restent hors
+    /// du fichier tant qu'ils valent leur défaut.
+    #[test]
+    fn free_pitch_mode_keeps_the_v1_0_geometry() {
+        for ((name, mut p), (_, fp, holes)) in projects().into_iter().zip(V1_0) {
+            let json = p.to_json();
+            assert!(!json.contains("pitch_link"), "{name}");
+            if let Some(l) = p.layout.pitch_link_mut() {
+                *l = PitchLink {
+                    mode: PitchMode::Free,
+                    factor: 3.0,
+                    factor_across: 0.5,
+                    gap: 7.0,
+                    gap_across: 0.0,
+                };
+            }
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert_eq!(f.holes.len(), holes, "{name}");
+            assert_eq!(f.fingerprint(), fp, "{name}");
+        }
+    }
+
     /// Spirale, anneaux et grilles avec des réglages non nuls (départ, sens,
     /// rotation par anneau, quinconce tournée et décalée) : le Bruit et
     /// les options ajoutées en v1.1 (spirale logarithmique, anneaux
@@ -2830,5 +2878,392 @@ mod mesh_and_polar_reference {
             assert_eq!(f.holes.len(), n);
             assert_eq!(f.fingerprint(), fp);
         }
+    }
+}
+
+#[cfg(test)]
+mod pitch_link {
+    //! Pas lié à la taille (R-031).
+    use super::*;
+    use crate::project::{
+        Concentric, CrossHatch, Curve, Fibonacci, Geometry, Grid, GridPattern, Influence,
+        PathLayout, PitchLink, PitchMode, Polar, Random, Spiral,
+    };
+
+    fn link(mode: PitchMode, v: f64) -> PitchLink {
+        PitchLink {
+            mode,
+            factor: v,
+            factor_across: v,
+            gap: v,
+            gap_across: v,
+        }
+    }
+
+    fn project(layout: Layout, size: f64) -> Project {
+        let mut p = Project {
+            layout,
+            plate: Plate {
+                width: 200.0,
+                height: 150.0,
+                margin: 5.0,
+                ..Plate::default()
+            },
+            ..Project::default()
+        };
+        p.shape.size = size;
+        p.fabrication.min_bridge = 0.0;
+        p
+    }
+
+    fn hex(l: PitchLink) -> Layout {
+        Layout::Grid(Grid {
+            pattern: GridPattern::Hexagonal,
+            pitch_link: l,
+            ..Grid::default()
+        })
+    }
+
+    /// Distance de chaque centre à son plus proche voisin.
+    fn nearest(holes: &[Hole]) -> Vec<f64> {
+        holes
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                holes
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| *j != i)
+                    .map(|(_, b)| a.center.distance(b.center))
+                    .fold(f64::INFINITY, f64::min)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn hexagonal_grid_with_a_constant_gap_keeps_the_rib_at_every_size() {
+        for size in [3.0, 4.0, 5.0, 5.5, 6.0, 7.0, 8.0] {
+            let p = project(hex(link(PitchMode::Gap, 1.5)), size);
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert!(!f.has_errors(), "{:?}", f.issues);
+            assert!(f.holes.len() > 100, "{size} : {}", f.holes.len());
+            assert_eq!(f.metrics.overlaps, 0);
+            let rib = f.metrics.bridge_min.unwrap();
+            assert!((rib - 1.5).abs() <= 0.001, "{size} : {rib}");
+            // Pas = diamètre + écart.
+            for d in nearest(f.holes) {
+                assert!((d - (size + 1.5)).abs() < 1e-9, "{size} : {d}");
+            }
+        }
+    }
+
+    #[test]
+    fn random_layout_with_a_constant_gap_keeps_the_rib_where_the_size_grows() {
+        let mut p = project(
+            Layout::Random(Random {
+                pitch_link: link(PitchMode::Gap, 1.5),
+                ..Random::default()
+            }),
+            3.0,
+        );
+        // Un point au centre fait passer la taille de 3 à 8 mm.
+        let mut c = Controller::new(
+            1,
+            Geometry::Point {
+                at: Vec2::new(100.0, 75.0),
+            },
+        );
+        c.size = Some(Influence::new(90.0, 8.0));
+        p.controllers.push(c);
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(!f.has_errors(), "{:?}", f.issues);
+        assert!(f.holes.len() > 150, "{}", f.holes.len());
+        let m = &f.metrics;
+        let (lo, hi) = (m.size_min.unwrap(), m.size_max.unwrap());
+        assert!(lo < 3.5 && hi > 7.5, "{lo} … {hi}");
+        assert_eq!(m.overlaps, 0);
+        let rib = m.bridge_min.unwrap();
+        assert!(rib >= 1.5 - 1e-9, "{rib}");
+        // Le dégradé écarte les trous de lui-même : plus serrés au bord.
+        let far = f
+            .holes
+            .iter()
+            .filter(|h| h.center.distance(Vec2::new(100.0, 75.0)) > 85.0)
+            .count();
+        let near = f
+            .holes
+            .iter()
+            .filter(|h| h.center.distance(Vec2::new(100.0, 75.0)) < 25.0)
+            .count();
+        assert!(far > 2 * near, "{far} / {near}");
+    }
+
+    #[test]
+    fn proportional_pitch_keeps_the_open_ratio_whatever_the_size() {
+        // Plaque sans marge ni coins, découpe au bord, d'un nombre entier
+        // de périodes du réseau pour les deux tailles (pas 6 et 12 mm) :
+        // le taux est celui du réseau, sans effet de bord.
+        let ratio = |size: f64| {
+            let mut p = project(hex(link(PitchMode::Proportional, 1.5)), size);
+            p.plate.width = 240.0;
+            p.plate.height = 12.0 * 3f64.sqrt() * 8.0;
+            p.plate.margin = 0.0;
+            p.plate.corner_radius = 0.0;
+            p.edge = EdgeMode::Clip;
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert!(!f.has_errors(), "{:?}", f.issues);
+            f.metrics.open_ratio
+        };
+        let (a, b) = (ratio(4.0), ratio(8.0));
+        assert!((a - b).abs() <= 0.1, "{a} / {b}");
+        // Celui d'un pavage hexagonal de cercles au pas 1,5 × d.
+        let ideal = 100.0 * std::f64::consts::PI / 4.0 / (1.5 * 1.5 * 3f64.sqrt() / 2.0);
+        assert!((a - ideal).abs() <= 0.1, "{a} / {ideal}");
+    }
+
+    #[test]
+    fn reference_size_is_the_circumscribed_diameter() {
+        // Rectangle 10 × 5 sans congé : cercle circonscrit de √125 mm.
+        let mut p = project(
+            Layout::Grid(Grid {
+                pattern: GridPattern::Square,
+                pitch_link: PitchLink {
+                    mode: PitchMode::Gap,
+                    gap: 1.0,
+                    gap_across: 2.0,
+                    ..PitchLink::default()
+                },
+                ..Grid::default()
+            }),
+            10.0,
+        );
+        p.shape.kind = ShapeKind::Rectangle {
+            aspect: 0.5,
+            corner: 0.0,
+        };
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        let d = 125f64.sqrt();
+        let c = f
+            .holes
+            .iter()
+            .min_by(|a, b| {
+                let o = Vec2::new(100.0, 75.0);
+                a.center.distance(o).total_cmp(&b.center.distance(o))
+            })
+            .unwrap()
+            .center;
+        let has = |q: Vec2| f.holes.iter().any(|h| h.center.distance(q) < 1e-9);
+        assert!(has(c + Vec2::new(d + 1.0, 0.0)));
+        assert!(has(c + Vec2::new(0.0, d + 2.0)));
+        // Fente : sa longueur.
+        p.shape.kind = ShapeKind::Slot { aspect: 0.3 };
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(nearest(f.holes).iter().all(|&x| (x - 11.0).abs() < 1e-9));
+    }
+
+    fn spacing_point() -> Controller {
+        let mut c = Controller::new(
+            1,
+            Geometry::Point {
+                at: Vec2::new(100.0, 75.0),
+            },
+        );
+        c.spacing = Some(Influence::new(60.0, 20.0));
+        c
+    }
+
+    #[test]
+    fn spacing_channel_is_inactive_when_the_pitch_is_linked() {
+        let random = |mode| {
+            project(
+                Layout::Random(Random {
+                    pitch_link: link(mode, 1.5),
+                    ..Random::default()
+                }),
+                4.0,
+            )
+        };
+        for (mode, changes) in [
+            (PitchMode::Free, true),
+            (PitchMode::Gap, false),
+            (PitchMode::Proportional, false),
+        ] {
+            let p = random(mode);
+            let mut q = p.clone();
+            q.controllers.push(spacing_point());
+            let a = Pipeline::new().compute(&p).fingerprint();
+            let b = Pipeline::new().compute(&q).fingerprint();
+            assert_eq!(a != b, changes, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn linked_layouts_reseed_when_the_size_changes() {
+        let mut p = project(
+            Layout::Random(Random {
+                pitch_link: link(PitchMode::Gap, 1.0),
+                ..Random::default()
+            }),
+            4.0,
+        );
+        let mut c = Controller::new(
+            1,
+            Geometry::Point {
+                at: Vec2::new(100.0, 75.0),
+            },
+        );
+        c.size = Some(Influence::new(40.0, 7.0));
+        p.controllers.push(c);
+        let mut pl = Pipeline::new();
+        pl.compute(&p);
+        // Déplacer le contrôleur de taille relance la disposition…
+        if let Geometry::Point { at } = &mut p.controllers[0].geometry {
+            at.x = 60.0;
+        }
+        pl.compute(&p);
+        assert!(pl.last_runs[0]);
+        // … pas une influence d'angle.
+        p.controllers[0].angle = Some(Influence::new(40.0, 30.0));
+        pl.compute(&p);
+        assert!(!pl.last_runs[0] && pl.last_runs[1]);
+        // Pas libre : la taille ne touche plus aux germes.
+        p.layout.pitch_link_mut().unwrap().mode = PitchMode::Free;
+        pl.compute(&p);
+        p.shape.size = 5.0;
+        pl.compute(&p);
+        assert!(!pl.last_runs[0] && pl.last_runs[1]);
+    }
+
+    /// Les dispositions qui posent des formes, chacune liée à la taille.
+    fn linkable(l: PitchLink) -> Vec<Layout> {
+        vec![
+            Layout::Grid(Grid {
+                pitch_link: l.clone(),
+                ..Grid::default()
+            }),
+            Layout::Grid(Grid {
+                pattern: GridPattern::Staggered,
+                wave: Some(crate::project::GridWave::default()),
+                alternate: Some(crate::project::Alternate::default()),
+                pitch_link: l.clone(),
+                ..Grid::default()
+            }),
+            Layout::CrossHatch(CrossHatch {
+                pitch_link: l.clone(),
+                ..CrossHatch::default()
+            }),
+            Layout::Random(Random {
+                pitch_link: l.clone(),
+                ..Random::default()
+            }),
+            Layout::Spiral(Spiral {
+                pitch_link: l.clone(),
+                ..Spiral::default()
+            }),
+            Layout::Spiral(Spiral {
+                kind: crate::project::SpiralKind::Logarithmic,
+                start: 6.0,
+                pitch_link: l.clone(),
+                ..Spiral::default()
+            }),
+            Layout::Concentric(Concentric {
+                pitch_link: l.clone(),
+                ..Concentric::default()
+            }),
+            Layout::Concentric(Concentric {
+                polygon: Some(crate::project::RingPolygon::default()),
+                pitch_link: l.clone(),
+                ..Concentric::default()
+            }),
+            Layout::Fibonacci(Fibonacci {
+                pitch_link: l.clone(),
+                ..Fibonacci::default()
+            }),
+            Layout::Path(PathLayout {
+                paths: vec![Curve {
+                    points: vec![Vec2::new(20.0, 30.0), Vec2::new(180.0, 120.0)],
+                    closed: false,
+                    fillets: vec![],
+                }],
+                rows: 3,
+                pitch_link: l.clone(),
+                ..PathLayout::default()
+            }),
+            Layout::Polar(Polar {
+                pitch_link: l.clone(),
+                ..Polar::default()
+            }),
+        ]
+    }
+
+    #[test]
+    fn every_linkable_layout_follows_the_size() {
+        for l in [
+            link(PitchMode::Gap, 1.5),
+            link(PitchMode::Proportional, 1.6),
+        ] {
+            for layout in linkable(l.clone()) {
+                let count = |size: f64| {
+                    let p = project(layout.clone(), size);
+                    let mut pl = Pipeline::new();
+                    let f = pl.compute(&p);
+                    assert!(!f.has_errors(), "{layout:?} : {:?}", f.issues);
+                    (f.holes.len(), f.metrics.overlaps)
+                };
+                let (small, o1) = count(3.0);
+                let (big, o2) = count(6.0);
+                assert!(small > big && big > 0, "{layout:?} : {small} / {big}");
+                // Rien ne se chevauche, sauf au centre d'une spirale (comme
+                // en pas libre, les premiers points s'y touchent), sur les
+                // premiers anneaux des rayons (nombre de rayons imposé) et
+                // entre les deux familles des hachures (posées en vannerie).
+                if !matches!(
+                    layout,
+                    Layout::Spiral(_) | Layout::CrossHatch(_) | Layout::Polar(_)
+                ) {
+                    assert_eq!((o1, o2), (0, 0), "{layout:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn polar_rings_are_one_size_plus_the_gap_apart() {
+        let p = project(
+            Layout::Polar(Polar {
+                pitch_link: link(PitchMode::Gap, 2.0),
+                start: 10.0,
+                ..Polar::default()
+            }),
+            4.0,
+        );
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        let o = Vec2::new(100.0, 75.0);
+        let mut radii: Vec<f64> = f.holes.iter().map(|h| h.center.distance(o)).collect();
+        radii.sort_by(f64::total_cmp);
+        radii.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        assert!(radii.len() > 5);
+        for w in radii.windows(2) {
+            assert!((w[1] - w[0] - 6.0).abs() < 1e-9, "{w:?}");
+        }
+    }
+
+    #[test]
+    fn too_small_a_factor_blames_the_factor() {
+        let p = project(hex(link(PitchMode::Proportional, 0.01)), 5.0);
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        let e = f
+            .issues
+            .iter()
+            .find(|i| i.code == "layout.too_many_holes")
+            .unwrap();
+        assert_eq!(e.field.as_deref(), Some("layout.pitch_link.factor"));
     }
 }

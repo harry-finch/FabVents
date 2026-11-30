@@ -14,7 +14,7 @@
   import { fmtArea, fmtLen, num, pct } from '../lib/format';
   import { issueText } from '../lib/issues';
   import { isClosed, isField, isOpenPath } from '../lib/geometry';
-  import { baseAngle, baseSize, baseSizeField, baseSpacing, baseSpacingField, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
+  import { baseAngle, baseSize, baseSizeField, baseSpacing, baseSpacingField, pitchLink, pitchLinked, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
 
   const key = $derived(store.selection);
   let solveTarget = $state(0.4);
@@ -325,6 +325,9 @@
               {t('ctrl.actsOn')}
             </label>
           {/snippet}
+          {#if ch === 'spacing' && pitchLinked(store.p.layout)}
+            <p class="muted">{t('channels.spacingLinkedTab')}</p>
+          {/if}
           {#if inf}
             {@const rep = image ? undefined : inf.repeat}
             {#if !image && !rep?.everywhere}
@@ -595,6 +598,8 @@
     <Section id={`channel.${ch}`} title={t(`channels.${ch}`)}>
       {#if ch === 'morph'}
         <p class="muted">{t(store.p.layout.mode === 'mesh' ? 'channels.morphMesh' : 'channels.morphBase')}</p>
+      {:else if ch === 'spacing' && pitchLinked(store.p.layout)}
+        <p class="muted">{t('channels.spacingLinked')}</p>
       {:else}
       <NumField
           label={t(`channels.base.${ch}`)}
@@ -662,18 +667,26 @@
           <button class="btn solve" class:open type="button" use:tip={t('solve.hint')} onclick={toggle}><Target size={14} /> {t('solve.open')}</button>
         {/snippet}
         {#snippet content({ close })}
+          {@const link = pitchLink(store.p.layout)?.mode ?? 'free'}
           <div class="solver">
             <NumField label={t('solve.target')} kind="percent" decimals={1} min={0.001} max={0.99} value={solveTarget} onchange={(v) => (solveTarget = v)} />
-            <p class="sub">{t('solve.vary')}</p>
-            <Segmented
-              label={t('solve.vary')}
-              value={solveParam}
-              options={[
-                { id: 'size', label: t('solve.size'), hint: t('solve.sizeHint') },
-                { id: 'spacing', label: t('solve.spacing'), hint: t('solve.spacingHint') },
-              ]}
-              onchange={(v: 'size' | 'spacing') => (solveParam = v)}
-            />
+            {#if link === 'proportional'}
+              <!-- Pas proportionnel : le taux ne dépend pas de la taille. -->
+              <p class="muted">{t('solve.proportionalNote')}</p>
+            {:else}
+              <p class="sub">{t('solve.vary')}</p>
+              <Segmented
+                label={t('solve.vary')}
+                value={solveParam}
+                options={[
+                  { id: 'size', label: t('solve.size'), hint: t('solve.sizeHint') },
+                  link === 'gap'
+                    ? { id: 'spacing', label: t('solve.gap'), hint: t('solve.gapHint') }
+                    : { id: 'spacing', label: t('solve.spacing'), hint: t('solve.spacingHint') },
+                ]}
+                onchange={(v: 'size' | 'spacing') => (solveParam = v)}
+              />
+            {/if}
             <p class="muted">{t('solve.note')}</p>
             <button
               class="btn primary"
@@ -681,7 +694,7 @@
               disabled={solving}
               onclick={async () => {
                 solving = true;
-                await store.solveOpenRatio(solveTarget * 100, solveParam);
+                await store.solveOpenRatio(solveTarget * 100, link === 'proportional' ? 'spacing' : solveParam);
                 solving = false;
                 close();
               }}>{t('solve.run')}</button

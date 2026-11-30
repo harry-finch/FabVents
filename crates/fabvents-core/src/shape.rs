@@ -259,6 +259,48 @@ impl PreparedShape {
         }
     }
 
+    /// Taille de référence du pas lié à la taille (R-031, ADR-0014) :
+    /// diamètre du cercle circonscrit à la perforation (toutes ses pièces),
+    /// centré sur son point de pose, à la taille `size` et au morphing
+    /// `morph`. Nul pour une taille nulle ou négative. Quand il est
+    /// proportionnel à la taille, [`Self::reference_ratio`] évite de
+    /// reconstruire la forme à chaque appel.
+    pub fn reference_diameter(&self, size: f64, morph: f64) -> f64 {
+        if size.is_nan() || size <= 0.0 {
+            return 0.0;
+        }
+        let bound = self
+            .pieces(size, 0.0, morph, Vec2::ZERO)
+            .iter()
+            .map(|g| g.bound)
+            .fold(0.0, f64::max);
+        // Anneau dont les ponts mangent les arcs : son diamètre extérieur.
+        if bound > 0.0 {
+            2.0 * bound
+        } else {
+            size
+        }
+    }
+
+    /// Diamètre de référence par millimètre de taille, quand il est
+    /// proportionnel à la taille (toutes les formes, sauf avec un morphing
+    /// ou une forme dessinée dont les calques répondent différemment au
+    /// canal Taille).
+    pub fn reference_ratio(&self) -> Option<f64> {
+        if self.morph.is_some() {
+            return None;
+        }
+        if let Some(prep) = &self.custom {
+            prep.uniform.as_ref()?;
+        }
+        let base = if self.shape.size > 0.0 {
+            self.shape.size
+        } else {
+            1.0
+        };
+        Some(self.reference_diameter(base, 0.0) / base)
+    }
+
     /// Morceaux écartés (contour en plusieurs pièces, îlots) d'une forme dessinée.
     pub fn dropped_parts(&self) -> usize {
         self.custom.as_ref().map_or(0, |c| c.dropped)

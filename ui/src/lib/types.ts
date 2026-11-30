@@ -39,6 +39,25 @@ export interface Feature {
 
 export type GridPattern = 'square' | 'hexagonal' | 'staggered';
 
+/** Mode de pas (R-031) : libre (mm), proportionnel (facteur × taille de
+ *  référence), écart constant (taille de référence + écart). */
+export type PitchMode = 'free' | 'proportional' | 'gap';
+
+/** Pas lié à la taille des perforations. Taille de référence : diamètre du
+ *  cercle circonscrit à la forme. Valeurs « le long » (`factor`, `gap`) et
+ *  « entre les lignes » (`*_across`). */
+export interface PitchLink {
+  mode: PitchMode;
+  factor: number;
+  factor_across: number;
+  /** mm */
+  gap: number;
+  /** mm */
+  gap_across: number;
+}
+
+export const FREE_PITCH: PitchLink = { mode: 'free', factor: 1.5, factor_across: 1.5, gap: 1.5, gap_across: 1.5 };
+
 export interface GridLayout {
   mode: 'grid';
   pattern: GridPattern;
@@ -53,6 +72,8 @@ export interface GridLayout {
   alternate?: Alternate;
   /** Ondulation des rangées ou des colonnes (absente : grille droite). */
   wave?: GridWave;
+  /** Pas lié à la taille (absent : libre). */
+  pitch_link?: PitchLink;
 }
 
 export type WaveAxis = 'rows' | 'columns';
@@ -94,6 +115,8 @@ export interface RandomLayout {
   mode: 'random';
   spacing: number;
   seed: number;
+  /** Pas lié à la taille (absent : libre). */
+  pitch_link?: PitchLink;
 }
 
 export type SpiralKind = 'archimedean' | 'logarithmic';
@@ -115,6 +138,8 @@ export interface SpiralLayout {
   offset_x: number;
   offset_y: number;
   orient: boolean;
+  /** Pas lié à la taille (absent : libre). */
+  pitch_link?: PitchLink;
 }
 
 export interface ConcentricLayout {
@@ -128,6 +153,8 @@ export interface ConcentricLayout {
   orient: boolean;
   /** Anneaux polygonaux (absents : cercles). */
   polygon?: RingPolygon;
+  /** Pas lié à la taille (absent : libre). */
+  pitch_link?: PitchLink;
 }
 
 /** Anneau polygonal régulier : départ et pas mesurés entre côtés parallèles. */
@@ -176,6 +203,8 @@ export interface PolarLayout {
   orient: PolarOrient;
   offset_x: number;
   offset_y: number;
+  /** Pas lié à la taille (absent : libre). */
+  pitch_link?: PitchLink;
 }
 
 /** Angle d'or (degrés), divergence par défaut de la disposition Fibonacci. */
@@ -188,6 +217,8 @@ export interface FibonacciLayout {
   offset_x: number;
   offset_y: number;
   orient: boolean;
+  /** Pas lié à la taille (absent : libre). */
+  pitch_link?: PitchLink;
 }
 
 export interface CrossHatchLayout {
@@ -198,6 +229,8 @@ export interface CrossHatchLayout {
   cross: number;
   offset_x: number;
   offset_y: number;
+  /** Pas lié à la taille (absent : libre). */
+  pitch_link?: PitchLink;
 }
 
 export interface PathLayout {
@@ -207,6 +240,8 @@ export interface PathLayout {
   rows: number;
   row_gap: number;
   orient: boolean;
+  /** Pas lié à la taille (absent : libre). */
+  pitch_link?: PitchLink;
 }
 
 /** Voronoï : cellules réduites de la demi-nervure, arrondies du congé. */
@@ -287,6 +322,41 @@ export const followsAngle = (l: Layout) => l.mode !== 'mesh';
 export function baseAngle(p: Project): number {
   return p.layout.mode === 'flow' ? p.layout.angle : p.shape.rotation;
 }
+
+/** Dispositions qui posent des formes et ont un mode de pas. */
+export type LinkableLayout = GridLayout | RandomLayout | SpiralLayout | ConcentricLayout | PolarLayout | FibonacciLayout | CrossHatchLayout | PathLayout;
+const LINKABLE: LayoutMode[] = ['grid', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path'];
+export const isLinkable = (l: Layout): l is LinkableLayout => LINKABLE.includes(l.mode);
+
+/** Mode de pas de la disposition (null : elle n'en a pas). */
+export function pitchLink(l: Layout): PitchLink | null {
+  return isLinkable(l) ? { ...FREE_PITCH, ...(l.pitch_link ?? {}) } : null;
+}
+
+/** Le pas est-il lié à la taille (proportionnel ou écart constant) ? */
+export const pitchLinked = (l: Layout) => (pitchLink(l)?.mode ?? 'free') !== 'free';
+
+/** La disposition a-t-elle une distance « entre les lignes » (pas Y de la
+ *  grille carrée ou décalée, rangées des hachures, spires d'Archimède,
+ *  anneaux, rangées d'un chemin) ? */
+export function hasAcross(l: Layout): boolean {
+  switch (l.mode) {
+    case 'grid':
+      return l.pattern !== 'hexagonal';
+    case 'spiral':
+      return (l.kind ?? 'archimedean') === 'archimedean';
+    case 'cross_hatch':
+    case 'concentric':
+    case 'path':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Le canal Espacement agit-il ? Pas sur les dispositions qui ne le suivent
+ *  pas, ni quand le pas est lié à la taille. */
+export const spacingActive = (l: Layout) => baseSpacing(l) != null && !pitchLinked(l);
 
 /** Valeur de base du canal Espacement (null : la disposition ne le suit pas). */
 export function baseSpacing(l: Layout): number | null {
