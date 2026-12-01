@@ -158,7 +158,8 @@ struct SeedsKey {
     shape: Option<Shape>,
     /// Simulation du labyrinthe de Turing dont les contours sont tirés.
     sim_gen: u64,
-    /// Nervure minimale (nervures seulement : écart entre les branches).
+    /// Nervure minimale (nervures et lignes fluides de la v1.3 : écart
+    /// entre les branches ou les rubans).
     min_bridge: f64,
 }
 
@@ -311,6 +312,12 @@ impl Pipeline {
             Layout::Veins(v) => Some(v),
             _ => None,
         };
+        // Lignes fluides selon les règles de la v1.3 : écart garanti de la
+        // nervure minimale entre rubans.
+        let flow = match &p.layout {
+            Layout::Flow(f) if !f.legacy() => Some(f),
+            _ => None,
+        };
         let link = p.layout.linked_pitch();
         let spacing: Vec<Controller> = if turing.is_some() {
             // Labyrinthe : le canal Taille (taux local) règle les contours.
@@ -366,7 +373,7 @@ impl Pipeline {
             },
             shape: link.map(|_| p.shape.clone()),
             sim_gen: if turing.is_some() { self.sim_gen } else { 0 },
-            min_bridge: if veins.is_some() {
+            min_bridge: if veins.is_some() || flow.is_some() {
                 p.fabrication.min_bridge
             } else {
                 0.0
@@ -375,16 +382,24 @@ impl Pipeline {
         if self.seeds_key.as_ref() != Some(&key) {
             let field = Field::new(&key.spacing);
             let size = link.map(|l| SizeRef::new(l, &p.shape, &field));
-            let result = match (turing, &self.sim_error, veins) {
-                (_, _, Some(v)) => crate::layout::veins_seeds(
+            let result = match (turing, &self.sim_error, veins, flow) {
+                (_, _, _, Some(f)) => crate::layout::flow_seeds(
+                    f,
+                    &p.plate,
+                    &key.features,
+                    &field.channel(Channel::Spacing),
+                    &field,
+                    p.fabrication.min_bridge,
+                ),
+                (_, _, Some(v), _) => crate::layout::veins_seeds(
                     v,
                     &p.plate,
                     &key.features,
                     p.fabrication.min_bridge,
                     &field,
                 ),
-                (Some(_), Some(e), _) => Err(e.clone()),
-                (Some(t), None, _) => Ok(crate::layout::turing_seeds(
+                (Some(_), Some(e), _, _) => Err(e.clone()),
+                (Some(t), None, _, _) => Ok(crate::layout::turing_seeds(
                     crate::turing::contours(
                         &self.sim,
                         t,
@@ -3907,5 +3922,440 @@ mod along_contour {
             .find(|i| i.code == "layout.too_many_holes")
             .unwrap();
         assert_eq!(e.field.as_deref(), Some("layout.pitch"));
+    }
+}
+
+/// Lignes fluides de la v1.3 (R-025) : semis complet, turbulence,
+/// ondulation, tourbillon.
+#[cfg(test)]
+mod flow_v13 {
+    use super::*;
+    use crate::geom::dist_point_segment;
+    use crate::project::*;
+
+    /// Plaque en U (160 × 120, encoche de 40 × 80 par le haut), marge 5.
+    fn u_plate() -> Plate {
+        Plate {
+            outline: Outline::Custom,
+            width: 160.0,
+            height: 120.0,
+            margin: 5.0,
+            custom: vec![
+                Vec2::new(0.0, 0.0),
+                Vec2::new(160.0, 0.0),
+                Vec2::new(160.0, 120.0),
+                Vec2::new(100.0, 120.0),
+                Vec2::new(100.0, 40.0),
+                Vec2::new(60.0, 40.0),
+                Vec2::new(60.0, 120.0),
+                Vec2::new(0.0, 120.0),
+            ],
+            ..Plate::default()
+        }
+    }
+
+    fn lines(f: &Flow, plate: &Plate) -> Vec<Vec<Vec2>> {
+        let field = Field::new(&[]);
+        crate::layout::flow_seeds(
+            f,
+            plate,
+            &[],
+            &field.channel(Channel::Spacing),
+            &field,
+            Fabrication::default().min_bridge,
+        )
+        .unwrap()
+        .shapes
+    }
+
+    /// Plus grande distance entre une sonde de la zone utile (où tient un
+    /// demi-ruban) et l'axe de ligne le plus proche.
+    fn largest_gap(lines: &[Vec<Vec2>], plate: &Plate, width: f64) -> f64 {
+        let region = plate.region();
+        let ext = plate.extent();
+        let mut worst = 0.0f64;
+        let mut y = 0.5;
+        while y < ext.y {
+            let mut x = 0.5;
+            while x < ext.x {
+                let p = Vec2::new(x, y);
+                if region.sdf(p) <= -(plate.margin + width / 2.0) {
+                    let d = lines
+                        .iter()
+                        .flat_map(|l| l.windows(2).map(move |w| dist_point_segment(p, w[0], w[1])))
+                        .fold(f64::INFINITY, f64::min);
+                    worst = worst.max(d);
+                }
+                x += 2.0;
+            }
+            y += 2.0;
+        }
+        worst
+    }
+
+    #[test]
+    fn full_seeding_covers_a_u_plate() {
+        let plate = u_plate();
+        let legacy = Flow::default();
+        let full = Flow {
+            fill: true,
+            ..Flow::default()
+        };
+        let before = largest_gap(&lines(&legacy, &plate), &plate, legacy.width);
+        let l = lines(&full, &plate);
+        let after = largest_gap(&l, &plate, full.width);
+        // Semis d'origine : les bras du U, que la transverse ne traverse
+        // pas, restent vides.
+        assert!(before > 2.0 * legacy.spacing, "{before}");
+        // Semis complet : aucune zone de plus de deux écarts sans ligne
+        // (aucune sonde à plus d'un écart de la ligne la plus proche).
+        assert!(after <= full.spacing, "{after}");
+        assert!(l.len() > 15, "{}", l.len());
+    }
+
+    fn panel(f: Flow) -> Project {
+        Project {
+            layout: Layout::Flow(f),
+            plate: Plate {
+                width: 120.0,
+                height: 80.0,
+                corner_radius: 0.0,
+                margin: 5.0,
+                ..Plate::default()
+            },
+            ..Project::default()
+        }
+    }
+
+    #[test]
+    fn ribbons_keep_the_minimum_bridge_under_maximal_turbulence_and_wave() {
+        for (spacing, width, bridge) in [(8.0, 3.0, 1.0), (4.0, 2.0, 1.0), (6.0, 1.0, 2.5)] {
+            let mut p = panel(Flow {
+                spacing,
+                width,
+                fill: true,
+                turbulence: Some(FlowTurbulence {
+                    amplitude: 90.0,
+                    scale: 20.0,
+                    seed: 3,
+                }),
+                wave: Some(FlowWave {
+                    amplitude: 90.0,
+                    wavelength: 15.0,
+                }),
+                ..Flow::default()
+            });
+            p.fabrication.min_bridge = bridge;
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert!(
+                f.issues.iter().all(|i| i.severity != Severity::Error),
+                "{:?}",
+                f.issues
+            );
+            assert!(f.holes.len() > 10, "{}", f.holes.len());
+            assert_eq!(f.metrics.overlaps, 0);
+            assert_eq!(f.metrics.thin_bridges, 0);
+            let b = f.metrics.bridge_min.unwrap();
+            assert!(b >= bridge - 1e-9, "{spacing} {width} {bridge}: {b}");
+        }
+    }
+
+    #[test]
+    fn swirl_lines_are_tangent_to_circles() {
+        let c = Vec2::new(60.0, 40.0);
+        let f = Flow {
+            fill: true,
+            swirl: Some(FlowSwirl {
+                center: c,
+                inward: 0.0,
+            }),
+            ..Flow::default()
+        };
+        let field = Field::new(&[]);
+        let angle = field.channel(Channel::Angle);
+        let dirs = crate::flow::Directions::new(&f, &angle, c, 72.0);
+        for i in 0..50 {
+            let p = c + Vec2::from_angle(i as f64 * 0.7) * (3.0 + i as f64);
+            let tangent = (p - c).left().angle() / crate::geom::DEG;
+            let d = (dirs.degrees(p) - tangent).rem_euclid(360.0);
+            assert!(d.min(360.0 - d) < 1e-9, "{d}");
+        }
+        let p = panel(f);
+        let l = lines(
+            match &p.layout {
+                Layout::Flow(f) => f,
+                _ => unreachable!(),
+            },
+            &p.plate,
+        );
+        assert!(l.len() >= 4, "{}", l.len());
+        let mut worst = 0.0f64;
+        for line in &l {
+            for w in line.windows(2) {
+                let m = (w[0] + w[1]) * 0.5;
+                let tangent = (m - c).left();
+                let a = (w[1] - w[0]).angle() - tangent.angle();
+                // Écart d'orientation, au demi-tour près (lignes non orientées).
+                let a = a.rem_euclid(std::f64::consts::PI);
+                worst = worst.max(a.min(std::f64::consts::PI - a));
+            }
+        }
+        assert!(
+            worst / crate::geom::DEG <= 1.0,
+            "{}",
+            worst / crate::geom::DEG
+        );
+        // Ribbons fermés sur eux-mêmes : jamais (pas d'îlot), nervure tenue.
+        let mut pl = Pipeline::new();
+        let fr = pl.compute(&p);
+        assert_eq!(fr.metrics.overlaps, 0);
+        assert_eq!(fr.metrics.islands, 0);
+        assert!(fr.metrics.bridge_min.unwrap() >= p.fabrication.min_bridge - 1e-9);
+    }
+}
+
+/// Projets sans réglage de la v1.3 (lignes fluides au semis d'origine,
+/// Voronoï sans étirement) : empreintes calculées par la v1.2 (commit
+/// 715bd1b), sur une plaque ronde avec un élément et un contour en U.
+#[cfg(test)]
+mod v1_3_reference {
+    use super::*;
+
+    const V1_2: [(&str, &str, usize); 3] = [
+        (
+            r#"{"format":"fabvents.project","version":6,"plate":{"outline":"circle","width":120,"margin":4},"layout":{"mode":"flow","spacing":6,"angle":30,"width":2,"ends":"flat"},"features":[{"id":1,"shape":{"type":"circle","center":{"x":40,"y":60},"diameter":8},"cut":true,"clearance":2}],"controllers":[{"id":1,"geometry":{"type":"point","at":{"x":80,"y":50}},"angle":{"reach":40,"target":90},"size":{"reach":30,"target":3.5}}]}"#,
+            "41d57ba8be3f73c0",
+            19,
+        ),
+        (
+            r#"{"format":"fabvents.project","version":6,"plate":{"outline":"custom","width":160,"height":120,"margin":5,"custom":[{"x":0,"y":0},{"x":160,"y":0},{"x":160,"y":120},{"x":100,"y":120},{"x":100,"y":40},{"x":60,"y":40},{"x":60,"y":120},{"x":0,"y":120}]},"layout":{"mode":"voronoi","spacing":7,"relax":5,"seed":3,"rib":1.2,"fillet":0.5},"controllers":[{"id":1,"geometry":{"type":"point","at":{"x":30,"y":30}},"spacing":{"reach":40,"target":4},"size":{"reach":40,"target":2}}]}"#,
+            "6d9449cd1f96b391",
+            176,
+        ),
+        (
+            r#"{"format":"fabvents.project","version":6,"plate":{"outline":"custom","width":160,"height":120,"margin":5,"custom":[{"x":0,"y":0},{"x":160,"y":0},{"x":160,"y":120},{"x":100,"y":120},{"x":100,"y":40},{"x":60,"y":40},{"x":60,"y":120},{"x":0,"y":120}]},"layout":{"mode":"flow"},"controllers":[{"id":1,"geometry":{"type":"line","a":{"x":0,"y":60},"b":{"x":160,"y":60}},"spacing":{"reach":30,"target":5}}]}"#,
+            "e5b2edceb8bf9a41",
+            3,
+        ),
+    ];
+
+    #[test]
+    fn projects_without_v1_3_settings_keep_their_geometry() {
+        for (json, fp, holes) in V1_2 {
+            let p = Project::from_json(json).unwrap();
+            if let Layout::Flow(f) = &p.layout {
+                assert!(f.legacy());
+            }
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert_eq!(f.holes.len(), holes, "{json}");
+            assert_eq!(f.fingerprint(), fp, "{json}");
+            // Réécrit sans les champs de la v1.3.
+            let out = p.to_json();
+            for k in ["\"fill\"", "turbulence", "swirl", "stretch"] {
+                assert!(!out.contains(k), "{k}");
+            }
+        }
+    }
+
+    /// Empreintes figées des réglages de la v1.3 : les mêmes en
+    /// WebAssembly (vérifiées sous Node avec le moteur de l'interface ; aucune
+    /// fonction transcendante dans les directions ni dans l'étirement).
+    #[test]
+    fn v1_3_fingerprints_are_stable() {
+        for (json, fp) in [
+            (
+                r#"{"format":"fabvents.project","version":6,"plate":{"outline":"circle","width":120,"margin":4},"layout":{"mode":"flow","spacing":5,"width":2,"fill":true,"swirl":{"center":{"x":50,"y":65},"inward":-30},"wave":{"amplitude":25,"wavelength":20},"turbulence":{"amplitude":20,"scale":30,"seed":4}},"controllers":[{"id":1,"geometry":{"type":"point","at":{"x":80,"y":40}},"angle":{"reach":30,"target":60},"size":{"reach":25,"target":3}}]}"#,
+                "e78423a7914b5970",
+            ),
+            (
+                r#"{"format":"fabvents.project","version":6,"plate":{"outline":"custom","width":160,"height":120,"margin":5,"custom":[{"x":0,"y":0},{"x":160,"y":0},{"x":160,"y":120},{"x":100,"y":120},{"x":100,"y":40},{"x":60,"y":40},{"x":60,"y":120},{"x":0,"y":120}]},"layout":{"mode":"flow","spacing":7,"width":2.5,"angle":30,"fill":true,"ends":"flat","wave":{"amplitude":15,"wavelength":40}},"features":[{"id":1,"shape":{"type":"circle","center":{"x":30,"y":30},"diameter":8},"cut":true,"clearance":2}],"controllers":[{"id":1,"geometry":{"type":"line","a":{"x":0,"y":60},"b":{"x":160,"y":60}},"spacing":{"reach":30,"target":4}}]}"#,
+                "21003884e79edf6e",
+            ),
+            (
+                r#"{"format":"fabvents.project","version":6,"plate":{"outline":"rectangle","width":200,"height":150,"corner_radius":6,"thickness":3,"margin":6},"layout":{"mode":"voronoi","spacing":9,"relax":3,"seed":1,"rib":1.2,"fillet":0.8,"stretch":4,"stretch_angle":75},"shape":{"kind":{"type":"circle"},"size":5,"rotation":0},"edge":"whole","fabrication":{"min_size":0.5,"min_bridge":1.0},"controllers":[{"id":1,"geometry":{"type":"point","at":{"x":60,"y":75}},"spacing":{"reach":60,"target":5,"hard_edge":false}}]}"#,
+                "a82119050264f7b0",
+            ),
+        ] {
+            let p = Project::from_json(json).unwrap();
+            let mut pl = Pipeline::new();
+            assert_eq!(pl.compute(&p).fingerprint(), fp, "{json}");
+        }
+    }
+}
+
+/// Voronoï étiré (R-026).
+#[cfg(test)]
+mod voronoi_stretch {
+    use super::*;
+    use crate::project::*;
+
+    fn panel(v: Voronoi, w: f64, h: f64) -> Project {
+        Project {
+            layout: Layout::Voronoi(v),
+            plate: Plate {
+                width: w,
+                height: h,
+                corner_radius: 0.0,
+                margin: 5.0,
+                ..Plate::default()
+            },
+            ..Project::default()
+        }
+    }
+
+    /// Rapport longueur / largeur d'un polygone convexe le long de x et y
+    /// (moments d'inertie autour de son centre de gravité).
+    fn aspect(poly: &[Vec2]) -> f64 {
+        let n = poly.len();
+        let c = crate::voronoi::weighted_centroid(poly, &|_| 1.0);
+        let (mut ixx, mut iyy) = (0.0, 0.0);
+        for i in 0..n {
+            let (a, b) = (poly[i] - c, poly[(i + 1) % n] - c);
+            let cr = a.cross(b);
+            ixx += cr * (a.x * a.x + a.x * b.x + b.x * b.x);
+            iyy += cr * (a.y * a.y + a.y * b.y + b.y * b.y);
+        }
+        (ixx / iyy).sqrt()
+    }
+
+    #[test]
+    fn stretched_cells_have_the_requested_aspect() {
+        let p = panel(
+            Voronoi {
+                spacing: 8.0,
+                stretch: 3.0,
+                ..Voronoi::default()
+            },
+            240.0,
+            160.0,
+        );
+        let field = Field::new(&[]);
+        let s = layout_seeds(
+            &p.layout,
+            &p.plate,
+            &[],
+            &field.channel(Channel::Spacing),
+            &field,
+            None,
+        )
+        .unwrap();
+        // Cellules intérieures (pas coupées par la boîte de la zone).
+        let inner: Vec<&Vec<Vec2>> = s
+            .shapes
+            .iter()
+            .filter(|c| {
+                c.iter()
+                    .all(|v| v.x > 6.0 && v.x < 234.0 && v.y > 6.0 && v.y < 154.0)
+            })
+            .collect();
+        assert!(inner.len() >= 200, "{}", inner.len());
+        let mean = inner.iter().map(|c| aspect(c)).sum::<f64>() / inner.len() as f64;
+        assert!((2.5..=3.5).contains(&mean), "{mean}");
+        // Sans étirement : cellules rondes.
+        let q = panel(
+            Voronoi {
+                spacing: 8.0,
+                ..Voronoi::default()
+            },
+            240.0,
+            160.0,
+        );
+        let s = layout_seeds(
+            &q.layout,
+            &q.plate,
+            &[],
+            &field.channel(Channel::Spacing),
+            &field,
+            None,
+        )
+        .unwrap();
+        let mean1 = s.shapes.iter().map(|c| aspect(c)).sum::<f64>() / s.shapes.len() as f64;
+        assert!((0.8..=1.25).contains(&mean1), "{mean1}");
+        // L'aire moyenne reste celle de l'espacement au carré (densité).
+        let n3 = p.layout_count();
+        let n1 = q.layout_count();
+        assert!((n3 as f64 / n1 as f64 - 1.0).abs() < 0.15, "{n3} {n1}");
+    }
+
+    trait Count {
+        fn layout_count(&self) -> usize;
+    }
+    impl Count for Project {
+        fn layout_count(&self) -> usize {
+            let field = Field::new(&[]);
+            layout_seeds(
+                &self.layout,
+                &self.plate,
+                &[],
+                &field.channel(Channel::Spacing),
+                &field,
+                None,
+            )
+            .unwrap()
+            .seeds
+            .len()
+        }
+    }
+
+    #[test]
+    fn stretched_cells_keep_the_exact_rib() {
+        for (k, a, fillet) in [(2.5, 30.0, 1.0), (5.0, -70.0, 0.0), (1.7, 90.0, 0.5)] {
+            let p = panel(
+                Voronoi {
+                    stretch: k,
+                    stretch_angle: a,
+                    fillet,
+                    ..Voronoi::default()
+                },
+                120.0,
+                80.0,
+            );
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert!(f.holes.len() > 20, "{}", f.holes.len());
+            assert_eq!(f.metrics.overlaps, 0);
+            let b = f.metrics.bridge_min.unwrap();
+            assert!((b - 1.5).abs() < 1e-3, "{k} {a}: {b}");
+        }
+    }
+
+    #[test]
+    fn stretch_one_is_the_original_geometry() {
+        let base = panel(Voronoi::default(), 120.0, 80.0);
+        let turned = panel(
+            Voronoi {
+                stretch_angle: 37.0,
+                ..Voronoi::default()
+            },
+            120.0,
+            80.0,
+        );
+        let mut pl = Pipeline::new();
+        let fp = pl.compute(&base).fingerprint();
+        assert_eq!(pl.compute(&turned).fingerprint(), fp);
+        let json = base.to_json();
+        assert!(!json.contains("stretch"));
+    }
+
+    #[test]
+    fn stretch_out_of_range_is_an_error() {
+        for k in [0.5, 5.5, f64::NAN] {
+            let p = panel(
+                Voronoi {
+                    stretch: k,
+                    ..Voronoi::default()
+                },
+                120.0,
+                80.0,
+            );
+            let issues = crate::validate::validate(&p);
+            assert!(
+                issues.iter().any(|i| i.code == "value.out_of_range"
+                    && i.field.as_deref() == Some("layout.stretch")),
+                "{k}"
+            );
+        }
     }
 }

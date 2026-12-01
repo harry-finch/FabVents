@@ -44,9 +44,9 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Labyrinthe de fentes en quarts de cercle orientés au hasard ou par une image, interrompus par des ponts pour éviter les îlots.
 14. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · À tester · jalon v1.2
    Rangées de perforations parallèles au contour de la zone utile, y compris un contour libre importé.
-15. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · Spécifiée · jalon v1.3
+15. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · En cours · jalon v1.3
    Turbulence, ondulation et direction autour d'un centre pour les lignes fluides, avec un semis qui comble les zones vides.
-16. **[R-026 Voronoï étiré](roadmap/items/R-026-voronoi-etire.md)** · Spécifiée · jalon v1.3
+16. **[R-026 Voronoï étiré](roadmap/items/R-026-voronoi-etire.md)** · En cours · jalon v1.3
    Cellules de Voronoï allongées dans une direction (bois, écorce), nervure exacte conservée.
 17. **[R-027 Image : gamma, seuil, niveaux et contours](roadmap/items/R-027-image-gamma-seuil-niveaux-et-contours.md)** · Spécifiée · jalon v1.3
    Réglages de l'image pour des logos lisibles, et mode Contours où la force des bords pilote un canal.

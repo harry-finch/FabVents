@@ -27,7 +27,8 @@
     | { kind: 'pan'; x: number; y: number; ox: number; oy: number }
     | { kind: 'item'; hit: Hit; start: Vec2; geom: CtrlGeometry }
     | { kind: 'line'; a: Vec2 }
-    | { kind: 'ruler' };
+    | { kind: 'ruler' }
+    | { kind: 'swirl'; start: Vec2; at: Vec2 };
 
   const HANDLE = 6;
   const HIT = 9;
@@ -36,6 +37,9 @@
   let canvas = $state<HTMLCanvasElement>();
   let size = $state({ w: 0, h: 0 });
   let hover = $state<Hit | null>(null);
+  /** Pointeur sur le centre du tourbillon (lignes fluides autour d'un centre). */
+  let swirlHover = $state(false);
+  let swirlDrag = $state(false);
   let ghost = $state<{ a: Vec2; b: Vec2 } | null>(null);
   /** Tracé en cours (outil Courbe) et position du curseur. */
   let draft = $state<Vec2[] | null>(null);
@@ -218,6 +222,9 @@
     noise: HTMLCanvasElement | null;
     /** Crêtes de la répétition du contrôleur sélectionné (`x, y…`, polylignes séparées par NaN). */
     crests: Float64Array | null;
+    /** Centre du tourbillon (lignes fluides autour d'un centre), toujours déplaçable. */
+    swirl: Vec2 | null;
+    swirlActive: boolean;
   }
 
   let raf = 0;
@@ -242,6 +249,8 @@
       extent: store.plateExtent(),
       noise: noiseView && store.selection?.kind === 'ctrl' && noiseView.id === store.selection.id ? noiseView.img : null,
       crests: crestView && store.selection?.kind === 'ctrl' && crestView.id === store.selection.id ? crestView.pts : null,
+      swirl: swirlCenter() ? { ...swirlCenter()! } : null,
+      swirlActive: swirlHover || swirlDrag,
     };
     void view.scale;
     void view.ox;
@@ -435,6 +444,29 @@
     }
 
     for (const it of scene.items) drawItem(ctx, it, scene);
+
+    // Centre du tourbillon : cercle et croix, au-dessus des éléments.
+    if (scene.swirl) {
+      const c = toScreen(scene.swirl);
+      const r = HANDLE + 2;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = scene.swirlActive ? colors['ctrl-active'] : colors['ctrl'];
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = colors['ctrl-edge'];
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(c.x - r - 5, c.y);
+      ctx.lineTo(c.x - r + 3, c.y);
+      ctx.moveTo(c.x + r - 3, c.y);
+      ctx.lineTo(c.x + r + 5, c.y);
+      ctx.moveTo(c.x, c.y - r - 5);
+      ctx.lineTo(c.x, c.y - r + 3);
+      ctx.moveTo(c.x, c.y + r - 3);
+      ctx.lineTo(c.x, c.y + r + 5);
+      ctx.stroke();
+    }
 
     // Ligne en cours de tracé.
     if (scene.ghost) strokeGhost(ctx, [scene.ghost.a, scene.ghost.b]);
@@ -664,6 +696,20 @@
     return null;
   }
 
+  /** Centre du tourbillon des lignes fluides, s'il y en a un. */
+  function swirlCenter(): Vec2 | null {
+    const l = store.project?.layout;
+    return l?.mode === 'flow' && l.swirl ? l.swirl.center : null;
+  }
+
+  /** Le pointeur est-il sur la poignée du centre du tourbillon ? */
+  function onSwirl(sp: { x: number; y: number }): boolean {
+    const c = swirlCenter();
+    if (!c) return false;
+    const p = toScreen(c);
+    return Math.hypot(sp.x - p.x, sp.y - p.y) <= HIT + 2;
+  }
+
   function geometryOf(k: ItemKey): CtrlGeometry | null {
     return store.items.find((i) => same(i.key, k))?.geometry ?? null;
   }
@@ -779,6 +825,13 @@
       return;
     }
     const hit = hitTest(sp);
+    // Centre du tourbillon : prioritaire sur le corps d'un élément, pas sur ses poignées.
+    if ((!hit || hit.part === 'body') && onSwirl(sp)) {
+      store.begin();
+      drag = { kind: 'swirl', start: mp, at: { ...swirlCenter()! } };
+      swirlDrag = true;
+      return;
+    }
     if (!hit) {
       store.select(null);
       startPan(sp);
@@ -804,6 +857,7 @@
     if (store.tool === 'curve') pointer = snap(draft?.at(-1), mp, e.shiftKey);
     if (!drag) {
       hover = store.tool === 'select' && !store.spacePan ? hitTest(sp) : null;
+      swirlHover = store.tool === 'select' && !store.spacePan && (!hover || hover.part === 'body') && onSwirl(sp);
       return;
     }
     if (drag.kind === 'pan') {
@@ -812,6 +866,13 @@
       ruler = { a: ruler.a, b: snap(ruler.a, mp, e.shiftKey) };
     } else if (drag.kind === 'line') {
       ghost = { a: drag.a, b: snap(drag.a, mp, e.shiftKey) };
+    } else if (drag.kind === 'swirl') {
+      let d = { x: mp.x - drag.start.x, y: mp.y - drag.start.y };
+      if (e.shiftKey) d = Math.abs(d.x) > Math.abs(d.y) ? { x: d.x, y: 0 } : { x: 0, y: d.y };
+      const at = round2(add(drag.at, d));
+      store.edit((p) => {
+        if (p.layout.mode === 'flow' && p.layout.swirl) p.layout.swirl.center = at;
+      });
     } else if (drag.kind === 'item') {
       const { hit, start, geom } = drag;
       let d = { x: mp.x - start.x, y: mp.y - start.y };
@@ -836,7 +897,8 @@
     drag = null;
     panning = false;
     if (!d) return;
-    if (d.kind === 'item') store.end();
+    if (d.kind === 'item' || d.kind === 'swirl') store.end();
+    swirlDrag = false;
     if (d.kind === 'line' && ghost) {
       let { a, b } = ghost;
       if (dist(a, b) * view.scale < 6) {
@@ -926,11 +988,13 @@
         ? 'grab'
         : store.tool !== 'select'
           ? 'crosshair'
-          : hover
-            ? hover.part === 'reach'
-              ? 'ew-resize'
-              : 'move'
-            : 'default',
+          : swirlHover || swirlDrag
+            ? 'move'
+            : hover
+              ? hover.part === 'reach'
+                ? 'ew-resize'
+                : 'move'
+              : 'default',
   );
 
   const errors = $derived(store.frame?.report.issues.filter((i) => i.severity === 'error') ?? []);
@@ -966,7 +1030,10 @@
     onpointerleave={() => {
       store.cursor = null;
       pointer = null;
-      if (!drag) hover = null;
+      if (!drag) {
+        hover = null;
+        swirlHover = false;
+      }
     }}
     ondblclick={dblclick}
     onwheel={wheel}

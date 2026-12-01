@@ -747,6 +747,7 @@ class Store {
         p.layout.paths = p.layout.paths.map((c) => ({ ...c, points: c.points.map((q) => ({ x: q.x + d.x, y: q.y + d.y })) }));
       }
       if (p.layout.mode === 'veins' && p.layout.points) p.layout.points = p.layout.points.map((q) => ({ x: q.x + d.x, y: q.y + d.y }));
+      if (p.layout.mode === 'flow' && p.layout.swirl) p.layout.swirl.center = { x: p.layout.swirl.center.x + d.x, y: p.layout.swirl.center.y + d.y };
       if (p.plate.zone && p.plate.zone.type !== 'plate') p.plate.zone.center = { x: p.plate.zone.center.x + d.x, y: p.plate.zone.center.y + d.y };
       p.plate.outline = 'custom';
       p.plate.custom = pts.map((q) => ({ x: q.x + d.x, y: q.y + d.y }));
@@ -794,7 +795,8 @@ class Store {
       path: { mode: 'path', paths: [], spacing: s, rows: 1, row_gap: s, orient: true },
       contour: { mode: 'contour', pitch: s, spacing: s, rows: 0, stagger: false, orient: true, around_features: false },
       voronoi: { mode: 'voronoi', spacing: s, relax: 3, seed: 1, rib: 1.5, fillet: 1 },
-      flow: { mode: 'flow', spacing: s, angle: 0, width: Math.max(1, Math.round(s * 4) / 10), ends: 'round' },
+      // Semis complet pour une nouvelle disposition (absent des projets antérieurs).
+      flow: { mode: 'flow', spacing: s, angle: 0, width: Math.max(1, Math.round(s * 4) / 10), ends: 'round', fill: true },
       // Échelle : la moitié du pas (une bande perforée et une nervure par pas).
       turing: { mode: 'turing', preset: 'labyrinth', scale: Math.max(1, Math.round(s * 5) / 10), open: 40, smoothing: 0.3, angle: 0, seed: 1 },
       // Écart : les trois quarts du pas (des branches plus serrées que des perforations).
@@ -868,6 +870,7 @@ class Store {
       // facteur suit la taille d'elle-même, un écart est une nervure de
       // fabrication (préréglages, EXP-10).
       if (l.mode === 'veins' && l.points) l.points = l.points.map((q) => ({ x: q.x * kx, y: q.y * ky }));
+      if (l.mode === 'flow' && l.swirl) l.swirl.center = { x: l.swirl.center.x * kx, y: l.swirl.center.y * ky };
       if (l.mode === 'path') {
         l.paths = l.paths.map((c) => {
           const g = scaleGeometry(curveGeometry(c), kx, ky, k, all) as Extract<CtrlGeometry, { type: 'curve' }>;
@@ -940,6 +943,8 @@ class Store {
         case 'flow':
           l.spacing = r(l.spacing);
           l.width = r(l.width);
+          if (l.turbulence) l.turbulence.scale = r(l.turbulence.scale);
+          if (l.wave) l.wave.wavelength = r(l.wave.wavelength);
           break;
         case 'turing':
           l.scale = r(l.scale);

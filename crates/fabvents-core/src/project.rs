@@ -929,6 +929,14 @@ pub struct Voronoi {
     pub rib: f64,
     /// Rayon des congés aux sommets (mm).
     pub fillet: f64,
+    /// Étirement des cellules (1 à 5) : les cellules sont calculées dans un
+    /// espace comprimé de ce facteur le long de `stretch_angle`, puis
+    /// ramenées sur la plaque ; 1 : cellules d'origine (R-026).
+    #[serde(skip_serializing_if = "is_one")]
+    pub stretch: f64,
+    /// Direction de l'étirement (degrés).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub stretch_angle: f64,
 }
 
 impl Default for Voronoi {
@@ -939,6 +947,8 @@ impl Default for Voronoi {
             seed: 1,
             rib: 1.5,
             fillet: 1.0,
+            stretch: 1.0,
+            stretch_angle: 0.0,
         }
     }
 }
@@ -1267,6 +1277,21 @@ pub struct Flow {
     /// Largeur des rubans (mm), base du canal Taille.
     pub width: f64,
     pub ends: FlowEnds,
+    /// Turbulence : bruit ajouté à la direction (R-025).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turbulence: Option<FlowTurbulence>,
+    /// Ondulation : variation sinusoïdale de la direction le long des lignes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wave: Option<FlowWave>,
+    /// Direction autour d'un centre (tourbillon, spirale) au lieu de
+    /// l'angle de base.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swirl: Option<FlowSwirl>,
+    /// Semis complet : des lignes partent aussi des zones restées vides
+    /// (absent des projets antérieurs à la v1.3 : semis sur la transverse
+    /// seulement).
+    #[serde(skip_serializing_if = "is_false")]
+    pub fill: bool,
 }
 
 impl Default for Flow {
@@ -1276,8 +1301,78 @@ impl Default for Flow {
             angle: 0.0,
             width: 3.0,
             ends: FlowEnds::Round,
+            turbulence: None,
+            wave: None,
+            swirl: None,
+            fill: false,
         }
     }
+}
+
+impl Flow {
+    /// Lignes tracées selon les règles d'origine (v0.5 à v1.2) : aucun
+    /// réglage de la v1.3. Sinon, écart entre rubans d'au moins la nervure
+    /// minimale et ligne qui ne se recoupe pas (ADR-0009).
+    pub fn legacy(&self) -> bool {
+        !self.fill && self.turbulence.is_none() && self.wave.is_none() && self.swirl.is_none()
+    }
+}
+
+/// Turbulence des lignes fluides : le bruit du contrôleur Bruit (deux
+/// octaves) tourne la direction de ± `amplitude`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlowTurbulence {
+    /// Écart maximal de direction (degrés, 0 à 90).
+    #[serde(default = "thirty")]
+    pub amplitude: f64,
+    /// Taille des motifs du bruit (mm).
+    #[serde(default = "forty")]
+    pub scale: f64,
+    #[serde(default = "one_u64")]
+    pub seed: u64,
+}
+
+impl Default for FlowTurbulence {
+    fn default() -> Self {
+        Self {
+            amplitude: 30.0,
+            scale: 40.0,
+            seed: 1,
+        }
+    }
+}
+
+/// Ondulation des lignes fluides : `amplitude · sin(2π · t / longueur
+/// d'onde)` ajouté à la direction, `t` étant la position le long de la
+/// direction de base (ou l'angle autour du centre).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlowWave {
+    /// Écart maximal de direction (degrés, 0 à 90).
+    #[serde(default = "thirty")]
+    pub amplitude: f64,
+    /// Longueur d'onde (mm).
+    #[serde(default = "forty")]
+    pub wavelength: f64,
+}
+
+impl Default for FlowWave {
+    fn default() -> Self {
+        Self {
+            amplitude: 30.0,
+            wavelength: 40.0,
+        }
+    }
+}
+
+/// Lignes autour d'un centre : direction tangente au cercle centré sur
+/// `center` (sens trigonométrique), tournée de `inward` vers le centre.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlowSwirl {
+    pub center: Vec2,
+    /// Composante vers le centre (degrés, −90 à 90) : 0 donne des cercles,
+    /// une valeur positive une spirale qui rentre, ±90 des rayons.
+    #[serde(default)]
+    pub inward: f64,
 }
 
 impl Default for PathLayout {
@@ -1862,6 +1957,14 @@ fn forty() -> f64 {
     40.0
 }
 
+fn thirty() -> f64 {
+    30.0
+}
+
+fn one_u64() -> u64 {
+    1
+}
+
 fn six() -> u32 {
     6
 }
@@ -1941,6 +2044,42 @@ mod tests {
         assert!(!json.contains("scatter") && !json.contains("noise"));
         assert!(!json.contains("repeat") && !json.contains("alternate"));
         assert_eq!(json.replace(r#""version":6"#, r#""version":5"#), v5);
+    }
+
+    #[test]
+    fn flow_and_voronoi_v1_3_fields_roundtrip() {
+        // Projet v5 : ni semis complet, ni turbulence, ni étirement.
+        let v5 = r#"{"format":"fabvents.project","version":5,"layout":{"mode":"flow","spacing":6.0,"angle":10.0,"width":2.0,"ends":"flat"}}"#;
+        let p = Project::from_json(v5).unwrap();
+        let Layout::Flow(f) = &p.layout else {
+            panic!("{:?}", p.layout)
+        };
+        assert!(f.legacy() && !f.fill);
+        let json = p.to_json();
+        assert!(!json.contains("\"fill\"") && !json.contains("turbulence"));
+        let json = r#"{"format":"fabvents.project","version":6,"layout":{"mode":"flow","fill":true,"turbulence":{"amplitude":20},"wave":{"wavelength":25},"swirl":{"center":{"x":40,"y":30},"inward":15}}}"#;
+        let p = Project::from_json(json).unwrap();
+        let Layout::Flow(f) = &p.layout else {
+            panic!("{:?}", p.layout)
+        };
+        assert!(f.fill && !f.legacy());
+        let t = f.turbulence.as_ref().unwrap();
+        assert_eq!((t.amplitude, t.scale, t.seed), (20.0, 40.0, 1));
+        let w = f.wave.as_ref().unwrap();
+        assert_eq!((w.amplitude, w.wavelength), (30.0, 25.0));
+        assert_eq!(f.swirl.as_ref().unwrap().inward, 15.0);
+        assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+
+        let v5 = r#"{"format":"fabvents.project","version":5,"layout":{"mode":"voronoi","spacing":7.0}}"#;
+        let p = Project::from_json(v5).unwrap();
+        let Layout::Voronoi(v) = &p.layout else {
+            panic!("{:?}", p.layout)
+        };
+        assert_eq!((v.stretch, v.stretch_angle), (1.0, 0.0));
+        assert!(!p.to_json().contains("stretch"));
+        let json = r#"{"format":"fabvents.project","version":6,"layout":{"mode":"voronoi","stretch":3.0,"stretch_angle":75.0}}"#;
+        let p = Project::from_json(json).unwrap();
+        assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
     }
 
     #[test]

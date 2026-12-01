@@ -7,10 +7,12 @@
 use crate::boolean::cut;
 use crate::field::ChannelField;
 use crate::geom::{signed_area, Vec2, DEG};
+use crate::noise::Noise;
 use crate::project::{Flow, FlowEnds};
 use crate::region::Region;
+use crate::turing::cos_sin_deg;
 use std::collections::HashMap;
-use std::f64::consts::PI;
+use std::f64::consts::{FRAC_PI_2, PI};
 
 /// Lignes au plus.
 pub const MAX_LINES: usize = 2_000;
@@ -35,7 +37,461 @@ impl Bounds<'_> {
     }
 }
 
-/// Lignes de courant (polylignes ouvertes, pas d'intégration `step`).
+/// Réglages communs du tracé des lignes.
+pub struct Setup<'a> {
+    /// Centre de la plaque (transverse des germes, phase de l'ondulation).
+    pub center: Vec2,
+    /// Demi-diagonale de l'emprise de la plaque.
+    pub half_diag: f64,
+    pub bounds: &'a Bounds<'a>,
+    /// Écart local entre lignes (canal Espacement) et sa borne basse.
+    pub spacing: &'a dyn Fn(Vec2) -> f64,
+    pub spacing_lo: f64,
+    /// Canal Angle.
+    pub angle: &'a ChannelField<'a>,
+    /// Largeur locale des rubans (canal Taille).
+    pub width: &'a dyn Fn(Vec2) -> f64,
+    /// Nervure minimale de la fabrication : écart garanti entre deux rubans
+    /// (règles de la v1.3).
+    pub min_bridge: f64,
+}
+
+/// Lignes de courant : règles d'origine pour un projet sans réglage de la
+/// v1.3 ([`Flow::legacy`]), sinon [`streamlines_v13`].
+pub fn lines(f: &Flow, s: &Setup) -> Result<Vec<Vec<Vec2>>, usize> {
+    if f.legacy() {
+        streamlines(
+            f,
+            s.center,
+            s.half_diag,
+            s.bounds,
+            s.spacing,
+            s.angle,
+            s.width,
+        )
+    } else {
+        streamlines_v13(f, s)
+    }
+}
+
+/// Champ de directions des lignes (degrés) : angle de base et canal Angle,
+/// ou tangente autour d'un centre ; turbulence et ondulation ajoutées.
+pub struct Directions<'a> {
+    flow: &'a Flow,
+    angle: &'a ChannelField<'a>,
+    center: Vec2,
+    noise: Option<(Noise, f64)>,
+    /// Ondulation : amplitude (degrés), et nombre d'onde (rad/mm) le long
+    /// de la direction de base ou nombre d'ondes par tour autour du centre.
+    wave: Option<(f64, f64)>,
+}
+
+/// Octaves du bruit de la turbulence.
+const TURBULENCE_OCTAVES: u32 = 2;
+
+impl<'a> Directions<'a> {
+    /// `center` : centre de la plaque (phase de l'ondulation) ;
+    /// `half_diag` : demi-diagonale de la plaque (longueur d'onde autour
+    /// d'un centre, mesurée à sa moitié).
+    pub fn new(f: &'a Flow, angle: &'a ChannelField<'a>, center: Vec2, half_diag: f64) -> Self {
+        let noise = f.turbulence.as_ref().map(|t| {
+            (
+                Noise {
+                    scale: t.scale,
+                    octaves: TURBULENCE_OCTAVES,
+                    seed: t.seed,
+                    offset: Vec2::ZERO,
+                },
+                t.amplitude,
+            )
+        });
+        let wave = f.wave.as_ref().map(|w| {
+            let k = if f.swirl.is_some() {
+                // Nombre entier d'ondes par tour (champ continu), la
+                // longueur d'onde étant mesurée au quart de la diagonale.
+                (2.0 * PI * 0.5 * half_diag / w.wavelength).round().max(1.0)
+            } else {
+                2.0 * PI / w.wavelength
+            };
+            (w.amplitude, k)
+        });
+        Self {
+            flow: f,
+            angle,
+            center,
+            noise,
+            wave,
+        }
+    }
+
+    /// Direction au point `p` (degrés).
+    pub fn degrees(&self, p: Vec2) -> f64 {
+        let f = self.flow;
+        let mut a = match &f.swirl {
+            // Tangente au cercle (sens trigonométrique), tournée vers le
+            // centre ; le canal Angle ajoute son écart à l'angle de base.
+            Some(s) => {
+                let r = p - s.center;
+                let phi = atan2_deg(r.y, r.x);
+                let mut a = phi + 90.0 + s.inward + (self.angle.value(f.angle, p) - f.angle);
+                if let Some((amp, n)) = self.wave {
+                    a += amp * cos_sin_deg(n * phi).1;
+                }
+                a
+            }
+            None => {
+                let mut a = self.angle.value(f.angle, p);
+                if let Some((amp, k)) = self.wave {
+                    let (c, sn) = cos_sin_deg(f.angle);
+                    let along = (p - self.center).dot(Vec2::new(c, sn));
+                    a += amp * cos_sin_deg(k * along / DEG).1;
+                }
+                a
+            }
+        };
+        if let Some((n, amp)) = &self.noise {
+            a += amp * (2.0 * n.value(p) - 1.0);
+        }
+        a
+    }
+
+    pub fn unit(&self, p: Vec2) -> Vec2 {
+        let (c, s) = cos_sin_deg(self.degrees(p));
+        Vec2::new(c, s)
+    }
+}
+
+/// Points des lignes tracées (et largeur du ruban), par case de grille.
+type Grid = HashMap<(i64, i64), Vec<(Vec2, f64)>>;
+/// Points de la ligne en cours : largeur et abscisse curviligne.
+type OwnGrid = HashMap<(i64, i64), Vec<(Vec2, f64, f64)>>;
+/// Essai d'un germe (lignes, points tracés, plus grande largeur).
+type SeedFn<'a> =
+    dyn FnMut(Vec2, f64, &mut Vec<Vec<Vec2>>, &mut Grid, &mut f64) -> Result<bool, usize> + 'a;
+
+/// Distance par la racine carrée (correctement arrondie partout, contrairement
+/// à `hypot`).
+fn dist(a: Vec2, b: Vec2) -> f64 {
+    (a - b).length_sq().sqrt()
+}
+
+/// Vecteur unitaire (racine carrée seulement).
+fn unit(v: Vec2) -> Vec2 {
+    let l = v.length_sq().sqrt();
+    if l > 0.0 {
+        v * (1.0 / l)
+    } else {
+        Vec2::ZERO
+    }
+}
+
+/// Arc tangente de `y / x` en degrés, dans `]−180, 180]`, sans fonction
+/// transcendante (racines carrées et polynôme) : identique en natif et en
+/// WebAssembly, comme [`cos_sin_deg`]. Erreur < 1e-12 degré.
+pub fn atan2_deg(y: f64, x: f64) -> f64 {
+    let (ax, ay) = (x.abs(), y.abs());
+    if ax == 0.0 && ay == 0.0 {
+        return 0.0;
+    }
+    // Rapport dans [0, 1], puis réduction autour de tan(22,5°) et
+    // demi-angle : |t| ≤ 0,2.
+    let (a, swap) = if ay > ax {
+        (ax / ay, true)
+    } else {
+        (ay / ax, false)
+    };
+    let (t, base) = if a > 0.414_213_562_373_095_1 {
+        ((a - 1.0) / (a + 1.0), 45.0)
+    } else {
+        (a, 0.0)
+    };
+    let h = t / (1.0 + (1.0 + t * t).sqrt());
+    let h2 = h * h;
+    // atan(h) = h − h³/3 + h⁵/5 − … (|h| ≤ 0,1 : 8 termes suffisent).
+    let mut sum = 0.0;
+    for k in (0..10).rev() {
+        let c = if k % 2 == 0 { 1.0 } else { -1.0 } / (2 * k + 1) as f64;
+        sum = c + h2 * sum;
+    }
+    let at = 2.0 * h * sum / DEG;
+    let mut deg = base + at;
+    if swap {
+        deg = 90.0 - deg;
+    }
+    if x < 0.0 {
+        deg = 180.0 - deg;
+    }
+    if y < 0.0 {
+        deg = -deg;
+    }
+    deg
+}
+
+/// Lignes de courant selon les règles de la v1.3 : directions de
+/// [`Directions`] ; deux rubans (et deux passages d'une même ligne) restent
+/// séparés d'au moins la nervure minimale ; avec `fill`, semis complet à la
+/// manière de Jobard et Lefer (germes à un écart de chaque ligne de part et
+/// d'autre, puis dans les zones restées vides) jusqu'à ce qu'il n'y ait plus
+/// de place pour un germe à un écart des lignes tracées.
+pub fn streamlines_v13(f: &Flow, su: &Setup) -> Result<Vec<Vec<Vec2>>, usize> {
+    let field = Directions::new(f, su.angle, su.center, su.half_diag);
+    let spacing = su.spacing;
+    let width = su.width;
+    let s_lo = su.spacing_lo.max(0.2);
+    // Pas d'intégration : un quart d'écart, et assez fin pour suivre
+    // l'ondulation et la turbulence.
+    let mut step = (s_lo / 4.0).clamp(0.1, 1.0);
+    if let Some(w) = &f.wave {
+        step = step.min(w.wavelength / 16.0);
+    }
+    if let Some(t) = &f.turbulence {
+        step = step.min(t.scale / 16.0);
+    }
+    let step = step.max(0.1);
+    // Marge de la discrétisation : un point de l'axe voisin peut être plus
+    // proche entre deux échantillons.
+    let slack = 0.02 + step * step / 4.0;
+    let bridge = su.min_bridge.max(0.0);
+    let gap = |p: Vec2, wp: f64, wq: f64| (0.5 * spacing(p)).max(0.5 * (wp + wq) + bridge + slack);
+
+    let cell = s_lo.max(0.5);
+    let key = |p: Vec2| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64);
+    let mut taken: Grid = HashMap::new();
+    let mut w_max = 0.0f64;
+    // Point trop proche d'une ligne déjà tracée ?
+    let crowded = |p: Vec2, wp: f64, taken: &Grid, w_max: f64| {
+        let reach = gap(p, wp, w_max);
+        let (gx, gy) = key(p);
+        let r = (reach / cell).ceil() as i64;
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if let Some(v) = taken.get(&(gx + dx, gy + dy)) {
+                    if v.iter().any(|&(q, wq)| dist(q, p) < gap(p, wp, wq)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    };
+    // Distance au point de ligne le plus proche, au-delà de `limit` : `limit`.
+    let nearest = |p: Vec2, limit: f64, taken: &Grid| {
+        let (gx, gy) = key(p);
+        let r = (limit / cell).ceil() as i64;
+        let mut d = limit;
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if let Some(v) = taken.get(&(gx + dx, gy + dy)) {
+                    for &(q, _) in v {
+                        d = d.min(dist(q, p));
+                    }
+                }
+            }
+        }
+        d
+    };
+    // Autour du centre d'un tourbillon, un disque sans ligne : une ligne
+    // plus serrée ne ferait pas un tour sans se recouper.
+    let hub = f.swirl.as_ref().map(|sw| {
+        let wc = width(sw.center);
+        (sw.center, 0.5 * (gap(sw.center, wc, wc) + wc))
+    });
+    let ok =
+        |p: Vec2| su.bounds.free(p, width(p) / 2.0) && hub.is_none_or(|(c, r)| dist(p, c) >= r);
+
+    // Une ligne depuis le germe `s`, dans les deux sens ; elle ne s'approche
+    // pas d'elle-même à moins de l'écart (hors de son voisinage le long de
+    // la ligne). `None` si elle est trop courte pour un ruban.
+    let trace = |s: Vec2, taken: &Grid, w_max: f64| -> Option<Vec<Vec2>> {
+        let ws = width(s);
+        // Points de la ligne en cours et leur abscisse curviligne.
+        let mut own: OwnGrid = HashMap::new();
+        own.entry(key(s)).or_default().push((s, ws, 0.0));
+        let near_self = |p: Vec2, wp: f64, t: f64, own: &OwnGrid| {
+            let reach = gap(p, wp, wp.max(w_max).max(ws));
+            let (gx, gy) = key(p);
+            let r = (reach / cell).ceil() as i64;
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if let Some(v) = own.get(&(gx + dx, gy + dy)) {
+                        for &(q, wq, tq) in v {
+                            // Point de la ligne qui a tourné d'un demi-tour
+                            // ou plus depuis `q` (arc plus long que π/2 fois
+                            // la corde) : un retour sur elle-même.
+                            let d = dist(q, p);
+                            if d < gap(p, wp, wq) && (t - tq).abs() > FRAC_PI_2 * d {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            false
+        };
+        let mut halves = [Vec::new(), Vec::new()];
+        for (half, sign) in halves.iter_mut().zip([1.0, -1.0]) {
+            let mut p = s;
+            let mut t = 0.0;
+            for _ in 0..MAX_STEPS {
+                // Point milieu (Runge-Kutta 2).
+                let mid = p + field.unit(p) * (sign * step / 2.0);
+                let q = p + field.unit(mid) * (sign * step);
+                let wq = width(q);
+                let tq = t + sign * dist(q, p);
+                if !ok(q) || crowded(q, wq, taken, w_max) || near_self(q, wq, tq, &own) {
+                    break;
+                }
+                own.entry(key(q)).or_default().push((q, wq, tq));
+                half.push(q);
+                p = q;
+                t = tq;
+            }
+        }
+        let [fwd, mut back] = halves;
+        back.reverse();
+        back.push(s);
+        back.extend(fwd);
+        // Ligne trop courte pour un ruban : abandonnée.
+        let len: f64 = back.windows(2).map(|w| dist(w[0], w[1])).sum();
+        (len >= 2.0 * ws).then_some(back)
+    };
+
+    let mut lines: Vec<Vec<Vec2>> = Vec::new();
+    // Germe accepté : dans la zone utile, à au moins un écart (avec une
+    // tolérance) de toute ligne, et ligne assez longue.
+    let mut seed = |s: Vec2,
+                    need: f64,
+                    lines: &mut Vec<Vec<Vec2>>,
+                    taken: &mut Grid,
+                    w_max: &mut f64|
+     -> Result<bool, usize> {
+        if nearest(s, need, taken) < need || !ok(s) || crowded(s, width(s), taken, *w_max) {
+            return Ok(false);
+        }
+        let Some(line) = trace(s, taken, *w_max) else {
+            return Ok(false);
+        };
+        for &q in &line {
+            let wq = width(q);
+            *w_max = w_max.max(wq);
+            taken.entry(key(q)).or_default().push((q, wq));
+        }
+        lines.push(line);
+        if lines.len() > MAX_LINES {
+            return Err(lines.len());
+        }
+        Ok(true)
+    };
+
+    // Germes le long d'une transverse : perpendiculaire à la direction de
+    // base par le centre de la plaque, ou droite du centre du tourbillon
+    // vers celui de la plaque.
+    let (origin, across, reach) = match &f.swirl {
+        Some(sw) => {
+            let to = su.center - sw.center;
+            let l = to.length_sq().sqrt();
+            let dir = if l > 1e-9 {
+                to * (1.0 / l)
+            } else {
+                Vec2::new(1.0, 0.0)
+            };
+            (sw.center, dir, su.half_diag + l)
+        }
+        None => {
+            let (c, sn) = cos_sin_deg(f.angle);
+            (su.center, Vec2::new(c, sn).left(), su.half_diag)
+        }
+    };
+    let mut starts = Vec::new();
+    let mut t = 0.0;
+    while t <= reach {
+        starts.push(origin + across * t);
+        if t > 0.0 {
+            starts.push(origin - across * t);
+        }
+        t += spacing(origin + across * t).max(0.2);
+        if starts.len() > 2 * MAX_LINES {
+            return Err(starts.len());
+        }
+    }
+    starts.sort_by(|a, b| dist(*a, origin).total_cmp(&dist(*b, origin)));
+    for s in starts {
+        // Sur la transverse, l'écart des germes est déjà celui du canal.
+        let need = 0.5 * spacing(s);
+        seed(s, need, &mut lines, &mut taken, &mut w_max)?;
+    }
+    if !f.fill {
+        return Ok(lines);
+    }
+
+    // Semis complet : germes à un écart de part et d'autre de chaque ligne
+    // (dans l'ordre des lignes), puis, quand il n'y en a plus, au premier
+    // point resté vide d'une grille au demi-écart.
+    let mut done = 0;
+    let spread = |lines: &mut Vec<Vec<Vec2>>,
+                  done: &mut usize,
+                  taken: &mut Grid,
+                  w_max: &mut f64,
+                  seed: &mut SeedFn|
+     -> Result<(), usize> {
+        while *done < lines.len() {
+            let line = lines[*done].clone();
+            *done += 1;
+            let mut since = f64::INFINITY;
+            for i in 0..line.len() {
+                if i > 0 {
+                    since += dist(line[i], line[i - 1]);
+                }
+                let q = line[i];
+                let sq = spacing(q);
+                if since < 0.5 * sq {
+                    continue;
+                }
+                since = 0.0;
+                let a = line[i.saturating_sub(1)];
+                let b = line[(i + 1).min(line.len() - 1)];
+                let n = unit(b - a).left();
+                for side in [1.0, -1.0] {
+                    let c = q + n * (side * sq);
+                    seed(c, 0.99 * spacing(c), lines, taken, w_max)?;
+                }
+            }
+        }
+        Ok(())
+    };
+    spread(&mut lines, &mut done, &mut taken, &mut w_max, &mut seed)?;
+    let pl = su.bounds.plate;
+    let mut b = (pl.core[0], pl.core[0]);
+    for &q in &pl.core {
+        b.0 = Vec2::new(b.0.x.min(q.x), b.0.y.min(q.y));
+        b.1 = Vec2::new(b.1.x.max(q.x), b.1.y.max(q.y));
+    }
+    let b = (
+        b.0 - Vec2::new(pl.round, pl.round),
+        b.1 + Vec2::new(pl.round, pl.round),
+    );
+    let h = 0.5 * s_lo;
+    let (nx, ny) = (
+        ((b.1.x - b.0.x) / h).ceil() as i64 + 1,
+        ((b.1.y - b.0.y) / h).ceil() as i64 + 1,
+    );
+    if (nx as f64) * (ny as f64) > 4.0e6 {
+        return Err(lines.len().max(MAX_LINES + 1));
+    }
+    for j in 0..ny {
+        for i in 0..nx {
+            let c = b.0 + Vec2::new(i as f64 * h, j as f64 * h);
+            if seed(c, 0.99 * spacing(c), &mut lines, &mut taken, &mut w_max)? {
+                spread(&mut lines, &mut done, &mut taken, &mut w_max, &mut seed)?;
+            }
+        }
+    }
+    Ok(lines)
+}
+
+/// Lignes de courant selon les règles d'origine (v0.5 à v1.2), pas
+/// d'intégration `step` : germes sur la transverse seulement, écart entre
+/// axes d'une demi-largeur d'écart et 1,25 largeur.
 pub fn streamlines(
     f: &Flow,
     center: Vec2,
@@ -201,6 +657,22 @@ mod tests {
     use super::*;
     use crate::field::Field;
     use crate::project::{Channel, Plate};
+
+    #[test]
+    fn polynomial_arc_tangent_matches() {
+        for i in 0..2000 {
+            let a = i as f64 * 0.1871 - 180.0;
+            for r in [1e-3, 1.0, 250.0] {
+                let (x, y) = (r * (a * DEG).cos(), r * (a * DEG).sin());
+                let d = atan2_deg(y, x) - y.atan2(x) / DEG;
+                let d = d - 360.0 * (d / 360.0).round();
+                assert!(d.abs() < 1e-9, "{a} {r} {d}");
+            }
+        }
+        assert_eq!(atan2_deg(0.0, 0.0), 0.0);
+        assert!((atan2_deg(0.0, -1.0) - 180.0).abs() < 1e-12);
+        assert!((atan2_deg(1.0, 0.0) - 90.0).abs() < 1e-12);
+    }
 
     #[test]
     fn straight_ribbon_has_the_exact_area() {

@@ -2,10 +2,10 @@
 id: R-026
 titre: "Voronoï étiré"
 resume: "Cellules de Voronoï allongées dans une direction (bois, écorce), nervure exacte conservée."
-statut: specifiee
+statut: en-cours
 jalon: v1.3
 cree: 2026-11-30
-maj: 2026-11-30
+maj: 2026-12-01
 livree:
 ---
 ## But

@@ -13,7 +13,8 @@
     value: T;
     onchange: (v: T) => void;
     label: string;
-    /** Deux colonnes (quatre options aux libellés longs dans un panneau étroit). */
+    /** Deux colonnes (options aux libellés longs dans un panneau étroit ; avec un
+     *  nombre impair d'options, la dernière prend toute la rangée). */
     grid?: boolean;
   } = $props();
 
@@ -63,6 +64,11 @@
 
   .seg.grid button {
     height: calc(var(--control-h) - 6px);
+  }
+
+  /* Nombre impair d'options : la dernière occupe toute la rangée. */
+  .seg.grid button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 
   button {

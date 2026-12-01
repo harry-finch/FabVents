@@ -28,6 +28,53 @@ fn clip(poly: &[Vec2], m: Vec2, n: Vec2) -> Vec<Vec2> {
 /// cellule vide pour un point hors de la boîte). `cell` : taille de la
 /// grille de recherche, de l'ordre de l'espacement.
 pub fn cells(points: &[Vec2], lo: Vec2, hi: Vec2, cell: f64) -> Vec<Vec<Vec2>> {
+    let boxed = vec![lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)];
+    let outside = |p: Vec2| p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y;
+    cells_with(points, &boxed, lo, hi, cell, &outside)
+}
+
+/// Cellules de Voronoï des `points` dans le polygone convexe `boundary`
+/// (sens trigonométrique) ; cellule vide pour un point hors du polygone.
+pub fn cells_in(points: &[Vec2], boundary: &[Vec2], cell: f64) -> Vec<Vec<Vec2>> {
+    let (mut lo, mut hi) = (boundary[0], boundary[0]);
+    for &q in boundary {
+        lo = Vec2::new(lo.x.min(q.x), lo.y.min(q.y));
+        hi = Vec2::new(hi.x.max(q.x), hi.y.max(q.y));
+    }
+    let n = boundary.len();
+    let outside = |p: Vec2| {
+        (0..n).any(|i| (boundary[(i + 1) % n] - boundary[i]).cross(p - boundary[i]) < 0.0)
+    };
+    cells_with(points, boundary, lo, hi, cell, &outside)
+}
+
+/// Polygone convexe (sens trigonométrique) coupé par le polygone convexe
+/// `by` ; vide s'ils ne se recouvrent pas.
+pub fn clip_convex(poly: &[Vec2], by: &[Vec2]) -> Vec<Vec2> {
+    let n = by.len();
+    let mut out = poly.to_vec();
+    for i in 0..n {
+        let (a, b) = (by[i], by[(i + 1) % n]);
+        let e = b - a;
+        if e.length() < 1e-12 {
+            continue;
+        }
+        out = clip(&out, a, e.right());
+        if out.len() < 3 {
+            return Vec::new();
+        }
+    }
+    out
+}
+
+fn cells_with(
+    points: &[Vec2],
+    start: &[Vec2],
+    lo: Vec2,
+    hi: Vec2,
+    cell: f64,
+    outside: &dyn Fn(Vec2) -> bool,
+) -> Vec<Vec<Vec2>> {
     let cell = cell.max(1e-3);
     let key = |p: Vec2| {
         (
@@ -39,16 +86,15 @@ pub fn cells(points: &[Vec2], lo: Vec2, hi: Vec2, cell: f64) -> Vec<Vec<Vec2>> {
     for (i, &p) in points.iter().enumerate() {
         grid.entry(key(p)).or_default().push(i);
     }
-    let boxed = vec![lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)];
     let span = ((hi.x - lo.x).max(hi.y - lo.y) / cell).ceil() as i64 + 1;
     points
         .iter()
         .enumerate()
         .map(|(i, &p)| {
-            if p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y {
+            if outside(p) {
                 return Vec::new();
             }
-            let mut poly = boxed.clone();
+            let mut poly = start.to_vec();
             let (gx, gy) = key(p);
             // Anneaux de cases de plus en plus loin, jusqu'à ce qu'aucun
             // germe plus lointain ne puisse encore couper la cellule.

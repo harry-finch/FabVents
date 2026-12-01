@@ -2,10 +2,10 @@
 id: R-025
 titre: "Lignes fluides : turbulence, ondulation, tourbillon"
 resume: "Turbulence, ondulation et direction autour d'un centre pour les lignes fluides, avec un semis qui comble les zones vides."
-statut: specifiee
+statut: en-cours
 jalon: v1.3
 cree: 2026-11-30
-maj: 2026-11-30
+maj: 2026-12-01
 livree:
 ---
 ## But

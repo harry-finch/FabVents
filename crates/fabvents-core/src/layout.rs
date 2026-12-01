@@ -209,7 +209,12 @@ pub fn layout_seeds(
         Layout::Voronoi(v) => return voronoi(v, plate, spacing),
         Layout::Mesh(m) => return mesh(m, plate),
         Layout::Truchet(t) => return crate::truchet::tiles(t, plate),
-        Layout::Flow(f) => return flow(f, plate, features, spacing, field),
+        Layout::Flow(f) => {
+            // Sans la fabrication : nervure minimale par défaut (le pipeline
+            // passe celle du projet, `flow_seeds`).
+            let min_bridge = crate::project::Fabrication::default().min_bridge;
+            return flow_seeds(f, plate, features, spacing, field, min_bridge);
+        }
         Layout::Turing(t) => {
             let sim = crate::turing::simulate(t, plate, spacing, &field.channel(Channel::Angle))?;
             return Ok(turing_seeds(
@@ -273,6 +278,9 @@ pub fn layout_seeds(
 /// densité voulue (`1 / espacement²`), cellules bornées par la boîte de la
 /// zone perforable : au bord, la matière vaut la marge plus une demi-nervure.
 fn voronoi(v: &Voronoi, plate: &Plate, field: &ChannelField) -> Result<Seeds, Issue> {
+    if v.stretch != 1.0 {
+        return voronoi_stretched(v, plate, field);
+    }
     let rnd = Random {
         spacing: v.spacing,
         seed: v.seed,
@@ -325,6 +333,102 @@ fn voronoi(v: &Voronoi, plate: &Plate, field: &ChannelField) -> Result<Seeds, Is
             shape: Some(out.shapes.len() as u32),
         });
         out.shapes.push(c);
+    }
+    Ok(out)
+}
+
+/// Voronoï étiré (R-026) : germes, relaxation et cellules calculés dans un
+/// espace comprimé du facteur d'étirement `k` le long de la direction
+/// d'étirement, puis cellules ramenées sur la plaque (application linéaire :
+/// les cellules restent convexes et voisines par des côtés communs). La
+/// réduction de la nervure et le congé se font ensuite sur la plaque, donc
+/// exacts. Dans l'espace comprimé, l'espacement vaut celui du canal (lu à
+/// la position réelle) divisé par √k : l'aire moyenne d'une cellule reste
+/// celle de l'espacement au carré, longueur √k fois, largeur 1/√k fois.
+fn voronoi_stretched(v: &Voronoi, plate: &Plate, field: &ChannelField) -> Result<Seeds, Issue> {
+    let k = v.stretch;
+    let rk = k.sqrt();
+    let (sp, lo_s, hi_s) = spacing_fn(field, v.spacing);
+    let area = plate.perforable();
+    let (mut lo, mut hi) = (
+        Vec2::new(f64::INFINITY, f64::INFINITY),
+        Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
+    );
+    for p in area.iter().flatten() {
+        lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
+        hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
+    }
+    if !(lo.x < hi.x && lo.y < hi.y) {
+        return Ok(Seeds::default());
+    }
+    let o = (lo + hi) * 0.5;
+    // Sans fonction transcendante : même résultat en natif et en WebAssembly.
+    let (c, s) = crate::turing::cos_sin_deg(v.stretch_angle);
+    let u = Vec2::new(c, s);
+    let w = u.left();
+    let to_s = |x: Vec2| {
+        let d = x - o;
+        Vec2::new(d.dot(u) / k, d.dot(w))
+    };
+    let to_real = |q: Vec2| o + u * (q.x * k) + w * q.y;
+    // Boîte de la zone perforable dans l'espace comprimé : un
+    // parallélogramme (même sens de parcours, déterminant positif).
+    let boundary: Vec<Vec2> = [lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)]
+        .into_iter()
+        .map(to_s)
+        .collect();
+    let (mut slo, mut shi) = (boundary[0], boundary[0]);
+    for &q in &boundary {
+        slo = Vec2::new(slo.x.min(q.x), slo.y.min(q.y));
+        shi = Vec2::new(shi.x.max(q.x), shi.y.max(q.y));
+    }
+    let n = boundary.len();
+    let inside = |q: Vec2| {
+        (0..n).all(|i| (boundary[(i + 1) % n] - boundary[i]).cross(q - boundary[i]) >= 0.0)
+    };
+    let local = |q: Vec2| sp(to_real(q + slo)) / rk;
+    let mut pts: Vec<Vec2> = poisson_box(
+        shi - slo,
+        to_s(o) - slo,
+        &local,
+        lo_s / rk,
+        hi_s / rk,
+        v.seed,
+    )?
+    .into_iter()
+    .map(|q| q + slo)
+    .filter(|&q| inside(q))
+    .collect();
+    let weight = |q: Vec2| {
+        let s = sp(to_real(q)) / rk;
+        1.0 / (s * s)
+    };
+    let cell = lo_s / rk;
+    for _ in 0..v.relax {
+        let cells = crate::voronoi::cells_in(&pts, &boundary, cell);
+        pts = cells
+            .iter()
+            .zip(&pts)
+            .map(|(c, &p)| {
+                if c.len() >= 3 {
+                    crate::voronoi::weighted_centroid(c, &weight)
+                } else {
+                    p
+                }
+            })
+            .collect();
+    }
+    let cells = crate::voronoi::cells_in(&pts, &boundary, cell);
+    let mut out = Seeds::default();
+    for c in cells.into_iter().filter(|c| c.len() >= 3) {
+        let real: Vec<Vec2> = c.into_iter().map(to_real).collect();
+        let pos = crate::voronoi::weighted_centroid(&real, &|_| 1.0);
+        out.seeds.push(Seed {
+            pos,
+            angle: 0.0,
+            shape: Some(out.shapes.len() as u32),
+        });
+        out.shapes.push(real);
     }
     Ok(out)
 }
@@ -431,14 +535,16 @@ fn mesh(m: &Mesh, plate: &Plate) -> Result<Seeds, Issue> {
 }
 
 /// Lignes fluides : lignes de courant et leur point milieu comme germe.
-fn flow(
+/// `min_bridge` : écart garanti entre deux rubans (règles de la v1.3).
+pub(crate) fn flow_seeds(
     f: &Flow,
     plate: &Plate,
     features: &[Feature],
     spacing: &ChannelField,
     field: &Field,
+    min_bridge: f64,
 ) -> Result<Seeds, Issue> {
-    let (sp, _, _) = spacing_fn(spacing, f.spacing);
+    let (sp, s_lo, _) = spacing_fn(spacing, f.spacing);
     let region = plate.region();
     let zone = plate.zone_region();
     let keepouts: Vec<(crate::region::Region, f64)> = features
@@ -453,16 +559,18 @@ fn flow(
     };
     let size = field.channel(Channel::Size);
     let width = |p: Vec2| size.value(f.width, p).max(0.0);
-    let lines = crate::flow::streamlines(
-        f,
-        plate.center(),
-        0.5 * plate.extent().length(),
-        &bounds,
-        &sp,
-        &field.channel(Channel::Angle),
-        &width,
-    )
-    .map_err(|n| too_many("layout.spacing", n))?;
+    let angle = field.channel(Channel::Angle);
+    let setup = crate::flow::Setup {
+        center: plate.center(),
+        half_diag: 0.5 * plate.extent().length(),
+        bounds: &bounds,
+        spacing: &sp,
+        spacing_lo: s_lo,
+        angle: &angle,
+        width: &width,
+        min_bridge,
+    };
+    let lines = crate::flow::lines(f, &setup).map_err(|n| too_many("layout.spacing", n))?;
     let mut out = Seeds::default();
     for l in lines {
         out.seeds.push(Seed {
@@ -667,7 +775,27 @@ pub(crate) fn poisson(
 /// au moins à la moyenne de leurs espacements locaux.
 fn random(r: &Random, plate: &Plate, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
     let (spacing, lo, hi) = sp.local(r.spacing);
-    let ext = plate.extent();
+    let pts = poisson_box(plate.extent(), plate.center(), &spacing, lo, hi, r.seed)?;
+    Ok(pts
+        .into_iter()
+        .map(|pos| Seed {
+            pos,
+            angle: 0.0,
+            shape: None,
+        })
+        .collect())
+}
+
+/// Poisson-disc à rayon variable dans `[0, ext[`, depuis `start` ;
+/// espacement local `spacing`, borné à `[lo, hi]`.
+fn poisson_box(
+    ext: Vec2,
+    start: Vec2,
+    spacing: &dyn Fn(Vec2) -> f64,
+    lo: f64,
+    hi: f64,
+    seed: u64,
+) -> Result<Vec<Vec2>, Issue> {
     let cell = lo * FRAC_1_SQRT_2;
     let (gw, gh) = ((ext.x / cell).ceil() + 1.0, (ext.y / cell).ceil() + 1.0);
     if gw * gh > MAX_CELLS {
@@ -681,7 +809,7 @@ fn random(r: &Random, plate: &Plate, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
     let mut pts: Vec<Vec2> = Vec::new();
     let mut radii: Vec<f64> = Vec::new();
     let mut active: Vec<usize> = Vec::new();
-    let mut rng = Rng::new(r.seed);
+    let mut rng = Rng::new(seed);
     let cell_of = |p: Vec2| ((p.x / cell) as usize, (p.y / cell) as usize);
 
     let insert = |p: Vec2,
@@ -696,7 +824,6 @@ fn random(r: &Random, plate: &Plate, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
         pts.push(p);
         radii.push(rad);
     };
-    let start = plate.center();
     insert(
         start,
         spacing(start),
@@ -748,14 +875,7 @@ fn random(r: &Random, plate: &Plate, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
             active.swap_remove(k);
         }
     }
-    Ok(pts
-        .into_iter()
-        .map(|pos| Seed {
-            pos,
-            angle: 0.0,
-            shape: None,
-        })
-        .collect())
+    Ok(pts)
 }
 
 /// Rayon de la spirale à l'angle `θ` (radians, depuis le départ) :

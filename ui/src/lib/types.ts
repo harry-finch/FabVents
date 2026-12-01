@@ -274,9 +274,37 @@ export interface VoronoiLayout {
   /** Nervure (mm), base du canal Taille. */
   rib: number;
   fillet: number;
+  /** Étirement des cellules, 1 à 5 (absent : 1, cellules rondes). */
+  stretch?: number;
+  /** Direction de l'étirement (degrés, absent : 0). */
+  stretch_angle?: number;
 }
 
 export type FlowEnds = 'round' | 'flat';
+
+/** Turbulence des lignes fluides : bruit qui tourne la direction de ± amplitude. */
+export interface FlowTurbulence {
+  /** Degrés, 0 à 90. */
+  amplitude: number;
+  /** Taille des motifs du bruit (mm). */
+  scale: number;
+  seed: number;
+}
+
+/** Ondulation des lignes fluides : variation sinusoïdale de la direction. */
+export interface FlowWave {
+  /** Degrés, 0 à 90. */
+  amplitude: number;
+  /** Longueur d'onde (mm). */
+  wavelength: number;
+}
+
+/** Lignes autour d'un centre : tangentes aux cercles, tournées de `inward` vers le centre. */
+export interface FlowSwirl {
+  center: Vec2;
+  /** Degrés, −90 à 90 (0 : cercles). */
+  inward: number;
+}
 
 /** Lignes fluides : rubans le long d'un champ de directions. */
 export interface FlowLayout {
@@ -287,6 +315,11 @@ export interface FlowLayout {
   /** Largeur des rubans (mm), base du canal Taille. */
   width: number;
   ends: FlowEnds;
+  turbulence?: FlowTurbulence;
+  wave?: FlowWave;
+  swirl?: FlowSwirl;
+  /** Semis complet (absent : semis sur la transverse seulement, projets antérieurs à la v1.3). */
+  fill?: boolean;
 }
 
 export type TuringPreset = 'labyrinth' | 'fingerprint' | 'spots' | 'stripes';

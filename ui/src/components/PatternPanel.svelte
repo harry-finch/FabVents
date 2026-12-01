@@ -15,7 +15,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type TruchetTile, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type TruchetTile, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type FlowLayout, type Vec2, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
@@ -200,6 +200,100 @@
   function orientByImage() {
     store.setTab('morph');
     pickImage();
+  }
+
+  /** Champ optionnel de la disposition : retiré du projet à sa valeur par défaut. */
+  function setOptional(field: string, v: number, dflt: number) {
+    store.edit((q) => {
+      const ql = q.layout as unknown as Record<string, unknown>;
+      if (v === dflt) delete ql[field];
+      else ql[field] = v;
+    }, `layout.${field}`);
+  }
+
+  /** Voronoï : étirement (1 : retiré du projet, avec sa direction). */
+  function setStretch(v: number) {
+    store.edit((q) => {
+      if (q.layout.mode !== 'voronoi') return;
+      if (v === 1) {
+        delete q.layout.stretch;
+        delete q.layout.stretch_angle;
+      } else q.layout.stretch = v;
+    }, 'layout.stretch');
+  }
+
+  // ---- Lignes fluides (R-025)
+
+  /** Milieu de l'emprise de la plaque (centre par défaut du tourbillon). */
+  function plateMiddle(): Vec2 {
+    const e = store.plateExtent();
+    return { x: Math.round(e.x * 5) / 10, y: Math.round(e.y * 5) / 10 };
+  }
+  /** Plus petite dimension de la plaque, base des échelles par défaut. */
+  const plateSide = () => {
+    const e = store.plateExtent();
+    return Math.min(e.x, e.y);
+  };
+  const round1 = (v: number) => Math.max(1, Math.round(v));
+
+  function setFlow<K extends 'turbulence' | 'wave' | 'swirl' | 'fill'>(field: K, v: FlowLayout[K] | undefined) {
+    store.edit((q) => {
+      if (q.layout.mode !== 'flow') return;
+      if (v === undefined || v === false) delete q.layout[field];
+      else q.layout[field] = v;
+    }, `layout.${field}`);
+  }
+  const setFlowFill = (on: boolean) => setFlow('fill', on || undefined);
+  function setFlowSwirl(on: boolean) {
+    if (l.mode !== 'flow') return;
+    setFlow('swirl', on ? (l.swirl ?? { center: plateMiddle(), inward: 0 }) : undefined);
+  }
+  /** Amplitude de la turbulence : 0 la retire ; la première fois, échelle d'un tiers de la plaque. */
+  function setTurbulenceAmplitude(v: number) {
+    if (l.mode !== 'flow') return;
+    setFlow('turbulence', v === 0 ? undefined : { ...(l.turbulence ?? { scale: round1(plateSide() / 3), seed: 1 }), amplitude: v });
+  }
+  /** Amplitude de l'ondulation : 0 la retire ; la première fois, période d'un tiers de la plaque. */
+  function setWaveAmplitude(v: number) {
+    if (l.mode !== 'flow') return;
+    setFlow('wave', v === 0 ? undefined : { ...(l.wave ?? { wavelength: round1(plateSide() / 3) }), amplitude: v });
+  }
+
+  type FlowPreset = 'calm' | 'sweep' | 'swirl';
+  /** Réglages d'un préréglage : direction, turbulence, ondulation, semis complet.
+   *  L'écart, la largeur, les extrémités, l'angle de base et le tirage restent. */
+  function flowPresetOf(id: FlowPreset, f: FlowLayout): Pick<FlowLayout, 'turbulence' | 'wave' | 'swirl' | 'fill'> {
+    const m = plateSide();
+    const seed = f.turbulence?.seed ?? 1;
+    switch (id) {
+      case 'calm':
+        return { fill: true, turbulence: { amplitude: 10, scale: round1(m * 0.6), seed }, wave: { amplitude: 15, wavelength: round1(m / 3) } };
+      case 'sweep':
+        return { fill: true, turbulence: { amplitude: 35, scale: round1(m / 3), seed } };
+      case 'swirl':
+        return { fill: true, swirl: { center: f.swirl?.center ?? plateMiddle(), inward: 20 } };
+    }
+  }
+  /** Préréglage dont les réglages sont ceux de la disposition (sinon aucun). */
+  const flowPreset = $derived.by(() => {
+    if (l.mode !== 'flow') return '';
+    const cur = JSON.stringify([l.turbulence ?? null, l.wave ?? null, l.swirl ?? null, !!l.fill]);
+    return (['calm', 'sweep', 'swirl'] as FlowPreset[]).find((id) => {
+      const v = flowPresetOf(id, l);
+      return JSON.stringify([v.turbulence ?? null, v.wave ?? null, v.swirl ?? null, !!v.fill]) === cur;
+    }) ?? '';
+  });
+  function applyFlowPreset(id: FlowPreset) {
+    if (l.mode !== 'flow') return;
+    const v = flowPresetOf(id, l);
+    store.edit((q) => {
+      if (q.layout.mode !== 'flow') return;
+      const f = q.layout;
+      delete f.turbulence;
+      delete f.wave;
+      delete f.swirl;
+      Object.assign(f, v);
+    }, 'layout.flow.preset');
   }
 
   /** Nervures : poser une racine (outil Point dans l'onglet Racines). */
@@ -608,6 +702,10 @@
       <NumField label={t('layout.rib')} hint={t('layout.ribHint')} field="layout.rib" min={0} value={l.rib} onchange={(v) => setL('rib', v)} />
       <NumField label={t('layout.fillet')} hint={t('layout.filletHint')} field="layout.fillet" min={0} value={l.fillet} onchange={(v) => setL('fillet', v)} />
       <NumField label={t('layout.relax')} hint={t('layout.relaxHint')} kind="count" field="layout.relax" min={0} max={20} value={l.relax} onchange={(v) => setL('relax', Math.round(v))} />
+      <NumField label={t('layout.stretch')} hint={t('layout.stretchHint')} kind="plain" unit="×" decimals={1} step={0.1} field="layout.stretch" min={1} max={5} value={l.stretch ?? 1} onchange={setStretch} />
+      {#if (l.stretch ?? 1) !== 1}
+        <NumField label={t('layout.stretchAngle')} hint={t('layout.stretchAngleHint')} kind="angle" field="layout.stretch_angle" value={l.stretch_angle ?? 0} onchange={(v) => setOptional('stretch_angle', v, 0)} />
+      {/if}
       <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
         <span class="val tabular">{l.seed}</span>
         <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
@@ -647,9 +745,20 @@
         <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
       </Field>
     {:else if l.mode === 'flow'}
+      <p class="sub" use:tip={t('layout.flow.presetHint')}>{t('layout.flow.preset')}</p>
+      <Segmented
+        grid
+        label={t('layout.flow.preset')}
+        value={flowPreset as FlowPreset}
+        options={[
+          { id: 'calm', label: t('layout.flow.calm'), hint: t('layout.flow.calmHint') },
+          { id: 'sweep', label: t('layout.flow.sweep'), hint: t('layout.flow.sweepHint') },
+          { id: 'swirl', label: t('layout.flow.swirl'), hint: t('layout.flow.swirlHint') },
+        ]}
+        onchange={applyFlowPreset}
+      />
       <NumField label={t('layout.lineGap')} hint={t('layout.lineGapHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
       <NumField label={t('layout.ribbon')} hint={t('layout.ribbonHint')} field="layout.width" min={0} value={l.width} onchange={(v) => setL('width', v)} />
-      <NumField label={t('layout.flowAngle')} hint={t('layout.flowAngleHint')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
       <Field label={t('layout.ends')}>
         <Segmented
           label={t('layout.ends')}
@@ -661,6 +770,44 @@
           onchange={(v: FlowEnds) => setL('ends', v as never)}
         />
       </Field>
+      <label class="check" use:tip={t('layout.flow.fillHint')}>
+        <input type="checkbox" checked={!!l.fill} onchange={(e) => setFlowFill((e.currentTarget as HTMLInputElement).checked)} />
+        {t('layout.flow.fill')}
+      </label>
+      <p class="sub" use:tip={t('layout.flow.directionHint')}>{t('layout.flow.direction')}</p>
+      <Segmented
+        label={t('layout.flow.direction')}
+        value={l.swirl ? 'center' : 'parallel'}
+        options={[
+          { id: 'parallel', label: t('layout.flow.parallel'), hint: t('layout.flow.parallelHint') },
+          { id: 'center', label: t('layout.flow.around'), hint: t('layout.flow.aroundHint') },
+        ]}
+        onchange={(v: 'parallel' | 'center') => setFlowSwirl(v === 'center')}
+      />
+      {#if l.swirl}
+        {@const sw = l.swirl}
+        <NumField label={t('layout.flow.inward')} hint={t('layout.flow.inwardHint')} kind="angle" field="layout.swirl.inward" min={-90} max={90} value={sw.inward} onchange={(v) => setFlow('swirl', { ...sw, inward: v })} />
+        <p class="note">{t('layout.flow.centerNote')}</p>
+        <button class="btn" type="button" use:tip={t('layout.flow.recenterHint')} onclick={() => setFlow('swirl', { ...sw, center: plateMiddle() })}><Crosshair size={14} /> {t('layout.flow.recenter')}</button>
+      {:else}
+        <NumField label={t('layout.angle')} hint={t('layout.flowAngleHint')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+      {/if}
+      <p class="sub" use:tip={t('layout.flow.turbulenceHint')}>{t('layout.flow.turbulence')}</p>
+      <NumField label={t('layout.flow.amplitude')} hint={t('layout.flow.turbulenceAmpHint')} kind="angle" field="layout.turbulence.amplitude" min={0} max={90} value={l.turbulence?.amplitude ?? 0} onchange={setTurbulenceAmplitude} />
+      {#if l.turbulence}
+        {@const tb = l.turbulence}
+        <NumField label={t('layout.flow.scale')} hint={t('layout.flow.scaleHint')} field="layout.turbulence.scale" min={0} value={tb.scale} onchange={(v) => setFlow('turbulence', { ...tb, scale: v })} />
+        <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
+          <span class="val tabular">{tb.seed}</span>
+          <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setFlow('turbulence', { ...tb, seed: (tb.seed % 99999) + 1 })}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+        </Field>
+      {/if}
+      <p class="sub" use:tip={t('layout.flow.waveHint')}>{t('layout.flow.wave')}</p>
+      <NumField label={t('layout.flow.amplitude')} hint={t('layout.flow.waveAmpHint')} kind="angle" field="layout.wave.amplitude" min={0} max={90} value={l.wave?.amplitude ?? 0} onchange={setWaveAmplitude} />
+      {#if l.wave}
+        {@const wv = l.wave}
+        <NumField label={t('layout.flow.wavelength')} hint={t(l.swirl ? 'layout.flow.wavelengthSwirlHint' : 'layout.flow.wavelengthHint')} field="layout.wave.wavelength" min={0} value={wv.wavelength} onchange={(v) => setFlow('wave', { ...wv, wavelength: v })} />
+      {/if}
     {:else if l.mode === 'turing'}
       <p class="sub" use:tip={t('layout.turing.presetHint')}>{t('layout.turing.preset')}</p>
       <Segmented

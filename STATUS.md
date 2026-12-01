@@ -31,7 +31,7 @@
 - Le taux d'ouverture est mesuré sur les polygones fins des découpes : jusqu'à 0,1 % d'écart avec le volume exact du STEP sur les motifs très fusionnés.
 - Dépouille et dalles ensemble : seulement si toutes les coupes trouvent un intervalle libre entre les perforations.
 - Voronoï : la relaxation de Lloyd atténue les variations de densité (deux fois plus de cellules près d'un contrôleur qui divise l'espacement par deux, au lieu de quatre) ; bord en escalier hors plaque rectangulaire sans le mode Découper.
-- Lignes fluides : semées sur la transverse au centre ; une zone qu'elle ne traverse pas reste vide ; bouts ronds facettisés dans le STEP.
+- Lignes fluides : avec le semis complet (par défaut pour une nouvelle disposition depuis la v1.3), les zones vides se comblent ; les anciens projets gardent le semis sur la transverse, où une zone qu'elle ne traverse pas reste vide ; bouts ronds facettisés dans le STEP.
 - Formes dessinées et formes intermédiaires du morphing : polygones facettisés à 0,004 mm (pas d'arcs dans le DXF ni le STEP) ; îlots et pièces détachées écartés (signalé) ; une cible simple prend ses paramètres par défaut.
 - Atelier : pas d'outil plume à main levée (ajout de nœuds par double-clic sur un bord).
 - Application de bureau non signée (macOS : clic droit → Ouvrir au premier lancement) ; CLI Tauri épinglée en 2.11.5 (Rust 1.88).

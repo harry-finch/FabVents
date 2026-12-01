@@ -31,6 +31,11 @@ pub const MAX_SPOKES: u32 = 360;
 /// Côtés d'un anneau polygonal (disposition Concentrique).
 pub const MIN_RING_SIDES: u32 = 3;
 pub const MAX_RING_SIDES: u32 = 12;
+/// Étirement maximal des cellules de Voronoï.
+pub const MAX_STRETCH: f64 = 5.0;
+/// Écart de direction maximal des lignes fluides (turbulence, ondulation,
+/// composante vers le centre), en degrés.
+pub const MAX_FLOW_DEVIATION: f64 = 90.0;
 /// Ponts d'un anneau.
 pub const MIN_BRIDGES: u32 = 2;
 pub const MAX_BRIDGES: u32 = 12;
@@ -197,6 +202,10 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             if l.relax > MAX_RELAX {
                 out.push(Issue::error("value.out_of_range", "layout.relax").value(l.relax as f64));
             }
+            if !(l.stretch.is_finite() && (1.0..=MAX_STRETCH).contains(&l.stretch)) {
+                out.push(Issue::error("value.out_of_range", "layout.stretch").value(l.stretch));
+            }
+            finite(l.stretch_angle, "layout.stretch_angle", &mut out);
         }
         Layout::Mesh(l) => {
             positive(l.pitch, "layout.pitch", &mut out);
@@ -235,6 +244,28 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             positive(l.spacing, "layout.spacing", &mut out);
             positive(l.width, "layout.width", &mut out);
             finite(l.angle, "layout.angle", &mut out);
+            let deviation = |v: f64, lo: f64, field: &str, out: &mut Vec<Issue>| {
+                if !(v.is_finite() && (lo..=MAX_FLOW_DEVIATION).contains(&v)) {
+                    out.push(Issue::error("value.out_of_range", field).value(v));
+                }
+            };
+            if let Some(t) = &l.turbulence {
+                deviation(t.amplitude, 0.0, "layout.turbulence.amplitude", &mut out);
+                positive(t.scale, "layout.turbulence.scale", &mut out);
+            }
+            if let Some(w) = &l.wave {
+                deviation(w.amplitude, 0.0, "layout.wave.amplitude", &mut out);
+                positive(w.wavelength, "layout.wave.wavelength", &mut out);
+            }
+            if let Some(s) = &l.swirl {
+                point(s.center, "layout.swirl.center", &mut out);
+                deviation(
+                    s.inward,
+                    -MAX_FLOW_DEVIATION,
+                    "layout.swirl.inward",
+                    &mut out,
+                );
+            }
         }
         Layout::Turing(l) => {
             positive(l.scale, "layout.scale", &mut out);
@@ -773,6 +804,62 @@ fn finite(v: f64, field: &str, out: &mut Vec<Issue>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flow_v1_3_settings_out_of_range_are_errors() {
+        use crate::project::{Flow, FlowSwirl, FlowTurbulence, FlowWave};
+        let mut p = Project {
+            layout: Layout::Flow(Flow {
+                turbulence: Some(FlowTurbulence {
+                    amplitude: 95.0,
+                    scale: 0.0,
+                    seed: 1,
+                }),
+                wave: Some(FlowWave {
+                    amplitude: -1.0,
+                    wavelength: -5.0,
+                }),
+                swirl: Some(FlowSwirl {
+                    center: Vec2::new(f64::NAN, 0.0),
+                    inward: -91.0,
+                }),
+                ..Flow::default()
+            }),
+            ..Project::default()
+        };
+        let fields: Vec<String> = validate(&p)
+            .into_iter()
+            .filter(|i| i.severity == crate::issue::Severity::Error)
+            .filter_map(|i| i.field)
+            .collect();
+        for f in [
+            "layout.turbulence.amplitude",
+            "layout.turbulence.scale",
+            "layout.wave.amplitude",
+            "layout.wave.wavelength",
+            "layout.swirl.center",
+            "layout.swirl.inward",
+        ] {
+            assert!(fields.iter().any(|x| x == f), "{f}: {fields:?}");
+        }
+        // Bornes comprises.
+        p.layout = Layout::Flow(Flow {
+            turbulence: Some(FlowTurbulence {
+                amplitude: 90.0,
+                ..FlowTurbulence::default()
+            }),
+            wave: Some(FlowWave {
+                amplitude: 0.0,
+                ..FlowWave::default()
+            }),
+            swirl: Some(FlowSwirl {
+                center: Vec2::ZERO,
+                inward: -90.0,
+            }),
+            ..Flow::default()
+        });
+        assert!(validate(&p).is_empty(), "{:?}", validate(&p));
+    }
     use crate::issue::Severity;
     use crate::project::{Grid, Shape};
 
