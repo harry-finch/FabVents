@@ -2,7 +2,7 @@
 id: R-034
 titre: "Générateurs guillochés et préréglages"
 resume: "Rosette, grain d'orge, moiré, rose des vents, soleil, spirales, spirographe et clous de Paris, avec une quinzaine de préréglages et un tirage au hasard reproductible."
-statut: en-cours
+statut: a-tester
 jalon: v1.4
 cree: 2026-11-30
 maj: 2026-12-01

@@ -2,7 +2,7 @@
 id: R-035
 titre: "Gravure modulée par les contrôleurs (portrait guilloché)"
 resume: "Les contrôleurs pilotent l'amplitude, l'écart, la phase et le mélange des traits gravés ; une image module l'amplitude pour un portrait façon billet de banque."
-statut: en-cours
+statut: a-tester
 jalon: v1.4
 cree: 2026-11-30
 maj: 2026-12-01

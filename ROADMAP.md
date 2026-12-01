@@ -54,13 +54,13 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Poser la plaque en perspective sur la photo d'un mur ou d'un meuble, avec la matière, le fond ou un rétroéclairage, et exporter l'image.
 19. **[R-028 Galerie de motifs intégrée](roadmap/items/R-028-galerie-de-motifs-integree.md)** · À tester · jalon v1.3
    Une douzaine de motifs prêts à l'emploi dans le menu Fichier, adaptés à la plaque en cours, aussi dans la CLI et le MCP.
-20. **[R-033 Couche de gravure (traits guillochés)](roadmap/items/R-033-couche-de-gravure-traits-guilloches.md)** · En cours · jalon v1.4
+20. **[R-033 Couche de gravure (traits guillochés)](roadmap/items/R-033-couche-de-gravure-traits-guilloches.md)** · À tester · jalon v1.4
    Nouvelle couche de traits gravés sur la plaque, avec masque en cadran, évitement des perforations, exports DXF / SVG / PNG ordonnés et temps de gravure estimé ; premier générateur : Vagues.
-21. **[R-034 Générateurs guillochés et préréglages](roadmap/items/R-034-generateurs-guilloches-et-prereglages.md)** · En cours · jalon v1.4
+21. **[R-034 Générateurs guillochés et préréglages](roadmap/items/R-034-generateurs-guilloches-et-prereglages.md)** · À tester · jalon v1.4
    Rosette, grain d'orge, moiré, rose des vents, soleil, spirales, spirographe et clous de Paris, avec une quinzaine de préréglages et un tirage au hasard reproductible.
-22. **[R-035 Gravure modulée par les contrôleurs (portrait guilloché)](roadmap/items/R-035-gravure-modulee-par-les-controleurs-portrait.md)** · En cours · jalon v1.4
+22. **[R-035 Gravure modulée par les contrôleurs (portrait guilloché)](roadmap/items/R-035-gravure-modulee-par-les-controleurs-portrait.md)** · À tester · jalon v1.4
    Les contrôleurs pilotent l'amplitude, l'écart, la phase et le mélange des traits gravés ; une image module l'amplitude pour un portrait façon billet de banque.
-23. **[R-036 Perforations le long des courbes guillochées](roadmap/items/R-036-perforations-le-long-des-courbes-guillochees.md)** · En cours · jalon v1.4
+23. **[R-036 Perforations le long des courbes guillochées](roadmap/items/R-036-perforations-le-long-des-courbes-guillochees.md)** · À tester · jalon v1.4
    La disposition Chemin prend pour source un générateur guilloché, lié ou non à un calque de gravure, pour des rosettes ou des spirographes de trous.
 24. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
    Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
@@ -102,6 +102,14 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 - [ ] [A-034](roadmap/actions/A-034-poser-un-claustra-sur-une-photo-de-mur-de-chez.md) Poser un claustra sur une photo de mur de chez vous et juger le réalisme du rendu. (tester, R-032)
 - [ ] [A-035](roadmap/actions/A-035-essayer-le-retroeclairage-sur-un-caisson-et.md) Essayer le rétroéclairage sur un caisson et juger le rendu. (tester, R-032)
 - [ ] [A-036](roadmap/actions/A-036-parcourir-la-galerie-et-dire-quels-motifs-garder.md) Parcourir la galerie et dire quels motifs garder, retoucher ou ajouter. (valider, R-028)
+- [ ] [A-037](roadmap/actions/A-037-graver-des-vagues-sur-une-chute-au-laser-ou-a-la.md) Graver des vagues sur une chute au laser ou à la fraise en V depuis le DXF, et vérifier l'ordre gravure puis découpe. (tester, R-033)
+- [ ] [A-038](roadmap/actions/A-038-ouvrir-le-svg-dans-lightburn-et-verifier-que-la.md) Ouvrir le SVG dans LightBurn et vérifier que la gravure arrive sur son propre calque. (tester, R-033)
+- [ ] [A-039](roadmap/actions/A-039-tracer-une-gravure-seule-au-traceur-si-vous-en.md) Tracer une gravure seule au traceur, si vous en avez un. (tester, R-033)
+- [ ] [A-040](roadmap/actions/A-040-parcourir-les-prereglages-et-dire-lesquels.md) Parcourir les préréglages et dire lesquels garder, retoucher ou ajouter. (valider, R-034)
+- [ ] [A-041](roadmap/actions/A-041-graver-un-cadran-rosette-ou-grain-d-orge-et.md) Graver un cadran (rosette ou grain d'orge) et juger la finesse du rendu à l'atelier. (tester, R-034)
+- [ ] [A-042](roadmap/actions/A-042-faire-un-portrait-guilloche-a-partir-d-une-photo.md) Faire un portrait guilloché à partir d'une photo de votre choix et juger sa lisibilité à l'écran. (tester, R-035)
+- [ ] [A-043](roadmap/actions/A-043-graver-ce-portrait-et-juger-le-rendu-reel.md) Graver ce portrait et juger le rendu réel. (tester, R-035)
+- [ ] [A-044](roadmap/actions/A-044-composer-une-facade-d-enceinte-avec-une-rosette.md) Composer une façade d'enceinte avec une rosette de trous accordée à un cadran gravé, et juger le rendu. (tester, R-036)
 
 ## Livré
 

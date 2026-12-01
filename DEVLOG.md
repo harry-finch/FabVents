@@ -193,3 +193,17 @@ Feuille de route étendue de R-015 à R-037 après l'examen de HoleSnap, MuralDX
 **Vérification.** 335 tests Rust, 10 tests TypeScript ; empreintes natif / wasm identiques ; FreeCAD sur les STEP du Voronoï étiré et du tourbillon ; tous les motifs de la galerie sains sur 200 × 150 et sur un disque de 120 mm ; vignettes en 0,83 s à froid ; aperçu en situation fluide (16,7 ms par image en déplaçant un coin) ; captures à 1440 et 1100 px.
 
 **Limites.** Contours d'image normalisés au maximum global (un pixel isolé affaiblit les autres) ; labyrinthe de la galerie avec îlots signalés ; aperçu en situation non mesuré dans le WebView de l'application de bureau.
+
+## 2026-12-02 — v1.4 : gravure et guilloché
+
+**Choix.**
+- Couche de gravure : `Project.engraving` (calques, avance, tolérance), étage de pipeline en cache après la découpe ; découpe des traits maison (i_overlay fusionnait les traits qui se croisent) ; obstacles tracés à l'extérieur du contour exact pour garantir la garde ; ordre au plus proche voisin avec sens alterné ; DXF `ENGRAVE` (couleur 7) et SVG `engrave` (`#000000`) avant les découpes (ADR-0021).
+- Générateurs : formules dans l'ADR-0022 ; module `trig` (cos, sin, atan2, exp, ln, pow sans libm) pour des empreintes identiques natif / wasm (57 projets comparés) ; mesure des traits trop proches par grille, en ignorant les familles qui se croisent.
+- Modulation : canaux suivis calque par calque ; écart intégré le long de la normale sur une grille de colonnes, ondulation bornée là où deux traits se croiseraient (signalé) ; mélange seulement entre générateurs de même nature (ADR-0023). `field` et `raster` passent aussi par `trig`.
+- Chemin guilloché : courbes prises avant l'évitement des perforations (pas de dépendance circulaire), échantillonnées à 0,8 µm ; conversion en tracés à géométrie identique (ADR-0024).
+
+**Vérification.** 405 tests Rust, 10 TypeScript ; FreeCAD sur la façade d'enceinte (1 solide, volume exact) ; captures de chaque générateur, du portrait et de la façade à 1440 et 1100 px.
+
+**Défauts corrigés pendant la vérification.** Bouton Préréglages et nom du générateur tronqués à 1100 px (tirage en icône, sélecteur en pleine largeur) ; « -0,0 % » affiché sans perforation.
+
+**Limites.** Gravure absente du STEP ; DXF lourds pour les gravures denses ; conversion en tracés très chargée en nœuds ; portrait à juger à l'œil et à la gravure.

@@ -2,7 +2,7 @@
 id: R-033
 titre: "Couche de gravure (traits guillochés)"
 resume: "Nouvelle couche de traits gravés sur la plaque, avec masque en cadran, évitement des perforations, exports DXF / SVG / PNG ordonnés et temps de gravure estimé ; premier générateur : Vagues."
-statut: en-cours
+statut: a-tester
 jalon: v1.4
 cree: 2026-11-30
 maj: 2026-12-01

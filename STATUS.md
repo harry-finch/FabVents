@@ -1,6 +1,6 @@
 # État du projet
 
-**Jalon** : **v1.1 — contrôleurs et réseaux**, **v1.2 — générateurs organiques** et **v1.3 — raffinements et galerie** développées (30/11 au 01/12/2026), à tester (actions dans FabBoard) ; v1.4 (gravure et guilloché) en cours de développement, voir [ROADMAP.md](ROADMAP.md). v1.0 (publication, R-008) : release `v1.0.0` en brouillon sur GitHub, installeurs à vérifier. v0.1 à v0.6 validées, v0.7 livrée pour essai.
+**Jalon** : **v1.1 — contrôleurs et réseaux**, **v1.2 — générateurs organiques**, **v1.3 — raffinements et galerie** et **v1.4 — gravure et guilloché** développées (30/11 au 02/12/2026), à tester (actions dans FabBoard ; numéro de version de l'application encore 1.0.0), voir [ROADMAP.md](ROADMAP.md). v1.0 (publication, R-008) : release `v1.0.0` en brouillon sur GitHub, installeurs à vérifier. v0.1 à v0.6 validées, v0.7 livrée pour essai.
 
 | Élément | État |
 | --- | --- |
@@ -18,8 +18,9 @@
 | Motifs v1.1 | Contrôleur **Bruit** (Perlin, octaves, graine) et **dispersion** trou par trou ; **répétition** des contrôleurs (bandes, vagues, ondes) ; **alternance** de grille (damier, rangées, colonnes ; triangles pavés) ; dispositions **Maillage** (nid d'abeille à nervure réglée, contours exacts) et **Rayons** (réseau polaire, doublement, torsion) ; formes **anneau à ponts, losange, croix, chevron, ellipse, feuille** (arcs exacts) ; **spirale logarithmique**, **anneaux polygonaux**, **grille ondulée** ; **pas lié à la taille** (proportionnel ou écart constant) |
 | Générateurs v1.2 | **Labyrinthe de Turing** (Gray-Scott, préréglages labyrinthe / empreinte / taches / bandes, rayures orientées par le canal Angle, taux visé sans resimuler) ; **nervures de feuille** (colonisation de l'espace, sans îlot) ; **Truchet** (arcs exacts ou diagonales, orientation par graine ou par image) ; **le long du contour** (rangées parallèles au contour, contournement des éléments de plaque) ; barre d'outils du canevas compactée selon la place |
 | Raffinements v1.3 | Lignes fluides : **turbulence, ondulation, tourbillon**, semis complet ; **Voronoï étiré** ; image : **niveaux, gamma, seuil, contours** ; **aperçu en situation** (photo, perspective, matière, rétroéclairage, export PNG) ; **galerie** de 15 motifs (Fichier, CLI `template --list`, MCP) |
+| Gravure v1.4 | **Couche de gravure** (calques, masque zone / cadran / tracé, évitement des perforations, ordre des traits, temps estimé ; DXF `ENGRAVE` et SVG `engrave` avant les découpes, export gravure seule) ; **générateurs guillochés** (rosette, grain d'orge, moiré, rose des vents, soleil, spirales, spirographe, clous de Paris, vagues ; 20 préréglages, tirage au hasard) ; **gravure modulée** par les contrôleurs (portrait guilloché) ; **perforations le long des courbes** guillochées (Chemin) |
 | Fichiers | Format de projet v6 ; v1 à v5 se lisent tels quels (empreintes de géométrie de la v1.0 figées par test) |
-| Tests | `cargo test --workspace` : 335 tests verts ; `npm test` : 10 ; clippy : 0 avertissement ; `npm run check` : 0 erreur ; `npm run build` |
+| Tests | `cargo test --workspace` : 405 tests verts ; `npm test` : 10 ; clippy : 0 avertissement ; `npm run check` : 0 erreur ; `npm run build` |
 | Vérifié | Navigateur : solveur (30 % hors d'atteinte → 25,9 % au mieux, nervure 1 mm), préréglage enregistré puis appliqué à une plaque 240 × 120 (pas × √2), script d'exemple et ses trois curseurs, exports toujours téléchargés. CLI : gabarit, solveur, exports SVG / STEP / PNG, session MCP réelle sur stdio. FreeCAD : STEP des jalons précédents |
 | Non vérifié | STEP dans Fusion 360, PrusaSlicer, SolidWorks ; DXF réels importés ; exports relus dans LightBurn ; découpe et impression d'une pièce |
 
@@ -40,4 +41,4 @@
 
 ## À suivre
 
-Actions en attente dans FabBoard : vérifications de la v1.1 (R-015 à R-020, R-029 à R-031), de la v1.2 (R-021 à R-024), de la v1.3 (R-025 à R-028, R-032), de la v1.0 (R-008) et de la v0.7. Développement en cours : v1.4 (R-033 à R-036), voir [ROADMAP.md](ROADMAP.md).
+Actions en attente dans FabBoard : vérifications de la v1.1 (R-015 à R-020, R-029 à R-031), de la v1.2 (R-021 à R-024), de la v1.3 (R-025 à R-028, R-032), de la v1.4 (R-033 à R-036), de la v1.0 (R-008) et de la v0.7. Reste à décider : numéro de version et publication des v1.1 à v1.4 ; idée R-037 (rubans découpés le long des courbes guillochées), voir [ROADMAP.md](ROADMAP.md).
