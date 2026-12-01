@@ -2,7 +2,7 @@
 id: R-024
 titre: "Disposition Le long du contour"
 resume: "Rangées de perforations parallèles au contour de la zone utile, y compris un contour libre importé."
-statut: en-cours
+statut: a-tester
 jalon: v1.2
 cree: 2026-11-30
 maj: 2026-12-01

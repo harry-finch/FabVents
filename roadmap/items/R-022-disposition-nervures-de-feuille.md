@@ -2,10 +2,10 @@
 id: R-022
 titre: "Disposition Nervures de feuille"
 resume: "Fentes ramifiées et effilées qui poussent depuis des racines, sans îlot par construction."
-statut: en-cours
+statut: a-tester
 jalon: v1.2
 cree: 2026-11-30
-maj: 2026-11-30
+maj: 2026-12-01
 livree:
 ---
 ## But

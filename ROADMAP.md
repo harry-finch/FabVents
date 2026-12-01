@@ -36,13 +36,13 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Les rangées de la grille suivent une sinusoïde (amplitude, longueur d'onde, déphasage), à pas constant le long de la vague.
 10. **[R-031 Pas lié à la taille (proportionnel ou écart constant)](roadmap/items/R-031-pas-lie-a-la-taille-proportionnel-ou-ecart.md)** · À tester · jalon v1.1
    Le pas suit la taille des trous, en facteur ou avec une nervure constante, pour garder les proportions quand la taille change.
-11. **[R-021 Disposition Labyrinthe de Turing](roadmap/items/R-021-disposition-labyrinthe-de-turing.md)** · En cours · jalon v1.2
+11. **[R-021 Disposition Labyrinthe de Turing](roadmap/items/R-021-disposition-labyrinthe-de-turing.md)** · À tester · jalon v1.2
    Labyrinthes, empreintes et bandes par réaction-diffusion, orientés et mis à l'échelle localement par les contrôleurs.
-12. **[R-022 Disposition Nervures de feuille](roadmap/items/R-022-disposition-nervures-de-feuille.md)** · En cours · jalon v1.2
+12. **[R-022 Disposition Nervures de feuille](roadmap/items/R-022-disposition-nervures-de-feuille.md)** · À tester · jalon v1.2
    Fentes ramifiées et effilées qui poussent depuis des racines, sans îlot par construction.
-13. **[R-023 Disposition Truchet](roadmap/items/R-023-disposition-truchet.md)** · En cours · jalon v1.2
+13. **[R-023 Disposition Truchet](roadmap/items/R-023-disposition-truchet.md)** · À tester · jalon v1.2
    Labyrinthe de fentes en quarts de cercle orientés au hasard ou par une image, interrompus par des ponts pour éviter les îlots.
-14. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · En cours · jalon v1.2
+14. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · À tester · jalon v1.2
    Rangées de perforations parallèles au contour de la zone utile, y compris un contour libre importé.
 15. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · Spécifiée · jalon v1.3
    Turbulence, ondulation et direction autour d'un centre pour les lignes fluides, avec un semis qui comble les zones vides.
@@ -89,6 +89,13 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 - [ ] [A-021](roadmap/actions/A-021-composer-une-spirale-logarithmique-autosimilaire.md) Composer une spirale logarithmique autosimilaire et des anneaux carrés sur une plaque carrée, et juger le rendu. (tester, R-029)
 - [ ] [A-022](roadmap/actions/A-022-composer-une-grille-de-fentes-ondulees-et.md) Composer une grille de fentes ondulées et orientées et juger le rendu. (tester, R-030)
 - [ ] [A-023](roadmap/actions/A-023-regler-une-grille-en-ecart-constant-faire-varier.md) Régler une grille en écart constant, faire varier la taille et vérifier que la nervure reste celle demandée. (tester, R-031)
+- [ ] [A-024](roadmap/actions/A-024-composer-un-labyrinthe-et-une-empreinte-orientee.md) Composer un labyrinthe et une empreinte orientée par une courbe, et juger le rendu. (tester, R-021)
+- [ ] [A-025](roadmap/actions/A-025-mesurer-le-temps-de-calcul-sur-une-grande-plaque.md) Mesurer le temps de calcul sur une grande plaque dans l'application de bureau. (tester, R-021)
+- [ ] [A-026](roadmap/actions/A-026-decouper-une-plaque-labyrinthe-et-verifier-la.md) Découper une plaque labyrinthe et vérifier la tenue des nervures. (tester, R-021)
+- [ ] [A-027](roadmap/actions/A-027-composer-une-feuille-depuis-une-racine-en-bas-de.md) Composer une feuille depuis une racine en bas de plaque et juger le rendu. (tester, R-022)
+- [ ] [A-028](roadmap/actions/A-028-decouper-une-plaque-en-nervures-et-verifier-sa.md) Découper une plaque en nervures et vérifier sa rigidité. (tester, R-022)
+- [ ] [A-029](roadmap/actions/A-029-composer-un-truchet-aleatoire-et-un-truchet.md) Composer un Truchet aléatoire et un Truchet piloté par une image, et juger le rendu. (tester, R-023)
+- [ ] [A-030](roadmap/actions/A-030-importer-un-contour-libre-et-le-remplir-le-long.md) Importer un contour libre et le remplir le long du contour, puis juger le rendu. (tester, R-024)
 
 ## Livré
 

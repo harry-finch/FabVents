@@ -167,3 +167,16 @@ Feuille de route étendue de R-015 à R-037 après l'examen de HoleSnap, MuralDX
 **Défauts corrigés pendant la vérification.** Contrôles segmentés qui débordaient du panneau (spirale, rayons) et barre de défilement horizontale : boutons dimensionnés à leur texte, sélecteurs longs en pleine largeur ; libellés tronqués raccourcis (« Pas radial », « Pointes », « Bras », « Anneau », « Largeur pont »).
 
 **Non fait.** Vérifications de l'utilisateur (actions FabBoard), découpes réelles.
+
+## 2026-12-01 — v1.2 : générateurs organiques
+
+**Choix.**
+- Turing : Gray-Scott en f32, pochoir 3 × 3 à poids positifs (anisotropie ≤ 5,8), sinus et cosinus polynomiaux pour le déterminisme natif / wasm ; simulation dans son propre étage de cache, seuil par quantiles (taux visé sans resimuler) ; découpe toujours au contour ; îlots rattachés au contour qui les entoure (ADR-0015). `metrics::measure_regions` pour mesurer les nervures entre contours libres.
+- Nervures : colonisation de l'espace, largeur selon la longueur restante jusqu'à la pointe la plus lointaine, élagage exact final (aucun îlot, écart ≥ nervure minimale) ; rubans de `flow::ribbon_widths` (ADR-0016).
+- Truchet : tirage par indices entiers de tuile (et non par position calculée) pour un tirage identique natif / wasm ; arrêt à pont / 2 du bord sur l'axe de la fente (ADR-0017).
+- Le long du contour : zone rognée pas à pas (i_overlay) avec simplification à 0,002 mm ; retrait de la première rangée d'un demi-pas par défaut (ajout à la spécification : une rangée posée sur le contour serait retirée en mode « entiers ») ; perforations trop serrées non posées et signalées (ADR-0018).
+- Barre d'outils du canevas : paliers de compactage mesurés (zoom réduit, outils secondaires dans « Plus d'outils », onglets en menu).
+
+**Vérification.** 299 tests ; FreeCAD relit les STEP des quatre dispositions ; empreintes identiques natif / wasm ; temps mesurés dans Chrome sans fenêtre : Turing 0,4 à 0,6 s (200 × 150, échelle 4), nervures 16 à 70 ms, contour de 5 000 sommets 1,1 s. Captures des quatre dispositions à 1440 et 1100 px.
+
+**Limites.** STEP du labyrinthe lourds (contours facettisés) ; pas de solveur pour les nervures ; le côté de tuile du Truchet ne permet d'approcher le taux visé que par paliers.
