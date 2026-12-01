@@ -7,10 +7,12 @@
 //! la trigonométrie passe par [`crate::trig`] (polynômes, mêmes résultats
 //! au bit près en natif et en WebAssembly).
 //!
-//! Les réglages qu'une modulation pourra faire varier d'un point à l'autre
-//! (amplitude, écart, déphasage : R-035) sont lus par l'interface
-//! [`Modulation`], évaluée au point nominal de chaque échantillon ; sans
-//! modulation ([`Unmodulated`]), facteur 1 et déphasage nul, au bit près.
+//! Modulation par les contrôleurs (R-035, ADR-0023) : les familles de
+//! lignes et d'anneaux modulées passent par [`super::modulate`] ; le soleil,
+//! les spirales et le spirographe lisent leur amplitude et leur déphasage
+//! par l'interface [`Modulation`], évaluée au point nominal de chaque
+//! échantillon. Sans modulation ([`Unmodulated`]), les réglages du calque,
+//! au bit près.
 
 use super::{Polyline, MAX_POINTS};
 use crate::geom::{dist_point_segment, point_in_polygon, Vec2};
@@ -80,7 +82,7 @@ impl GenFrame {
     }
 
     /// Boîte, dans le repère tourné de `angle` (degrés) autour du centre.
-    fn local_box(&self, angle: f64) -> (Vec2, Vec2) {
+    pub(crate) fn local_box(&self, angle: f64) -> (Vec2, Vec2) {
         let corners = [
             self.min,
             Vec2::new(self.max.x, self.min.y),
@@ -100,18 +102,18 @@ impl GenFrame {
     }
 }
 
-/// Réglages évalués point par point. `at` : point nominal de l'échantillon
-/// (sur le cercle, la droite ou le rayon sans ondulation), dans le repère
-/// de la plaque. R-035 y branchera les contrôleurs ; les générateurs ne
-/// lisent jamais l'amplitude, l'écart ou le déphasage autrement.
+/// Réglages évalués point par point (soleil, spirales, spirographe).
+/// `at` : point nominal de l'échantillon (sur le rayon ou la spirale sans
+/// ondulation, au centre de la roue), dans le repère de la plaque.
 pub trait Modulation {
-    /// Facteur de l'amplitude (1 : réglage du calque).
-    fn amplitude(&self, _at: Vec2) -> f64 {
-        1.0
+    /// Amplitude (mm) en `at` ; `base` : réglage du calque.
+    fn amplitude(&self, base: f64, _at: Vec2) -> f64 {
+        base
     }
-    /// Facteur de l'écart entre traits voisins (1 : réglage du calque).
-    fn spacing(&self, _at: Vec2) -> f64 {
-        1.0
+    /// Plus grande amplitude (en valeur absolue) que [`Self::amplitude`]
+    /// peut rendre : portée des traits et finesse de l'échantillonnage.
+    fn amplitude_max(&self, base: f64) -> f64 {
+        base
     }
     /// Déphasage ajouté (degrés).
     fn phase(&self, _at: Vec2) -> f64 {
@@ -132,9 +134,9 @@ struct Local {
 }
 
 impl Local {
-    fn at(m: &dyn Modulation, p: Vec2) -> Local {
+    fn at(m: &dyn Modulation, base: f64, p: Vec2) -> Local {
         Local {
-            amp: m.amplitude(p),
+            amp: m.amplitude(base, p),
             phase: m.phase(p),
         }
     }
@@ -159,7 +161,10 @@ pub fn generate(g: &Generator, frame: &GenFrame, tol: f64) -> Result<Vec<Polylin
     generate_with(g, frame, tol, &Unmodulated)
 }
 
-/// [`generate`] avec une modulation des réglages.
+/// [`generate`] avec une modulation de l'amplitude et du déphasage du
+/// soleil, des spirales et du spirographe (les autres générateurs
+/// l'ignorent : leurs familles modulées passent par
+/// [`super::modulate::families`]).
 pub fn generate_with(
     g: &Generator,
     frame: &GenFrame,
@@ -172,11 +177,11 @@ pub fn generate_with(
         out: Vec::new(),
     };
     match g {
-        Generator::Waves(w) => return waves(w, frame, tol, m),
-        Generator::Rosette(r) => rosette(r, frame, m, &mut s)?,
-        Generator::Barleycorn(b) => barleycorn(b, frame, m, &mut s)?,
-        Generator::Moire(o) => moire(o, frame, m, &mut s)?,
-        Generator::Compass(c) => compass(c, frame, m, &mut s)?,
+        Generator::Waves(w) => return waves(w, frame, tol),
+        Generator::Rosette(r) => rosette(r, frame, &mut s)?,
+        Generator::Barleycorn(b) => barleycorn(b, frame, &mut s)?,
+        Generator::Moire(o) => moire(o, frame, &mut s)?,
+        Generator::Compass(c) => compass(c, frame, &mut s)?,
         Generator::Sunburst(b) => sunburst(b, frame, m, &mut s)?,
         Generator::Spirals(p) => spirals(p, frame, m, &mut s)?,
         Generator::Spirograph(p) => spirograph(p, frame, m, &mut s)?,
@@ -211,7 +216,7 @@ fn sin_deg(deg: f64) -> f64 {
 /// repère tourné de l'angle autour du centre ; lignes parcourues dans le
 /// sens des x croissants, de bas en haut. Pas régulier ([`sine_step`]) :
 /// une ligne droite n'a que ses deux extrémités.
-fn waves(w: &Waves, f: &GenFrame, tol: f64, m: &dyn Modulation) -> Result<Vec<Polyline>, usize> {
+fn waves(w: &Waves, f: &GenFrame, tol: f64) -> Result<Vec<Polyline>, usize> {
     let (lo, hi) = f.local_box(w.angle);
     let d = w.spacing;
     let a = w.amplitude;
@@ -243,11 +248,9 @@ fn waves(w: &Waves, f: &GenFrame, tol: f64, m: &dyn Modulation) -> Result<Vec<Po
         let mut pts = Vec::with_capacity(segs + 1);
         for j in 0..=segs {
             let x = lo.x + span * j as f64 / segs as f64;
-            let nominal = to_world(x, k * d);
-            let y = k * d * m.spacing(nominal)
+            let y = k * d
                 + if a > 0.0 {
-                    let l = Local::at(m, nominal);
-                    a * l.amp * sin_deg(360.0 * x / w.wavelength + k * w.phase + l.phase)
+                    a * sin_deg(360.0 * x / w.wavelength + k * w.phase)
                 } else {
                     0.0
                 };
@@ -271,9 +274,8 @@ fn hobnail(h: &Hobnail, f: &GenFrame) -> Result<Vec<Polyline>, usize> {
         phase: 0.0,
         angle,
     };
-    let mut out = waves(&family(h.rotation), f, 1.0, &Unmodulated)?;
-    let second =
-        waves(&family(h.rotation + cross), f, 1.0, &Unmodulated).map_err(|n| n + out.len() * 2)?;
+    let mut out = waves(&family(h.rotation), f, 1.0)?;
+    let second = waves(&family(h.rotation + cross), f, 1.0).map_err(|n| n + out.len() * 2)?;
     if (out.len() + second.len()) * 2 > MAX_POINTS {
         return Err((out.len() + second.len()) * 2);
     }
@@ -369,18 +371,16 @@ impl Sampler {
     /// Famille de courbes fermées r = R(k, θ) autour du centre, pour les
     /// k ≥ 0 dont le rayon nominal R₀ + k·d, élargi de `amax`, rencontre la
     /// région ; un rayon nominal nul ou négatif est omis. `radius` reçoit
-    /// k, le rayon nominal modulé (R₀ + k·d·facteur), θ et les réglages
-    /// modulés.
+    /// k, le rayon nominal et θ.
     #[allow(clippy::too_many_arguments)]
     fn rings(
         &mut self,
         f: &GenFrame,
-        m: &dyn Modulation,
         r0: f64,
         d: f64,
         amax: f64,
         init: usize,
-        radius: &dyn Fn(f64, f64, f64, Local) -> f64,
+        radius: &dyn Fn(f64, f64, f64) -> f64,
     ) -> Result<(), usize> {
         let k_lo = ((f.r_in - amax - r0) / d).ceil().max(0.0);
         let k_hi = ((f.r_out + amax - r0) / d).floor();
@@ -399,9 +399,7 @@ impl Sampler {
             let curve = |t: f64| {
                 let (co, si) = cos_sin_deg(t);
                 let u = Vec2::new(co, si);
-                let at = c + u * nominal;
-                let base = r0 + k * d * m.spacing(at);
-                c + u * radius(k, base, t, Local::at(m, at))
+                c + u * radius(k, nominal, t)
             };
             self.curve(&curve, 0.0, 360.0, init, true)?;
         }
@@ -416,7 +414,7 @@ fn per_turn(waves: f64) -> usize {
 
 /// Rosette : r = R₀ + k·d + A_k·sin(nθ + k·α) + A₂_k·sin(m(nθ + k·α)),
 /// A_k = A·(1 − a + a·min(1, R / R_ext)) (amortissement a vers le centre).
-fn rosette(r: &Rosette, f: &GenFrame, m: &dyn Modulation, s: &mut Sampler) -> Result<(), usize> {
+fn rosette(r: &Rosette, f: &GenFrame, s: &mut Sampler) -> Result<(), usize> {
     let n = r.lobes as f64;
     let rank = r.rank as f64;
     let r_ext = f.r_out;
@@ -425,19 +423,18 @@ fn rosette(r: &Rosette, f: &GenFrame, m: &dyn Modulation, s: &mut Sampler) -> Re
     let waves = n * if a2 > 0.0 { rank.max(1.0) } else { 1.0 };
     s.rings(
         f,
-        m,
         r.radius,
         r.spacing,
         a1 + a2,
         per_turn(waves),
-        &|k, base, t, l| {
+        &|k, base, t| {
             let ratio = if r_ext > 0.0 {
                 (base / r_ext).min(1.0)
             } else {
                 1.0
             };
-            let damp = l.amp * (1.0 - damping + damping * ratio);
-            let arg = n * t + k * alpha + l.phase;
+            let damp = 1.0 - damping + damping * ratio;
+            let arg = n * t + k * alpha;
             let mut v = base;
             if a1 > 0.0 {
                 v += a1 * damp * sin_deg(arg);
@@ -452,60 +449,45 @@ fn rosette(r: &Rosette, f: &GenFrame, m: &dyn Modulation, s: &mut Sampler) -> Re
 
 /// Grain d'orge : pour chaque k, r = R₀ + k·d + A·sin(nθ + k·α), puis
 /// r = R₀ + k·d − A·sin(nθ + k·α).
-fn barleycorn(
-    b: &Barleycorn,
-    f: &GenFrame,
-    m: &dyn Modulation,
-    s: &mut Sampler,
-) -> Result<(), usize> {
+fn barleycorn(b: &Barleycorn, f: &GenFrame, s: &mut Sampler) -> Result<(), usize> {
     let n = b.lobes as f64;
     let init = per_turn(n);
     for sign in [1.0, -1.0] {
-        s.rings(
-            f,
-            m,
-            b.radius,
-            b.spacing,
-            b.amplitude,
-            init,
-            &|k, base, t, l| {
-                base + sign * b.amplitude * l.amp * sin_deg(n * t + k * b.phase + l.phase)
-            },
-        )?;
+        s.rings(f, b.radius, b.spacing, b.amplitude, init, &|k, base, t| {
+            base + sign * b.amplitude * sin_deg(n * t + k * b.phase)
+        })?;
     }
     Ok(())
 }
 
 /// Moiré : famille 1, r = R₀ + k·d + A·sin(nθ + k·α) ; famille 2, mêmes
 /// rayons, n + s lobes.
-fn moire(o: &Moire, f: &GenFrame, m: &dyn Modulation, s: &mut Sampler) -> Result<(), usize> {
+fn moire(o: &Moire, f: &GenFrame, s: &mut Sampler) -> Result<(), usize> {
     for n in [o.lobes as f64, (o.lobes + o.symmetry) as f64] {
         s.rings(
             f,
-            m,
             o.radius,
             o.spacing,
             o.amplitude,
             per_turn(n),
-            &|k, base, t, l| base + o.amplitude * l.amp * sin_deg(n * t + k * o.phase + l.phase),
+            &|k, base, t| base + o.amplitude * sin_deg(n * t + k * o.phase),
         )?;
     }
     Ok(())
 }
 
 /// Rose des vents : r = R₀ + k·d + A·|cos(n(θ − rotation))|^p.
-fn compass(c: &Compass, f: &GenFrame, m: &dyn Modulation, s: &mut Sampler) -> Result<(), usize> {
+fn compass(c: &Compass, f: &GenFrame, s: &mut Sampler) -> Result<(), usize> {
     let n = c.lobes as f64;
     s.rings(
         f,
-        m,
         c.radius,
         c.spacing,
         c.amplitude,
         per_turn(4.0 * n),
-        &|_, base, t, l| {
-            let co = cos_sin_deg(n * (t - c.rotation) + l.phase).0.abs();
-            base + c.amplitude * l.amp * powf(co, c.sharpness)
+        &|_, base, t| {
+            let co = cos_sin_deg(n * (t - c.rotation)).0.abs();
+            base + c.amplitude * powf(co, c.sharpness)
         },
     )
 }
@@ -514,7 +496,7 @@ fn compass(c: &Compass, f: &GenFrame, m: &dyn Modulation, s: &mut Sampler) -> Re
 /// centre + r·u(φ) + w·u(φ + 90°), φ = rotation + 360·i / N + τ·r / R_ext,
 /// w = A·sin(360·r / λ).
 fn sunburst(b: &Sunburst, f: &GenFrame, m: &dyn Modulation, s: &mut Sampler) -> Result<(), usize> {
-    let a = b.amplitude;
+    let a = m.amplitude_max(b.amplitude);
     let ra = b.radius.max(f.r_in - a).max(0.0);
     let rb = f.r_out;
     if rb.is_nan() || ra.is_nan() || rb <= ra || b.rays == 0 {
@@ -534,9 +516,9 @@ fn sunburst(b: &Sunburst, f: &GenFrame, m: &dyn Modulation, s: &mut Sampler) -> 
         let ray = |r: f64| {
             let phi = base + b.twist * r / r_ext;
             let at = polar(c, r, phi);
-            let l = Local::at(m, at);
             if a > 0.0 {
-                let w = a * l.amp * sin_deg(360.0 * r / b.wavelength + l.phase);
+                let l = Local::at(m, b.amplitude, at);
+                let w = l.amp * sin_deg(360.0 * r / b.wavelength + l.phase);
                 at + (polar(Vec2::ZERO, w, phi + 90.0))
             } else {
                 at
@@ -583,7 +565,7 @@ fn spiral_angle(p: &Spirals, r: f64) -> f64 {
 /// nominal (écart R − R₀ modulé) + A·sin(m·θ) ; bras en sens contraire en
 /// option.
 fn spirals(p: &Spirals, f: &GenFrame, m: &dyn Modulation, s: &mut Sampler) -> Result<(), usize> {
-    let a = p.amplitude;
+    let a = m.amplitude_max(p.amplitude);
     let r_start = p.radius.max(f.r_in - a);
     let r_end = f.r_out + a;
     if r_end.is_nan() || r_start.is_nan() || r_end <= r_start || p.arms == 0 {
@@ -613,11 +595,10 @@ fn spirals(p: &Spirals, f: &GenFrame, m: &dyn Modulation, s: &mut Sampler) -> Re
             let arm = |t: f64| {
                 let phi = base + sign * t;
                 let nominal = spiral_radius(p, t);
-                let at = polar(c, nominal, phi);
-                let l = Local::at(m, at);
-                let mut r = p.radius + (nominal - p.radius) * m.spacing(at);
+                let mut r = p.radius + (nominal - p.radius);
                 if a > 0.0 {
-                    r += a * l.amp * sin_deg(lobes * t + l.phase);
+                    let l = Local::at(m, p.amplitude, polar(c, nominal, phi));
+                    r += l.amp * sin_deg(lobes * t + l.phase);
                 }
                 polar(c, r, phi)
             };
@@ -643,7 +624,7 @@ fn gcd(a: u32, b: u32) -> u32 {
 /// (R − r)·u(t) + h·r·u(−t·(P − Q) / Q) ; épitrochoïde :
 /// (R + r)·u(t) − h·r·u(t·(P + Q) / Q). R est tel que le rayon extérieur
 /// ((R ∓ r) + h·r) vaille `radius`.
-pub fn trochoid(p: &Spirograph, radius: f64) -> (impl Fn(f64, f64) -> Vec2, f64) {
+pub fn trochoid(p: &Spirograph, radius: f64) -> (impl Fn(f64, f64) -> Vec2, f64, f64) {
     let (pp, qq) = (p.p as f64, p.q as f64);
     let q = qq / pp;
     let hypo = p.kind == Trochoid::Hypo;
@@ -656,19 +637,21 @@ pub fn trochoid(p: &Spirograph, radius: f64) -> (impl Fn(f64, f64) -> Vec2, f64)
     let pen = p.pen * small;
     let g = gcd(p.p, p.q).max(1) as f64;
     let period = 360.0 * qq / g;
-    // `amp` : facteur de la distance du stylo (modulation de l'amplitude).
-    let point = move |t: f64, amp: f64| {
+    // `h` : distance du stylo au centre de la roue (mm ; `pen` sans
+    // modulation, 0 au centre de la roue).
+    let point = move |t: f64, h: f64| {
         if hypo {
-            polar(Vec2::ZERO, big - small, t) + polar(Vec2::ZERO, pen * amp, -t * (pp - qq) / qq)
+            polar(Vec2::ZERO, big - small, t) + polar(Vec2::ZERO, h, -t * (pp - qq) / qq)
         } else {
-            polar(Vec2::ZERO, big + small, t) - polar(Vec2::ZERO, pen * amp, t * (pp + qq) / qq)
+            polar(Vec2::ZERO, big + small, t) - polar(Vec2::ZERO, h, t * (pp + qq) / qq)
         }
     };
-    (point, period)
+    (point, period, pen)
 }
 
 /// Spirographe : copie i de rayon `radius − i·réduction`, tournée de
-/// `rotation + i·rotation par copie` ; courbes fermées.
+/// `rotation + i·rotation par copie` ; courbes fermées. Amplitude : distance
+/// du stylo au centre de la roue (mm), évaluée au centre de la roue.
 fn spirograph(
     p: &Spirograph,
     f: &GenFrame,
@@ -684,12 +667,12 @@ fn spirograph(
         if radius <= 0.0 || radius + f.r_out < 0.0 {
             continue;
         }
-        let (point, period) = trochoid(p, radius);
+        let (point, period, pen) = trochoid(p, radius);
         let (co, si) = cos_sin_deg(p.rotation + i as f64 * p.turn);
         let place = |v: Vec2| c + Vec2::new(v.x * co - v.y * si, v.x * si + v.y * co);
         let curve = |t: f64| {
             let at = place(point(t, 0.0));
-            place(point(t, m.amplitude(at)))
+            place(point(t, m.amplitude(pen, at)))
         };
         s.curve(&curve, 0.0, period, init, true)?;
     }
@@ -801,13 +784,13 @@ mod tests {
             radius: 20.0,
             ..Spirograph::default()
         };
-        let (point, period) = trochoid(&p, p.radius);
+        let (point, period, pen) = trochoid(&p, p.radius);
         assert_eq!(period, 1080.0);
-        let (a, b) = (point(0.0, 1.0), point(period, 1.0));
+        let (a, b) = (point(0.0, pen), point(period, pen));
         assert!(a.distance(b) <= 0.001, "{a:?} {b:?}");
         assert!((a.length() - 20.0).abs() < 1e-9);
         // Pas refermée avant la période.
-        assert!(point(360.0, 1.0).distance(a) > 1.0);
+        assert!(point(360.0, pen).distance(a) > 1.0);
         let lines = generate(&Generator::Spirograph(p), &disc_frame(25.0), 0.005).unwrap();
         assert_eq!(lines.len(), 1);
         assert!(lines[0].closed);

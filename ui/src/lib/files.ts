@@ -232,5 +232,17 @@ export function pickImage() {
   input.click();
 }
 
+/** Choisit une image pour un portrait guilloché sur le calque de gravure `layer`. */
+export function pickPortraitImage(layer: number) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/bmp';
+  input.onchange = () => {
+    const f = input.files?.[0];
+    if (f) void store.addPortraitImage(f, layer);
+  };
+  input.click();
+}
+
 /** Fichier d'image (contrôleur) plutôt que projet ? Un SVG est toujours un projet. */
 export const isImageFile = (f: File) => f.type.startsWith('image/') && f.type !== 'image/svg+xml';

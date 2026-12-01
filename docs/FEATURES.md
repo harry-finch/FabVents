@@ -40,7 +40,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | FLD-03 | Canal Taille | v0.1 | fait |
 | FLD-04 | Canal Angle | v0.1 | fait |
 | FLD-05 | Bord net (seuil franc au lieu d'un dégradé) | v0.1 | fait |
-| FLD-06 | Synchronisation : un même contrôleur sur plusieurs canaux | v0.1 | fait |
+| FLD-06 | Synchronisation : un même contrôleur sur plusieurs canaux ; v1.4 : il pilote aussi les calques de gravure qui suivent ses canaux (ENG-20) | v0.1, v1.4 | fait |
 | FLD-07 | Canal Espacement (densité) | v0.2 | fait |
 | FLD-08 | Courbe / polyligne ouverte ou fermée, congés aux nœuds | v0.2 | fait |
 | FLD-09 | Conversion d'un tracé fermé en cercle, ellipse, polygone régulier ; saisie aux cotes (inspecteur) | v0.2 | fait |
@@ -133,6 +133,12 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | ENG-17 | Bouton **Au hasard** : réglages plausibles tirés pour le masque du calque, **graine affichée** et saisissable ; même graine et même masque → mêmes réglages et même géométrie (CLI `--random`, MCP `seed`) (ADR-0022) | v1.4 | fait |
 | ENG-18 | Avertissement **`engraving.strokes_too_close`** : deux traits voisins d'un calque à moins de l'épaisseur d'outil, avec la plus petite distance mesurée (traits qui se croisent dans le masque et bouts coupés exclus ; grille de répartition) ; rien n'est corrigé ; changer l'épaisseur ne refait que la mesure (ADR-0022) | v1.4 | fait |
 | ENG-19 | **Déterminisme natif / WebAssembly** : toute la trigonométrie des générateurs (et des dispositions Turing, lignes fluides, nervures) passe par le module `trig` (polynômes, exponentielle et logarithme sans bibliothèque mathématique) : même empreinte de gravure en natif et en WebAssembly (ADR-0022) | v1.4 | fait |
+| ENG-20 | **Gravure suivie par les contrôleurs** : chaque calque choisit canal par canal (`follow`) de suivre les contrôleurs du projet (point, ligne, courbe, cercle, ellipse, polygone, image, bruit ; mélange ADR-0004, options ADR-0006) — Taille → **amplitude** (mm), Espacement → **écart** (mm), Angle → **déphasage** (degrés), Forme → **mélange** avec un second générateur ; mêmes contrôleurs et mêmes cibles que les perforations (FLD-06) ; par défaut, ne suit rien : traits identiques à R-033 / R-034 (empreintes figées) ; canal que le générateur ne suit pas → avertissement `engraving.follow_ignored` (ADR-0023) | v1.4 | fait |
+| ENG-21 | **Écart variable ordonné** : lignes et anneaux modulés sur une grille de colonnes commune, écart intégré le long de la normale ; deux traits voisins d'une famille ne se croisent jamais : l'ondulation des paires qui se croiseraient est bornée et comptée (avertissement `engraving.amplitude_bounded`) ; écart piloté ≤ 0 → erreur `engraving.spacing_not_positive` (ADR-0023) | v1.4 | fait |
+| ENG-22 | **Morphing de traits** (canal Forme) : second générateur (`blend`) de même nature — lignes (vagues, clous de Paris) ou anneaux (rosette, grain d'orge, moiré, rose des vents) —, ondulations mélangées au même trait et au même point ; écart, angle et centre du calque ; second générateur absent → `engraving.blend_missing`, d'une autre nature → `engraving.blend_incompatible` (ADR-0023) | v1.4 | fait |
+| ENG-23 | Soleil, spirales et spirographe : amplitude (spirographe : distance du stylo) et déphasage suivis par les contrôleurs, sans écart ni mélange (ADR-0023) | v1.4 | fait |
+| ENG-24 | Préréglage **Portrait guilloché** : vagues serrées d'amplitude de base nulle qui suivent la Taille d'une image (cible 0,42 écart, contraste 1,5) ; en tête du menu des préréglages, il fait choisir une image s'il n'y en a pas (une étape d'annulation) ; CLI `engrave --portrait [image]`, MCP `fabvents_engraving` `portrait` (ADR-0023) | v1.4 | fait |
+| ENG-25 | Interface : « Suivre les contrôleurs » (boutons bascule Amplitude, Écart, Phase, Mélange ; canaux impossibles grisés avec leur raison ; rappel quand aucun contrôleur n'agit sur un canal suivi), second générateur et ses réglages d'ondulation ; l'inspecteur signale qu'un contrôleur (ou un canal) agit aussi sur la gravure ; textes FR / EN (ADR-0023) | v1.4 | fait |
 
 ## Canevas et ergonomie (UX)
 

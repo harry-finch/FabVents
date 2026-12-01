@@ -532,8 +532,14 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                 );
             }
             // Maillage : le canal Forme règle le congé ; Truchet : il oriente
-            // les tuiles. Ni l'un ni l'autre n'a de forme cible.
-            if p.shape.morph.is_none() && !matches!(p.layout, Layout::Mesh(_) | Layout::Truchet(_))
+            // les tuiles. Ni l'un ni l'autre n'a de forme cible. Un calque de
+            // gravure qui suit la Forme (R-035) donne aussi un sens au canal.
+            let engraved = p.engraving.layers.iter().any(|l| {
+                l.visible && l.follow.morph && l.generator.follows(crate::project::Channel::Morph)
+            });
+            if p.shape.morph.is_none()
+                && !engraved
+                && !matches!(p.layout, Layout::Mesh(_) | Layout::Truchet(_))
             {
                 out.push(Issue::warning("shape.morph_without_target").field("shape.morph"));
             }

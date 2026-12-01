@@ -1,7 +1,7 @@
 // Web Worker du moteur : charge le WebAssembly de `fabvents-wasm` et répond
 // aux demandes du fil principal. Le calcul ne bloque jamais l'interface.
 
-import init, { Engine, read_project, example_project, default_project, engine_version, import_outline, fan_template, import_shape, shape_preview, solve_open_ratio, script_example, controller_preview, controller_crests, gallery_ids, gallery_apply, gallery_thumbnail, engrave_presets, engrave_preset, engrave_random, engrave_generator, engrave_mask_center } from '../wasm/fabvents.js';
+import init, { Engine, read_project, example_project, default_project, engine_version, import_outline, fan_template, import_shape, shape_preview, solve_open_ratio, script_example, controller_preview, controller_crests, gallery_ids, gallery_apply, gallery_thumbnail, engrave_presets, engrave_preset, engrave_random, engrave_generator, engrave_mask_center, engrave_portrait } from '../wasm/fabvents.js';
 
 type Request =
   | { kind: 'compute'; id: number; project: string }
@@ -17,7 +17,8 @@ type Request =
   | { kind: 'solve'; id: number; project: string; target: number; param: string }
   | { kind: 'gallery-apply'; id: number; project: string; motif: string }
   | { kind: 'gallery-thumbnail'; id: number; motif: string }
-  | { kind: 'engrave-generator'; id: number; project: string; layer: number; how: 'preset' | 'random' | 'kind' | 'center'; value: string };
+  | { kind: 'engrave-generator'; id: number; project: string; layer: number; how: 'preset' | 'random' | 'kind' | 'center'; value: string }
+  | { kind: 'engrave-portrait'; id: number; project: string; layer: number; image: number };
 
 let engine: Engine | null = null;
 
@@ -112,6 +113,8 @@ onmessage = async (ev: MessageEvent<Request>) => {
               ? engrave_generator(req.project, req.layer, req.value)
               : engrave_mask_center(req.project, req.layer);
       post({ kind: 'result', id: req.id, ok: true, value });
+    } else if (req.kind === 'engrave-portrait') {
+      post({ kind: 'result', id: req.id, ok: true, value: engrave_portrait(req.project, req.layer, req.image) });
     } else if (req.kind === 'preview') {
       post({ kind: 'result', id: req.id, ok: true, value: shape_preview(req.shape) });
     } else if (req.kind === 'controller-preview') {

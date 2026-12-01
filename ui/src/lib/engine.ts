@@ -143,6 +143,12 @@ export class EngineClient {
     return this.#call({ kind: 'engrave-generator', project, layer, how, value });
   }
 
+  /** Portrait guilloché (R-035) sur le calque `layer` avec l'image `image`
+   *  (0 : la première image) : projet modifié (JSON). */
+  engravePortrait(project: string, layer: number, image = 0): Promise<string> {
+    return this.#call({ kind: 'engrave-portrait', project, layer, image });
+  }
+
   /** Projet d'un gabarit de grille de ventilateur. */
   fanTemplate(size: number): Promise<string> {
     return this.#call({ kind: 'template', size });

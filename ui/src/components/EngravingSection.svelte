@@ -6,6 +6,8 @@
   // d'outil) et réglages communs (avance, tolérance). Les masques (cadran,
   // tracé) et le centre déplaçable se règlent dans l'onglet Gravure du
   // canevas (7). Chaque valeur modifie le projet en une étape d'annulation.
+  // R-035 : « Suivre les contrôleurs » canal par canal (amplitude, écart,
+  // phase, mélange avec un second générateur de même nature).
   import { ArrowDown, ArrowUp, Copy, Dices, Eye, EyeOff, Plus, Trash2 } from '@lucide/svelte';
   import Section from './Section.svelte';
   import NumField from './NumField.svelte';
@@ -18,7 +20,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { ENGRAVING_DEFAULT, type EngraveLayer, type MaskType, type SpiralsKind } from '../lib/types';
+  import { CHANNELS, ENGRAVING_DEFAULT, generatorFollows, type Channel, type EngraveLayer, type MaskType, type SpiralsKind } from '../lib/types';
 
   const layers = $derived(store.engraveLayers);
   const layer = $derived(store.engraveLayer);
@@ -87,6 +89,13 @@
   function maskShort(l: EngraveLayer): string {
     return t(`engrave.generators.${l.generator.type}`);
   }
+
+  /** Canaux suivis sans aucun contrôleur qui y agisse. */
+  const idle = $derived(
+    layer
+      ? CHANNELS.filter((ch) => layer.follow?.[ch] && generatorFollows(layer.generator.type, ch) && !store.p.controllers.some((c) => c[ch]))
+      : [],
+  );
 
   function choose(l: EngraveLayer) {
     store.engraveSel = l.id;
@@ -247,6 +256,48 @@
         <NumField label={t('engrave.f.angle')} hint={t('engrave.f.angleHint')} field={f('angle')} kind="angle" value={g.angle} onchange={(v) => setGen('angle', v)} />
       {/if}
       <NumField label={t('engrave.f.rotation')} hint={t('engrave.f.rotationHint')} field={f('rotation')} kind="angle" value={g.rotation} onchange={(v) => setGen('rotation', v)} />
+    {/if}
+
+    <p class="sub" use:tip={t('engrave.followHint')}>{t('engrave.follow')}</p>
+    <div class="follow" role="group" aria-label={t('engrave.follow')}>
+      {#each CHANNELS as ch (ch)}
+        {@const on = !!layer.follow?.[ch]}
+        {@const ok = generatorFollows(g.type, ch)}
+        <button
+          type="button"
+          class:on
+          aria-pressed={on}
+          disabled={!ok && !on}
+          use:tip={ok ? t(`engrave.followHints.${ch}`) : t('engrave.followUnsupported')}
+          onclick={() => store.setEngraveFollow(layer.id, ch as Channel, !on)}>{t(`engrave.followItems.${ch}`)}</button
+        >
+      {/each}
+    </div>
+    {#if idle.length}
+      <p class="note">{t('engrave.followIdle', { channels: idle.map((ch) => t(`channels.${ch}`)).join(', ') })}</p>
+    {/if}
+    {#if layer.follow?.morph && generatorFollows(g.type, 'morph')}
+      <p class="sub" use:tip={t('engrave.blendHint')}>{t('engrave.blend')}</p>
+      <GeneratorPicker {layer} blend />
+      {@const b = layer.blend}
+      {#if b}
+        {@const setB = (field: string, v: number) => store.setEngraveBlendField(layer.id, field, v)}
+        {#if b.type === 'waves'}
+          <NumField label={t('engrave.waves.amplitude')} hint={t('engrave.waves.amplitudeHint')} field={f('blend.amplitude')} min={0} value={b.amplitude} onchange={(v) => setB('amplitude', v)} />
+          <NumField label={t('engrave.waves.wavelength')} hint={t('engrave.waves.wavelengthHint')} field={f('blend.wavelength')} min={0} value={b.wavelength} onchange={(v) => setB('wavelength', v)} />
+          <NumField label={t('engrave.waves.phase')} hint={t('engrave.waves.phaseHint')} field={f('blend.phase')} kind="angle" value={b.phase} onchange={(v) => setB('phase', v)} />
+        {:else if b.type === 'rosette' || b.type === 'barleycorn' || b.type === 'moire' || b.type === 'compass'}
+          <NumField label={b.type === 'compass' ? t('engrave.f.points') : t('engrave.f.lobes')} hint={b.type === 'compass' ? t('engrave.f.pointsHint') : t('engrave.f.lobesHint')} field={f('blend.lobes')} kind="count" min={0} value={b.lobes} onchange={(v) => setB('lobes', v)} />
+          <NumField label={t('engrave.f.amplitude')} hint={t('engrave.f.amplitudeHint')} field={f('blend.amplitude')} min={0} value={b.amplitude} onchange={(v) => setB('amplitude', v)} />
+          {#if b.type === 'compass'}
+            <NumField label={t('engrave.f.sharpness')} hint={t('engrave.f.sharpnessHint')} field={f('blend.sharpness')} kind="plain" decimals={2} step={0.5} min={0} value={b.sharpness} onchange={(v) => setB('sharpness', v)} />
+          {:else}
+            <NumField label={t('engrave.f.phase')} hint={t('engrave.f.phaseHint')} field={f('blend.phase')} kind="angle" value={b.phase} onchange={(v) => setB('phase', v)} />
+          {/if}
+        {:else if b.type === 'hobnail'}
+          <p class="note">{t('engrave.blendStraight')}</p>
+        {/if}
+      {/if}
     {/if}
 
     <p class="sub" use:tip={t('engrave.centerHint')}>{t('engrave.centerTitle')}</p>
@@ -429,6 +480,47 @@
   .add,
   .edit {
     align-self: flex-start;
+  }
+
+  .follow {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+    padding: 2px;
+    background: var(--segment-track);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .follow button {
+    height: calc(var(--control-h) - 6px);
+    min-width: 0;
+    padding: 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+  }
+
+  .follow button:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+
+  .follow button.on {
+    background: var(--bg-elevated);
+    color: var(--accent-text);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .follow button:disabled {
+    color: var(--text-muted);
+    opacity: 0.5;
   }
 
   .draw {

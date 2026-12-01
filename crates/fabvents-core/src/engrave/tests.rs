@@ -251,6 +251,7 @@ fn optimised_order_halves_the_travel() {
             0.5,
         ),
         p.engraving.tolerance,
+        None,
     )
     .lines;
     let generated: Vec<Stroke> = lines
@@ -918,5 +919,609 @@ fn preset_survey() {
                 warn
             );
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Non-régression de la gravure (R-035) : empreintes figées des préréglages
+// sur un cadran et de quelques calques sur la plaque d'exemple, calculées
+// avant la modulation par les contrôleurs. Un calque qui ne suit aucun
+// contrôleur doit garder exactement ces traits.
+
+fn frozen_cases() -> Vec<(String, Project)> {
+    let mut out = Vec::new();
+    for preset in &presets::PRESETS {
+        let mut p = plate_with(Generator::default(), dial_40());
+        p.engraving.layers[0].generator = preset.generator(&p.engraving.layers[0], &p.plate);
+        // Contrôleur de l'exemple : il ne doit rien changer à la gravure.
+        p.controllers = Project::example().controllers;
+        out.push((preset.id.to_string(), p));
+    }
+    out.push((
+        "example_waves".into(),
+        example(waves(1.2, 0.4, 20.0), EngraveMask::Zone),
+    ));
+    out.push((
+        "example_straight".into(),
+        example(waves(1.0, 0.0, 0.0), EngraveMask::Zone),
+    ));
+    out
+}
+
+#[test]
+#[ignore]
+fn print_frozen_fingerprints() {
+    for (id, p) in frozen_cases() {
+        let f = Pipeline::new().compute(&p).engraving.strokes.clone();
+        println!("        (\"{id}\", \"{}\"),", fingerprint(&f));
+    }
+}
+
+#[test]
+fn unmodulated_engraving_is_unchanged_since_r034() {
+    let want: &[(&str, &str)] = &[
+        ("barleycorn_medallion", "0b12ea23a1b3a0de"),
+        ("minute_ring", "9b3279a95fc4a5f6"),
+        ("hour_rosette", "2dfc1f869c5f38c8"),
+        ("damped_rosette", "bf2960eb82bc03ca"),
+        ("sunburst", "a57bf13c1112b0af"),
+        ("twisted_sun", "f4a088eb74ddb379"),
+        ("wavy_sun", "313eddb8de9b2111"),
+        ("golden_spiral", "f5b0fb2f3c1c3152"),
+        ("sunflower", "de005d2b279406e2"),
+        ("archimedes", "30fe4587155fab27"),
+        ("wavy_spiral", "7930a9b39d55f641"),
+        ("spirograph_10_3", "457dfc737c64f826"),
+        ("spirograph_crown", "6701e8f78ae87128"),
+        ("clous_de_paris", "349f2fe0e39dcc71"),
+        ("tapestry", "7bcb7574e64a06cd"),
+        ("diamonds", "f609a6e1a57a229a"),
+        ("moire_2", "40063dca0cc2d615"),
+        ("moire_3", "266f06389d8b552b"),
+        ("moire_4", "be032417e82b9a7e"),
+        ("compass_rose", "9752e23a7e7f0fdf"),
+        ("example_waves", "0109f409407a741b"),
+        ("example_straight", "a1ee1da51648efb8"),
+    ];
+    let cases = frozen_cases();
+    assert_eq!(cases.len(), want.len());
+    std::thread::scope(|scope| {
+        for ((id, p), (wid, fp)) in cases.iter().zip(want) {
+            scope.spawn(move || {
+                assert_eq!(id, wid);
+                let mut pl = Pipeline::new();
+                let f = pl.compute(p);
+                assert_eq!(fingerprint(&f.engraving.strokes), *fp, "{id}");
+            });
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Gravure modulée par les contrôleurs (R-035)
+
+mod modulated {
+    use super::*;
+    use crate::field::Field;
+    use crate::project::{
+        Barleycorn, Controller, Follow, Geometry, Hobnail, Influence, Raster, Sunburst,
+    };
+
+    fn follow(size: bool, spacing: bool, angle: bool, morph: bool) -> Follow {
+        Follow {
+            size,
+            spacing,
+            angle,
+            morph,
+        }
+    }
+
+    fn point(id: u32, at: Vec2) -> Controller {
+        Controller::new(id, Geometry::Point { at })
+    }
+
+    fn noise(id: u32, seed: u64) -> Controller {
+        Controller::new(
+            id,
+            Geometry::Noise {
+                scale: 12.0,
+                octaves: 2,
+                seed,
+                offset: Vec2::ZERO,
+            },
+        )
+    }
+
+    /// Image `w` × 1 px : dégradé du noir (gauche) au blanc (droite).
+    fn gradient(id: u32, at: Vec2, width: f64, height: f64) -> Controller {
+        let w = 64u32;
+        let px: Vec<u8> = (0..w).map(|i| (i * 255 / (w - 1)) as u8).collect();
+        Controller::new(
+            id,
+            Geometry::Image {
+                at,
+                width,
+                height,
+                raster: Raster {
+                    width: w,
+                    height: 1,
+                    luma: crate::raster::base64_encode(&px),
+                },
+            },
+        )
+    }
+
+    fn compute(p: &Project) -> (Vec<Stroke>, Vec<crate::issue::Issue>) {
+        let mut pl = Pipeline::new();
+        let f = pl.compute(p);
+        (f.engraving.strokes.clone(), f.issues.clone())
+    }
+
+    /// Paires de traits qui se croisent ou se touchent (traits finaux).
+    fn crossings_of(strokes: &[Stroke]) -> Vec<(u32, u32)> {
+        let lines: Vec<Polyline> = strokes
+            .iter()
+            .map(|s| Polyline {
+                points: s.points.clone(),
+                closed: s.closed,
+            })
+            .collect();
+        near::crossings(&lines, 0.0, &|_| true)
+    }
+
+    #[test]
+    fn a_point_drives_the_amplitude_of_straight_waves() {
+        // Vagues d'amplitude de base nulle, écart 5 mm (aucune borne), λ = 8 :
+        // la ligne 0 passe par le centre du masque ; crête à x = 2 mm.
+        let c = Vec2::new(100.0, 75.0);
+        let mut p = plate_with(waves(5.0, 0.0, 0.0), EngraveMask::Zone);
+        p.plate.zone = crate::project::Zone::Plate;
+        p.engraving.layers[0].follow = follow(true, false, false, false);
+        let crest = c + Vec2::new(2.0, 0.0);
+        p.controllers = vec![Controller {
+            size: Some(Influence::new(30.0, 2.0)),
+            ..point(1, crest)
+        }];
+        // Champ : 2 mm sous le point, base au-delà de 30 mm.
+        {
+            let field = Field::new(&p.controllers);
+            let ctl = modulate::Controls::of(&p.engraving.layers[0], &field);
+            use generate::Modulation;
+            assert_eq!(ctl.amplitude(0.0, crest), 2.0);
+            assert_eq!(ctl.amplitude(0.0, crest + Vec2::new(30.0, 0.0)), 0.0);
+            assert_eq!(ctl.amplitude(0.0, crest + Vec2::new(0.0, 45.0)), 0.0);
+        }
+        let (strokes, issues) = compute(&p);
+        assert!(
+            issues.iter().all(|i| !i.code.starts_with("engraving.")),
+            "{issues:?}"
+        );
+        // Ligne 0 : sommet le plus proche de la crête, à 2 mm (à la flèche
+        // près).
+        let line0: Vec<&Stroke> = strokes
+            .iter()
+            .filter(|s| s.points.iter().any(|q| q.distance(crest) < 3.0))
+            .collect();
+        assert_eq!(line0.len(), 1);
+        let top = line0[0]
+            .points
+            .iter()
+            .filter(|q| (q.x - crest.x).abs() < 0.3)
+            .map(|q| q.y - c.y)
+            .fold(0.0, f64::max);
+        assert!((top - 2.0).abs() < 0.01, "{top}");
+        // Au-delà de 30 mm du point : traits droits (amplitude 0).
+        for s in &strokes {
+            for q in &s.points {
+                if q.distance(crest) > 30.0 + 2.5 {
+                    let k = ((q.y - c.y) / 5.0).round();
+                    assert!((q.y - c.y - 5.0 * k).abs() < 1e-9, "{q:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_black_to_white_gradient_decreases_the_amplitude_monotonically() {
+        let c = Vec2::new(100.0, 75.0);
+        let mut p = plate_with(waves(1.0, 0.0, 0.0), EngraveMask::Zone);
+        p.plate.zone = crate::project::Zone::Plate;
+        p.engraving.layers[0].follow = follow(true, false, false, false);
+        p.controllers = vec![Controller {
+            size: Some(Influence::new(1.0, 0.4)),
+            ..gradient(1, Vec2::new(20.0, 20.0), 160.0, 110.0)
+        }];
+        let (strokes, issues) = compute(&p);
+        assert!(
+            issues.iter().all(|i| !i.code.starts_with("engraving.")),
+            "{issues:?}"
+        );
+        // Ligne 0 (y = centre) : amplitude des crêtes successives, de
+        // gauche à droite dans l'image.
+        let mut pts: Vec<Vec2> = strokes
+            .iter()
+            .filter(|s| s.points.iter().all(|q| (q.y - c.y).abs() < 0.45))
+            .flat_map(|s| s.points.clone())
+            .filter(|q| q.x > 25.0 && q.x < 175.0)
+            .collect();
+        pts.sort_by(|a, b| a.x.total_cmp(&b.x));
+        // Une crête par longueur d'onde (8 mm).
+        let mut crests: Vec<f64> = Vec::new();
+        let mut x0 = 26.0;
+        while x0 + 8.0 < 175.0 {
+            let a = pts
+                .iter()
+                .filter(|q| q.x >= x0 && q.x < x0 + 8.0)
+                .map(|q| (q.y - c.y).abs())
+                .fold(0.0, f64::max);
+            crests.push(a);
+            x0 += 8.0;
+        }
+        assert!(crests.len() > 15);
+        for w in crests.windows(2) {
+            assert!(w[1] <= w[0] + 0.006, "{crests:?}");
+        }
+        assert!(
+            crests[0] > 0.3 && *crests.last().unwrap() < 0.05,
+            "{crests:?}"
+        );
+    }
+
+    /// Calque très modulé : écart piloté de 0,5 à 3 mm, amplitude et phase
+    /// pilotées par le même bruit.
+    fn noisy(g: Generator, seed: u64) -> Project {
+        let mut p = plate_with(g, dial_40());
+        p.engraving.layers[0].follow = follow(true, true, true, false);
+        p.controllers = vec![Controller {
+            size: Some(Influence::new(1.0, 1.4)),
+            spacing: Some(Influence::new(1.0, 3.0)),
+            angle: Some(Influence::new(1.0, 180.0)),
+            ..noise(1, seed)
+        }];
+        p
+    }
+
+    #[test]
+    fn modulated_spacing_never_crosses_neighbouring_strokes() {
+        let mut bounded = 0;
+        for seed in 0..20u64 {
+            let mut p = noisy(waves(0.5, 0.3, 15.0), seed);
+            // Lignes voisines déphasées de 120° : sans borne, elles se
+            // croiseraient partout où l'amplitude dépasse le quart de l'écart.
+            if let Generator::Waves(w) = &mut p.engraving.layers[0].generator {
+                w.phase = 120.0;
+            }
+            let (strokes, issues) = compute(&p);
+            assert!(errors_of(&issues).is_empty(), "{seed} {issues:?}");
+            assert!(strokes.len() > 20);
+            assert_eq!(crossings_of(&strokes), vec![], "graine {seed}");
+            if issues
+                .iter()
+                .any(|i| i.code == "engraving.amplitude_bounded")
+            {
+                bounded += 1;
+            }
+        }
+        // L'amplitude de 1,4 mm dépasse la moitié de l'écart : bornée.
+        assert!(bounded >= 15, "{bounded}");
+    }
+
+    #[test]
+    fn modulated_rings_never_cross_either() {
+        for seed in 0..6u64 {
+            let g = Generator::Rosette(Rosette {
+                lobes: 18,
+                radius: 1.0,
+                spacing: 0.5,
+                amplitude: 0.3,
+                phase: 7.0,
+                ..Rosette::default()
+            });
+            let (strokes, issues) = compute(&noisy(g, seed));
+            assert!(errors_of(&issues).is_empty(), "{seed} {issues:?}");
+            assert!(strokes.len() > 5);
+            assert_eq!(crossings_of(&strokes), vec![], "graine {seed}");
+        }
+        // Grain d'orge : les deux familles se croisent par construction,
+        // chacune reste ordonnée.
+        let g = Generator::Barleycorn(Barleycorn {
+            spacing: 0.6,
+            amplitude: 0.25,
+            ..Barleycorn::default()
+        });
+        let p = noisy(g, 3);
+        let (strokes, _) = compute(&p);
+        let field = Field::new(&p.controllers);
+        let base = region::mask(&p.engraving.layers[0].mask, &p.plate);
+        let frame = generate::GenFrame::of(&base, &p.engraving.layers[0].mask, None).unwrap();
+        let ctl = modulate::Controls::of(&p.engraving.layers[0], &field);
+        let fam =
+            modulate::families(&p.engraving.layers[0].generator, &frame, 0.005, &ctl).unwrap();
+        let half = fam.lines.len() / 2;
+        for part in [&fam.lines[..half], &fam.lines[half..]] {
+            assert!(near::crossings(part, 0.0, &|_| true).is_empty());
+        }
+        assert!(!strokes.is_empty());
+    }
+
+    #[test]
+    fn bounded_amplitude_is_reported_with_its_count() {
+        // Lignes voisines déphasées de 90° : une amplitude de 2 mm pour un
+        // écart de 1 mm les ferait se croiser.
+        let mut p = plate_with(
+            Generator::Waves(Waves {
+                phase: 90.0,
+                ..match waves(1.0, 0.0, 0.0) {
+                    Generator::Waves(w) => w,
+                    _ => unreachable!(),
+                }
+            }),
+            dial_40(),
+        );
+        p.engraving.layers[0].follow = follow(true, false, false, false);
+        p.controllers = vec![Controller {
+            size: Some(Influence::new(10.0, 2.0)),
+            ..point(1, Vec2::new(100.0, 75.0))
+        }];
+        let (strokes, issues) = compute(&p);
+        let w = issues
+            .iter()
+            .find(|i| i.code == "engraving.amplitude_bounded")
+            .expect("borne signalée");
+        assert_eq!(w.severity, Severity::Warning);
+        assert_eq!(w.field.as_deref(), Some("engraving.1.follow"));
+        assert!(w.count.unwrap() > 10);
+        assert_eq!(crossings_of(&strokes), vec![]);
+    }
+
+    #[test]
+    fn without_controllers_the_geometry_is_unchanged() {
+        for g in [
+            waves(1.0, 0.5, 10.0),
+            Generator::Rosette(Rosette::default()),
+            Generator::Sunburst(Sunburst::default()),
+            Generator::Hobnail(Hobnail::default()),
+        ] {
+            let plain = plate_with(g.clone(), dial_40());
+            let mut followed = plain.clone();
+            followed.engraving.layers[0].follow = follow(true, true, true, true);
+            followed.engraving.layers[0].blend = Some(g.clone());
+            let want = fingerprint(&compute(&plain).0);
+            assert_eq!(fingerprint(&compute(&followed).0), want, "{}", g.kind());
+            // Contrôleurs d'autres canaux que ceux suivis (ils changent les
+            // perforations, donc les traits qui les évitent) : sans effet sur
+            // la modulation.
+            let mut plain = plain.clone();
+            plain.controllers = Project::example().controllers;
+            followed.engraving.layers[0].follow = follow(false, true, false, false);
+            followed.controllers = Project::example().controllers;
+            assert_eq!(
+                fingerprint(&compute(&followed).0),
+                fingerprint(&compute(&plain).0),
+                "{}",
+                g.kind()
+            );
+        }
+    }
+
+    #[test]
+    fn morphing_blends_two_wave_families() {
+        // Dans le cercle rempli (cible 1), l'ondulation du second
+        // générateur ; loin du cercle, celle du calque.
+        let c = Vec2::new(100.0, 75.0);
+        let mut p = plate_with(waves(2.0, 0.0, 0.0), EngraveMask::Zone);
+        p.plate.zone = crate::project::Zone::Plate;
+        p.engraving.layers[0].follow = follow(false, false, false, true);
+        p.engraving.layers[0].blend = Some(Generator::Waves(Waves {
+            spacing: 9.0,
+            amplitude: 0.6,
+            wavelength: 5.0,
+            phase: 0.0,
+            angle: 70.0,
+        }));
+        p.controllers = vec![Controller {
+            fill: true,
+            morph: Some(Influence {
+                hard_edge: true,
+                ..Influence::new(0.5, 1.0)
+            }),
+            ..Controller::new(
+                1,
+                Geometry::Circle {
+                    center: c,
+                    radius: 20.0,
+                },
+            )
+        }];
+        let (strokes, issues) = compute(&p);
+        assert!(errors_of(&issues).is_empty(), "{issues:?}");
+        // Le canal Forme sert à la gravure : pas d'avertissement de forme
+        // cible manquante.
+        assert!(issues
+            .iter()
+            .all(|i| i.code != "shape.morph_without_target"));
+        let mut inside = 0;
+        for s in &strokes {
+            for q in &s.points {
+                let k = ((q.y - c.y) / 2.0).round();
+                let u = q.y - c.y - 2.0 * k;
+                if q.distance(c) < 18.0 {
+                    // y = k·d + 0,6·sin(360·x / 5) (angle et écart du calque).
+                    let want = 0.6 * crate::trig::cos_sin_deg(360.0 * (q.x - c.x) / 5.0).1;
+                    assert!((u - want).abs() < 0.01, "{q:?} {u} {want}");
+                    inside += 1;
+                } else if q.distance(c) > 22.0 {
+                    assert!(u.abs() < 1e-9, "{q:?}");
+                }
+            }
+        }
+        assert!(inside > 50);
+    }
+
+    #[test]
+    fn blend_errors_and_ignored_channels_are_reported() {
+        let mut p = plate_with(waves(1.0, 0.3, 0.0), dial_40());
+        p.engraving.layers[0].follow = follow(false, false, false, true);
+        let f = Pipeline::new().compute(&p).issues.clone();
+        assert!(f.iter().any(|i| i.code == "engraving.blend_missing"
+            && i.field.as_deref() == Some("engraving.1.blend")));
+        p.engraving.layers[0].blend = Some(Generator::Rosette(Rosette::default()));
+        let f = Pipeline::new().compute(&p).issues.clone();
+        assert!(f.iter().any(|i| i.code == "engraving.blend_incompatible"));
+        p.engraving.layers[0].blend = Some(waves(1.0, -0.3, 0.0));
+        let f = Pipeline::new().compute(&p).issues.clone();
+        assert!(f.iter().any(|i| i.code == "value.must_be_non_negative"
+            && i.field.as_deref() == Some("engraving.1.blend.amplitude")));
+        // Morphing non suivi : le second générateur n'est pas contrôlé.
+        p.engraving.layers[0].follow.morph = false;
+        assert!(errors(&Pipeline::new().compute(&p)).is_empty());
+        // Soleil : pas d'écart, pas de mélange.
+        let mut s = plate_with(Generator::Sunburst(Sunburst::default()), dial_40());
+        s.engraving.layers[0].follow = follow(false, true, false, true);
+        let f = Pipeline::new().compute(&s).issues.clone();
+        let ignored: Vec<_> = f
+            .iter()
+            .filter(|i| i.code == "engraving.follow_ignored")
+            .map(|i| i.field.clone().unwrap())
+            .collect();
+        assert_eq!(
+            ignored,
+            ["engraving.1.follow.spacing", "engraving.1.follow.morph"]
+        );
+        // Écart piloté qui s'annule (cible symétrique) : erreur du calque.
+        let mut q = plate_with(waves(1.0, 0.3, 0.0), dial_40());
+        q.engraving.layers[0].follow = follow(false, true, false, false);
+        q.controllers = vec![Controller {
+            spacing: Some(Influence {
+                symmetric: true,
+                ..Influence::new(10.0, 3.0)
+            }),
+            ..point(1, Vec2::new(100.0, 75.0))
+        }];
+        let f = Pipeline::new().compute(&q).issues.clone();
+        assert!(f.iter().any(|i| i.code == "engraving.spacing_not_positive"
+            && i.field.as_deref() == Some("engraving.1.follow.spacing")));
+    }
+
+    #[test]
+    fn sunburst_spirals_and_spirograph_follow_size_and_angle() {
+        for g in [
+            Generator::Sunburst(Sunburst {
+                amplitude: 0.0,
+                ..Sunburst::default()
+            }),
+            Generator::Spirals(crate::project::Spirals::default()),
+            Generator::Spirograph(Spirograph::default()),
+        ] {
+            let plain = plate_with(g.clone(), dial_40());
+            let mut p = plain.clone();
+            p.engraving.layers[0].follow = follow(true, false, true, false);
+            p.controllers = vec![Controller {
+                size: Some(Influence::new(15.0, 0.4)),
+                angle: Some(Influence::new(15.0, 90.0)),
+                ..point(1, Vec2::new(105.0, 75.0))
+            }];
+            let (strokes, issues) = compute(&p);
+            assert!(errors_of(&issues).is_empty(), "{} {issues:?}", g.kind());
+            assert_ne!(
+                fingerprint(&strokes),
+                fingerprint(&compute(&plain).0),
+                "{}",
+                g.kind()
+            );
+        }
+    }
+
+    #[test]
+    fn a_following_layer_recomputes_when_a_controller_moves() {
+        let mut p = plate_with(waves(1.0, 0.0, 0.0), dial_40());
+        p.engraving.layers[0].follow = follow(true, false, false, false);
+        p.controllers = vec![Controller {
+            size: Some(Influence::new(10.0, 0.3)),
+            ..point(1, Vec2::new(100.0, 75.0))
+        }];
+        let mut pl = Pipeline::new();
+        let a = fingerprint(&pl.compute(&p).engraving.strokes);
+        let mut q = p.clone();
+        q.controllers[0].geometry = Geometry::Point {
+            at: Vec2::new(104.0, 75.0),
+        };
+        let b = fingerprint(&pl.compute(&q).engraving.strokes);
+        assert!(pl.engraved_run);
+        assert_ne!(a, b);
+        // Même projet : cache.
+        pl.compute(&q);
+        assert!(!pl.engraved_run);
+    }
+
+    #[test]
+    fn follow_and_blend_roundtrip_and_are_omitted_by_default() {
+        let p = plate_with(waves(1.0, 0.3, 0.0), dial_40());
+        let json = p.to_json();
+        assert!(
+            !json.contains("follow") && !json.contains("blend"),
+            "{json}"
+        );
+        let mut q = p.clone();
+        q.engraving.layers[0].follow = follow(true, false, true, false);
+        q.engraving.layers[0].blend = Some(Generator::Hobnail(Hobnail::default()));
+        let json = q.to_json();
+        assert!(
+            json.contains(r#""follow":{"size":true,"angle":true}"#),
+            "{json}"
+        );
+        assert_eq!(Project::from_json(&json).unwrap(), q);
+    }
+
+    #[test]
+    fn portrait_preset_sets_tight_waves_on_the_image() {
+        let mut p = plate_with(waves(1.0, 0.3, 0.0), EngraveMask::Zone);
+        p.plate.zone = crate::project::Zone::Plate;
+        p.controllers = vec![
+            Controller {
+                size: Some(Influence::new(20.0, 3.0)),
+                ..point(1, Vec2::new(10.0, 10.0))
+            },
+            gradient(2, Vec2::new(40.0, 25.0), 120.0, 100.0),
+        ];
+        assert_eq!(presets::portrait_image(&p, None), Some(2));
+        assert_eq!(presets::portrait_image(&p, Some(1)), None);
+        assert_eq!(
+            presets::portrait(&mut p.clone(), 9, 2),
+            Err("engraving.unknown_layer")
+        );
+        assert_eq!(
+            presets::portrait(&mut p.clone(), 1, 1),
+            Err("engraving.portrait_without_image")
+        );
+        presets::portrait(&mut p, 1, 2).unwrap();
+        let l = &p.engraving.layers[0];
+        assert!(l.follow == follow(true, false, false, false));
+        let Generator::Waves(w) = &l.generator else {
+            panic!()
+        };
+        assert_eq!((w.spacing, w.amplitude, w.wavelength), (1.0, 0.0, 2.5));
+        let inf = p.controllers[1].size.as_ref().unwrap();
+        assert_eq!(
+            (inf.target, inf.contrast),
+            (0.42, presets::PORTRAIT_CONTRAST)
+        );
+        let (strokes, issues) = compute(&p);
+        assert!(errors_of(&issues).is_empty(), "{issues:?}");
+        assert!(
+            issues
+                .iter()
+                .all(|i| i.code != "engraving.amplitude_bounded"),
+            "{issues:?}"
+        );
+        assert_eq!(crossings_of(&strokes), vec![]);
+    }
+
+    fn errors_of(issues: &[crate::issue::Issue]) -> Vec<String> {
+        issues
+            .iter()
+            .filter(|i| i.severity == Severity::Error)
+            .map(|i| format!("{} {:?}", i.code, i.field))
+            .collect()
     }
 }

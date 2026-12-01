@@ -58,7 +58,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Nouvelle couche de traits gravés sur la plaque, avec masque en cadran, évitement des perforations, exports DXF / SVG / PNG ordonnés et temps de gravure estimé ; premier générateur : Vagues.
 21. **[R-034 Générateurs guillochés et préréglages](roadmap/items/R-034-generateurs-guilloches-et-prereglages.md)** · En cours · jalon v1.4
    Rosette, grain d'orge, moiré, rose des vents, soleil, spirales, spirographe et clous de Paris, avec une quinzaine de préréglages et un tirage au hasard reproductible.
-22. **[R-035 Gravure modulée par les contrôleurs (portrait guilloché)](roadmap/items/R-035-gravure-modulee-par-les-controleurs-portrait.md)** · Spécifiée · jalon v1.4
+22. **[R-035 Gravure modulée par les contrôleurs (portrait guilloché)](roadmap/items/R-035-gravure-modulee-par-les-controleurs-portrait.md)** · En cours · jalon v1.4
    Les contrôleurs pilotent l'amplitude, l'écart, la phase et le mélange des traits gravés ; une image module l'amplitude pour un portrait façon billet de banque.
 23. **[R-036 Perforations le long des courbes guillochées](roadmap/items/R-036-perforations-le-long-des-courbes-guillochees.md)** · Spécifiée · jalon v1.4
    La disposition Chemin prend pour source un générateur guilloché, lié ou non à un calque de gravure, pour des rosettes ou des spirographes de trous.

@@ -212,7 +212,7 @@ impl Tone {
             };
         }
         if self.gamma != 1.0 && self.gamma > 0.0 && l > 0.0 {
-            l = l.powf(1.0 / self.gamma);
+            l = crate::trig::powf(l, 1.0 / self.gamma);
         }
         l
     }

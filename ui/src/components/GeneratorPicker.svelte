@@ -2,33 +2,39 @@
   // Choix du générateur d'un calque de gravure : menu des générateurs,
   // pictogramme et usage (comme le choix de la disposition). Changer de
   // générateur demande au moteur ses réglages de départ, adaptés au masque.
+  // `blend` : second générateur du mélange (R-035), parmi ceux de même
+  // nature de traits que le générateur du calque.
   import { Check, ChevronDown } from '@lucide/svelte';
   import Popover from './Popover.svelte';
   import EngraveGlyph from './EngraveGlyph.svelte';
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
-  import { GENERATOR_TYPES, type EngraveLayer } from '../lib/types';
+  import { GENERATOR_TYPES, generatorNature, type EngraveLayer } from '../lib/types';
 
-  let { layer }: { layer: EngraveLayer } = $props();
-  const kind = $derived(layer.generator.type);
+  let { layer, blend = false }: { layer: EngraveLayer; blend?: boolean } = $props();
+  const kind = $derived(blend ? (layer.blend?.type ?? null) : layer.generator.type);
+  const kinds = $derived(blend ? GENERATOR_TYPES.filter((g) => generatorNature(g) === generatorNature(layer.generator.type)) : GENERATOR_TYPES);
 </script>
 
-<Popover label={t('engrave.generator')} width={300}>
+<Popover label={blend ? t('engrave.blend') : t('engrave.generator')} width={300}>
   {#snippet trigger({ open, toggle })}
-    <button class="pick input" class:open type="button" onclick={toggle} aria-haspopup="menu" aria-expanded={open}>
-      <EngraveGlyph {kind} size={15} />
-      <span class="name">{t(`engrave.generators.${kind}`)}</span>
+    <button class="pick input" class:open type="button" onclick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={blend ? t('engrave.blend') : undefined}>
+      {#if kind}<EngraveGlyph {kind} size={15} />{/if}
+      <span class="name">{kind ? t(`engrave.generators.${kind}`) : '—'}</span>
       <ChevronDown size={13} />
     </button>
   {/snippet}
   {#snippet content({ close })}
-    {#each GENERATOR_TYPES as g (g)}
+    {#each kinds as g (g)}
       <button
         class="row"
         class:selected={g === kind}
         type="button"
         onclick={() => {
-          if (g !== kind) void store.applyEngraveGenerator(layer.id, 'kind', g);
+          if (g !== kind) {
+            if (blend) void store.setEngraveBlend(layer.id, g);
+            else void store.applyEngraveGenerator(layer.id, 'kind', g);
+          }
           close();
         }}
       >

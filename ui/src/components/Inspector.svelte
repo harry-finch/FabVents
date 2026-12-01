@@ -346,6 +346,9 @@
           {#if ch === 'spacing' && pitchLinked(store.p.layout)}
             <p class="muted">{t('channels.spacingLinkedTab')}</p>
           {/if}
+          {#if inf && store.engraveFollowers(ch).length}
+            <p class="muted engrave-too" use:tip={t('ctrl.engraveTooHint')}>{t(`ctrl.engraveToo.${ch}`, { layers: store.engraveFollowers(ch).join(', ') })}</p>
+          {/if}
           {#if inf}
             {@const rep = image ? undefined : inf.repeat}
             {#if !image && !rep?.everywhere}
@@ -755,6 +758,9 @@
           onchange={(v) => setBase(ch, v)}
         />
       {/if}
+      {#if store.engraveFollowers(ch).length}
+        <p class="muted engrave-too" use:tip={t('ctrl.engraveTooHint')}>{t(`ctrl.engraveToo.${ch}`, { layers: store.engraveFollowers(ch).join(', ') })}</p>
+      {/if}
       {#if store.items.length}
         <ul class="list">
           {#each store.items as it, n (n)}
@@ -933,6 +939,11 @@
     margin: 0;
     color: var(--text-muted);
     font-size: var(--fs-sm);
+  }
+
+  .engrave-too {
+    padding-left: var(--s2);
+    border-left: 2px solid var(--engrave-stroke);
   }
 
   .sub {

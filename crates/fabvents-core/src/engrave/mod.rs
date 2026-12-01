@@ -19,16 +19,19 @@
 
 pub mod clip;
 pub mod generate;
+pub mod modulate;
 pub mod near;
 pub mod order;
 pub mod presets;
 pub mod region;
 
 use crate::contour::Contour;
+use crate::field::Field;
 use crate::geom::Vec2;
 use crate::issue::Issue;
 use crate::project::{
-    EngraveLayer, EngraveMask, Engraving, Generator, HobnailCell, Plate, SpiralKind, Trochoid,
+    Channel, EngraveLayer, EngraveMask, Engraving, Generator, HobnailCell, Nature, Plate,
+    SpiralKind, Trochoid,
 };
 use crate::region::Region;
 use serde::Serialize;
@@ -191,21 +194,6 @@ pub fn validate_layer(l: &EngraveLayer) -> Vec<Issue> {
             out.push(Issue::error("value.must_be_non_negative", field(l, name)).value(v));
         }
     };
-    let finite = |v: f64, name: &str, out: &mut Vec<Issue>| {
-        if !v.is_finite() {
-            out.push(Issue::error("value.must_be_finite", field(l, name)));
-        }
-    };
-    let count = |v: u32, name: &str, out: &mut Vec<Issue>| {
-        if v == 0 {
-            out.push(Issue::error("value.must_be_positive", field(l, name)).value(0.0));
-        }
-    };
-    let range = |v: f64, lo: f64, hi: f64, name: &str, out: &mut Vec<Issue>| {
-        if !(v.is_finite() && v >= lo && v <= hi) {
-            out.push(Issue::error("value.out_of_range", field(l, name)).value(v));
-        }
-    };
     non_negative(l.guard, "guard", &mut out);
     positive(l.tool, "tool", &mut out);
     if let Some(c) = l.center {
@@ -213,99 +201,157 @@ pub fn validate_layer(l: &EngraveLayer) -> Vec<Issue> {
             out.push(Issue::error("value.must_be_finite", field(l, "center")));
         }
     }
-    match &l.generator {
+    validate_generator(l, &l.generator, "", &mut out);
+    // Mélange (canal Forme suivi) : second générateur présent, de même
+    // nature, et valide (champs `blend.…`).
+    if l.follow.morph && l.generator.follows(Channel::Morph) {
+        match &l.blend {
+            None => out.push(Issue::error("engraving.blend_missing", field(l, "blend"))),
+            Some(b) if b.nature() != l.generator.nature() => out.push(Issue::error(
+                "engraving.blend_incompatible",
+                field(l, "blend"),
+            )),
+            Some(b) => validate_generator(l, b, "blend.", &mut out),
+        }
+    }
+    validate_mask(l, &mut out);
+    out
+}
+
+/// Réglages d'un générateur du calque `l` (le sien, ou le second
+/// générateur du mélange : `prefix` = `"blend."`).
+fn validate_generator(l: &EngraveLayer, g: &Generator, prefix: &str, out: &mut Vec<Issue>) {
+    let path = |name: &str| field(l, &format!("{prefix}{name}"));
+    let positive = |v: f64, name: &str, out: &mut Vec<Issue>| {
+        if !(v.is_finite() && v > 0.0) {
+            out.push(Issue::error("value.must_be_positive", path(name)).value(v));
+        }
+    };
+    let non_negative = |v: f64, name: &str, out: &mut Vec<Issue>| {
+        if !(v.is_finite() && v >= 0.0) {
+            out.push(Issue::error("value.must_be_non_negative", path(name)).value(v));
+        }
+    };
+    let finite = |v: f64, name: &str, out: &mut Vec<Issue>| {
+        if !v.is_finite() {
+            out.push(Issue::error("value.must_be_finite", path(name)));
+        }
+    };
+    let count = |v: u32, name: &str, out: &mut Vec<Issue>| {
+        if v == 0 {
+            out.push(Issue::error("value.must_be_positive", path(name)).value(0.0));
+        }
+    };
+    let range = |v: f64, lo: f64, hi: f64, name: &str, out: &mut Vec<Issue>| {
+        if !(v.is_finite() && v >= lo && v <= hi) {
+            out.push(Issue::error("value.out_of_range", path(name)).value(v));
+        }
+    };
+    match g {
         Generator::Waves(w) => {
-            positive(w.spacing, "spacing", &mut out);
-            non_negative(w.amplitude, "amplitude", &mut out);
-            positive(w.wavelength, "wavelength", &mut out);
-            finite(w.phase, "phase", &mut out);
-            finite(w.angle, "angle", &mut out);
+            positive(w.spacing, "spacing", out);
+            non_negative(w.amplitude, "amplitude", out);
+            positive(w.wavelength, "wavelength", out);
+            finite(w.phase, "phase", out);
+            finite(w.angle, "angle", out);
         }
         Generator::Rosette(r) => {
-            count(r.lobes, "lobes", &mut out);
-            non_negative(r.radius, "radius", &mut out);
-            positive(r.spacing, "spacing", &mut out);
-            non_negative(r.amplitude, "amplitude", &mut out);
-            finite(r.phase, "phase", &mut out);
-            range(r.damping, 0.0, 1.0, "damping", &mut out);
-            non_negative(r.harmonic, "harmonic", &mut out);
-            count(r.rank, "rank", &mut out);
+            count(r.lobes, "lobes", out);
+            non_negative(r.radius, "radius", out);
+            positive(r.spacing, "spacing", out);
+            non_negative(r.amplitude, "amplitude", out);
+            finite(r.phase, "phase", out);
+            range(r.damping, 0.0, 1.0, "damping", out);
+            non_negative(r.harmonic, "harmonic", out);
+            count(r.rank, "rank", out);
         }
         Generator::Barleycorn(b) => {
-            count(b.lobes, "lobes", &mut out);
-            non_negative(b.radius, "radius", &mut out);
-            positive(b.spacing, "spacing", &mut out);
-            non_negative(b.amplitude, "amplitude", &mut out);
-            finite(b.phase, "phase", &mut out);
+            count(b.lobes, "lobes", out);
+            non_negative(b.radius, "radius", out);
+            positive(b.spacing, "spacing", out);
+            non_negative(b.amplitude, "amplitude", out);
+            finite(b.phase, "phase", out);
         }
         Generator::Moire(o) => {
-            count(o.lobes, "lobes", &mut out);
-            range(o.symmetry as f64, 1.0, 4.0, "symmetry", &mut out);
-            non_negative(o.radius, "radius", &mut out);
-            positive(o.spacing, "spacing", &mut out);
-            non_negative(o.amplitude, "amplitude", &mut out);
-            finite(o.phase, "phase", &mut out);
+            count(o.lobes, "lobes", out);
+            range(o.symmetry as f64, 1.0, 4.0, "symmetry", out);
+            non_negative(o.radius, "radius", out);
+            positive(o.spacing, "spacing", out);
+            non_negative(o.amplitude, "amplitude", out);
+            finite(o.phase, "phase", out);
         }
         Generator::Compass(c) => {
-            count(c.lobes, "lobes", &mut out);
-            non_negative(c.radius, "radius", &mut out);
-            positive(c.spacing, "spacing", &mut out);
-            non_negative(c.amplitude, "amplitude", &mut out);
-            positive(c.sharpness, "sharpness", &mut out);
-            finite(c.rotation, "rotation", &mut out);
+            count(c.lobes, "lobes", out);
+            non_negative(c.radius, "radius", out);
+            positive(c.spacing, "spacing", out);
+            non_negative(c.amplitude, "amplitude", out);
+            positive(c.sharpness, "sharpness", out);
+            finite(c.rotation, "rotation", out);
         }
         Generator::Sunburst(b) => {
-            count(b.rays, "rays", &mut out);
-            non_negative(b.radius, "radius", &mut out);
-            finite(b.twist, "twist", &mut out);
-            non_negative(b.amplitude, "amplitude", &mut out);
-            positive(b.wavelength, "wavelength", &mut out);
-            finite(b.rotation, "rotation", &mut out);
+            count(b.rays, "rays", out);
+            non_negative(b.radius, "radius", out);
+            finite(b.twist, "twist", out);
+            non_negative(b.amplitude, "amplitude", out);
+            positive(b.wavelength, "wavelength", out);
+            finite(b.rotation, "rotation", out);
         }
         Generator::Spirals(s) => {
-            count(s.arms, "arms", &mut out);
+            count(s.arms, "arms", out);
             match s.kind {
                 SpiralKind::Archimedean => {
-                    non_negative(s.radius, "radius", &mut out);
-                    positive(s.pitch, "pitch", &mut out);
+                    non_negative(s.radius, "radius", out);
+                    positive(s.pitch, "pitch", out);
                 }
                 SpiralKind::Logarithmic => {
-                    positive(s.radius, "radius", &mut out);
+                    positive(s.radius, "radius", out);
                     if !(s.golden || s.growth.is_finite() && s.growth > 1.0) {
                         out.push(
-                            Issue::error("value.out_of_range", field(l, "growth")).value(s.growth),
+                            Issue::error("value.out_of_range", path("growth")).value(s.growth),
                         );
                     }
                 }
             }
-            non_negative(s.amplitude, "amplitude", &mut out);
-            finite(s.rotation, "rotation", &mut out);
+            non_negative(s.amplitude, "amplitude", out);
+            finite(s.rotation, "rotation", out);
         }
         Generator::Spirograph(s) => {
-            range(s.p as f64, 1.0, MAX_TEETH, "p", &mut out);
-            range(s.q as f64, 1.0, MAX_TEETH, "q", &mut out);
+            range(s.p as f64, 1.0, MAX_TEETH, "p", out);
+            range(s.q as f64, 1.0, MAX_TEETH, "q", out);
             if s.kind == Trochoid::Hypo && s.q >= s.p && s.p > 0 {
-                out.push(
-                    Issue::error("engraving.wheel_too_large", field(l, "q")).value(s.q as f64),
-                );
+                out.push(Issue::error("engraving.wheel_too_large", path("q")).value(s.q as f64));
             }
-            non_negative(s.pen, "pen", &mut out);
-            positive(s.radius, "radius", &mut out);
-            count(s.copies, "copies", &mut out);
-            non_negative(s.shrink, "shrink", &mut out);
-            finite(s.turn, "turn", &mut out);
-            finite(s.rotation, "rotation", &mut out);
+            non_negative(s.pen, "pen", out);
+            positive(s.radius, "radius", out);
+            count(s.copies, "copies", out);
+            non_negative(s.shrink, "shrink", out);
+            finite(s.turn, "turn", out);
+            finite(s.rotation, "rotation", out);
         }
         Generator::Hobnail(h) => {
-            positive(h.spacing, "spacing", &mut out);
+            positive(h.spacing, "spacing", out);
             if h.cell == HobnailCell::Diamond
                 && !(h.angle.is_finite() && h.angle > 0.0 && h.angle < 180.0)
             {
-                out.push(Issue::error("value.out_of_range", field(l, "angle")).value(h.angle));
+                out.push(Issue::error("value.out_of_range", path("angle")).value(h.angle));
             }
-            finite(h.rotation, "rotation", &mut out);
+            finite(h.rotation, "rotation", out);
         }
     }
+}
+
+/// Masque du calque.
+fn validate_mask(l: &EngraveLayer, out: &mut Vec<Issue>) {
+    let positive = |v: f64, name: &str, out: &mut Vec<Issue>| {
+        if !(v.is_finite() && v > 0.0) {
+            out.push(Issue::error("value.must_be_positive", field(l, name)).value(v));
+        }
+    };
+    let non_negative = |v: f64, name: &str, out: &mut Vec<Issue>| {
+        if !(v.is_finite() && v >= 0.0) {
+            out.push(Issue::error("value.must_be_non_negative", field(l, name)).value(v));
+        }
+    };
     match &l.mask {
         EngraveMask::Zone => {}
         EngraveMask::Dial {
@@ -316,8 +362,8 @@ pub fn validate_layer(l: &EngraveLayer) -> Vec<Issue> {
             if !(center.x.is_finite() && center.y.is_finite()) {
                 out.push(Issue::error("value.must_be_finite", field(l, "mask")));
             }
-            positive(*outer, "mask.outer", &mut out);
-            non_negative(*inner, "mask.inner", &mut out);
+            positive(*outer, "mask.outer", out);
+            non_negative(*inner, "mask.inner", out);
             if inner.is_finite() && outer.is_finite() && *inner >= *outer && *outer > 0.0 {
                 out.push(
                     Issue::error("engraving.dial_inverted", field(l, "mask.inner")).value(*inner),
@@ -348,7 +394,6 @@ pub fn validate_layer(l: &EngraveLayer) -> Vec<Issue> {
             }
         }
     }
-    out
 }
 
 /// Avertissement : deux traits voisins du calque (qui ne se croisent pas)
@@ -398,23 +443,74 @@ impl LayerStrokes {
     }
 }
 
+/// Canaux suivis que le générateur du calque ne sait pas suivre
+/// (avertissement `engraving.follow_ignored`, champ `follow.<canal>`).
+pub fn ignored_channels(layer: &EngraveLayer) -> Vec<Issue> {
+    [
+        (Channel::Size, "size"),
+        (Channel::Spacing, "spacing"),
+        (Channel::Angle, "angle"),
+        (Channel::Morph, "morph"),
+    ]
+    .into_iter()
+    .filter(|(ch, _)| layer.follow.channel(*ch) && !layer.generator.follows(*ch))
+    .map(|(_, name)| Issue::warning("engraving.follow_ignored").field(format!("follow.{name}")))
+    .collect()
+}
+
 /// Traits d'un calque. Le calque doit être valide ([`validate_layer`]) ;
 /// `avoid` : contours des obstacles élargis de la garde du calque
-/// ([`region::obstacles`]).
+/// ([`region::obstacles`]) ; `field` : contrôleurs du projet, pour un
+/// calque qui les suit (R-035).
 pub fn layer_strokes(
     layer: &EngraveLayer,
     plate: &Plate,
     avoid: &[Vec<Vec2>],
     tolerance: f64,
+    field: Option<&Field>,
 ) -> LayerStrokes {
     let mut out = LayerStrokes::default();
+    out.issues.extend(ignored_channels(layer));
     let base = region::mask(&layer.mask, plate);
     let Some(frame) = generate::GenFrame::of(&base, &layer.mask, layer.center) else {
         out.issues
             .push(Issue::info("engraving.layer_empty").field(""));
         return out;
     };
-    let raw = match generate::generate(&layer.generator, &frame, tolerance) {
+    // Canaux actifs : sans aucun, exactement les traits sans contrôleur.
+    let controls = field
+        .map(|f| modulate::Controls::of(layer, f))
+        .filter(|c| !c.is_empty());
+    let generated = match &controls {
+        None => generate::generate(&layer.generator, &frame, tolerance),
+        Some(c) => {
+            let d = modulate::base_spacing(&layer.generator);
+            let low = c.spacing_min(d);
+            if c.spacing.is_some() && !(low.is_finite() && low > 0.0) {
+                // Écart piloté nul ou négatif (cible symétrique) : refusé.
+                out.issues.push(
+                    Issue::error("engraving.spacing_not_positive", "follow.spacing").value(low),
+                );
+                return out;
+            }
+            match layer.generator.nature() {
+                Nature::Lines | Nature::Rings => {
+                    modulate::families(&layer.generator, &frame, tolerance, c).map(|f| {
+                        if f.bounded > 0 {
+                            out.issues.push(
+                                Issue::warning("engraving.amplitude_bounded")
+                                    .field("follow")
+                                    .count(f.bounded),
+                            );
+                        }
+                        f.lines
+                    })
+                }
+                _ => generate::generate_with(&layer.generator, &frame, tolerance, c),
+            }
+        }
+    };
+    let raw = match generated {
         Ok(r) => r,
         Err(n) => {
             out.issues.push(

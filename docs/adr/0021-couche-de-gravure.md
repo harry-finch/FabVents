@@ -35,7 +35,7 @@ Les traits des calques visibles sont ensuite **ordonnés** (`engrave::order`) : 
 
 ## Consequences
 
-Les générateurs guillochés de R-034, leurs formules, le centre choisi, les préréglages, le tirage au hasard, l'avertissement des traits trop proches et la trigonométrie déterministe sont décrits dans [ADR-0022](0022-generateurs-guilloches-et-prereglages.md).
+Les générateurs guillochés de R-034, leurs formules, le centre choisi, les préréglages, le tirage au hasard, l'avertissement des traits trop proches et la trigonométrie déterministe sont décrits dans [ADR-0022](0022-generateurs-guilloches-et-prereglages.md). La modulation des calques par les contrôleurs (R-035 : `follow`, `blend`, familles modulées, borne des traits voisins, portrait guilloché) est décrite dans [ADR-0023](0023-gravure-modulee-par-les-controleurs.md) ; la clé de cache d'un calque qui suit les contrôleurs les contient.
 
 
 La v1.4 dispose d'une couche de traits ordonnés et mesurés, que R-034 enrichit de générateurs (nouvelles variantes de `Generator`, mêmes masques, même découpe, même ordre), que R-035 modulera par les contrôleurs (le générateur reçoit le repère du masque et pourra lire les canaux) et que R-036 réutilisera comme source de tracés (les générateurs sont évalués avant toute découpe). Les fichiers DXF et SVG d'une plaque gravée grossissent avec les traits (une plaque de 200 × 150 mm à 0,5 mm d'écart : environ 10 Mo de DXF, 2,7 Mo de SVG). Le temps estimé ignore accélérations et changements d'outil : il sert à comparer des réglages, pas à facturer.

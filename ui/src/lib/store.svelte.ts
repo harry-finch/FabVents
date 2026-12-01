@@ -45,6 +45,9 @@ import {
   ENGRAVING_DEFAULT,
   WAVES_DEFAULT,
   followsAngle,
+  generatorFollows,
+  generatorNature,
+  type GeneratorType,
   isLinkable,
   shapesHoles,
 } from './types';
@@ -773,6 +776,125 @@ class Store {
   /** Nouveau tirage au hasard pour le calque `id` (graine au hasard). */
   rollEngraveLayer(id: number) {
     void this.applyEngraveGenerator(id, 'random', String(Math.floor(Math.random() * 100000)));
+  }
+
+  /** Le calque `id` suit (ou cesse de suivre) le canal `ch` des
+   *  contrôleurs (R-035). Suivre la Forme sans second générateur en pose un
+   *  de même nature (réglages de départ adaptés au masque). Une étape
+   *  d'annulation. */
+  async setEngraveFollow(id: number, ch: Channel, on: boolean) {
+    const l = this.engraveLayers.find((x) => x.id === id);
+    if (!l) return;
+    let blend: EngraveGenerator | null = null;
+    if (on && ch === 'morph' && (!l.blend || generatorNature(l.blend.type) !== generatorNature(l.generator.type))) {
+      blend = await this.#blendStarter(l, this.#defaultBlend(l.generator.type));
+      if (!blend) return;
+    }
+    this.editEngraveLayer(id, (x) => {
+      const f = { ...(x.follow ?? {}) };
+      if (on) f[ch] = true;
+      else delete f[ch];
+      if (Object.keys(f).length) x.follow = f;
+      else delete x.follow;
+      if (blend) x.blend = blend;
+    });
+  }
+
+  /** Second générateur proposé au mélange : une autre figure de même nature. */
+  #defaultBlend(kind: GeneratorType): GeneratorType {
+    if (generatorNature(kind) === 'lines') return 'waves';
+    return kind === 'rosette' ? 'compass' : 'rosette';
+  }
+
+  /** Second générateur `kind` à ses réglages de départ pour le calque `l` ;
+   *  des vagues mélangées à des vagues en prennent de deux fois plus serrées
+   *  et plus amples (sinon le mélange ne se verrait pas). */
+  async #blendStarter(l: EngraveLayer, kind: GeneratorType): Promise<EngraveGenerator | null> {
+    try {
+      const g = JSON.parse(await this.engine.engraveGenerator(this.#snapshot(), l.id, 'kind', kind)) as EngraveGenerator;
+      if (g.type === 'waves' && l.generator.type === 'waves') {
+        g.wavelength = Math.round(l.generator.wavelength * 50) / 100;
+        g.amplitude = Math.round(Math.max(l.generator.amplitude * 2, l.generator.spacing * 0.4) * 100) / 100;
+      }
+      return g;
+    } catch (e) {
+      const code = e instanceof Error ? e.message : '';
+      this.toast(t(`errors.${code}` as never));
+      return null;
+    }
+  }
+
+  /** Second générateur du mélange du calque `id` (même nature). */
+  async setEngraveBlend(id: number, kind: GeneratorType) {
+    const l = this.engraveLayers.find((x) => x.id === id);
+    if (!l || l.blend?.type === kind) return;
+    const g = await this.#blendStarter(l, kind);
+    if (g) this.editEngraveLayer(id, (x) => (x.blend = g));
+  }
+
+  /** Réglage du second générateur du calque `id`. */
+  setEngraveBlendField(id: number, field: string, v: number) {
+    this.editEngraveLayer(
+      id,
+      (l) => {
+        if (l.blend) (l.blend as unknown as Record<string, unknown>)[field] = v;
+      },
+      `blend.${field}`,
+    );
+  }
+
+  /** Numéros (1, 2…) des calques visibles qui suivent le canal `ch`. */
+  engraveFollowers(ch: Channel): number[] {
+    return this.engraveLayers
+      .map((l, k) => ({ l, n: k + 1 }))
+      .filter(({ l }) => l.visible !== false && l.follow?.[ch] && generatorFollows(l.generator.type, ch))
+      .map(({ n }) => n);
+  }
+
+  /** Images du projet (contrôleurs Image). */
+  get images(): Controller[] {
+    return this.p.controllers.filter((c) => c.geometry.type === 'image');
+  }
+
+  /** Portrait guilloché (R-035) sur le calque `id`, avec la première image
+   *  du projet (calculé par le moteur). Une étape d'annulation. */
+  async engravePortrait(id: number) {
+    if (!this.project) return;
+    await this.#portrait(this.#snapshot(), id);
+  }
+
+  /** Ajoute l'image `file` (ajustée à la plaque, sans autre canal) puis
+   *  applique le portrait guilloché au calque `id` : une seule étape
+   *  d'annulation. */
+  async addPortraitImage(file: File, id: number) {
+    if (!this.project) return;
+    try {
+      const raster = await rasterFromFile(file);
+      const ext = this.plateExtent();
+      const k = Math.min(ext.x / raster.width, ext.y / raster.height);
+      const width = Math.round(raster.width * k * 10) / 10;
+      const height = Math.round(raster.height * k * 10) / 10;
+      const at = { x: Math.round(((ext.x - width) / 2) * 10) / 10, y: Math.round(((ext.y - height) / 2) * 10) / 10 };
+      const p = JSON.parse(this.#snapshot()) as Project;
+      const cid = p.controllers.reduce((m, c) => Math.max(m, c.id), 0) + 1;
+      p.controllers.push({ id: cid, geometry: { type: 'image', at, width, height, raster } } as Controller);
+      await this.#portrait(JSON.stringify(p), id, cid);
+    } catch {
+      this.toast(t('ctrl.imageFailed', { name: file.name }));
+    }
+  }
+
+  async #portrait(project: string, id: number, image = 0) {
+    try {
+      const json = await this.engine.engravePortrait(project, id, image);
+      this.#push(this.#snapshot());
+      this.#replace(json);
+      this.engraveSel = id;
+      this.toast(t('engrave.portraitApplied'));
+    } catch (e) {
+      const code = e instanceof Error ? e.message : '';
+      this.toast(t(`errors.${code}` as never));
+    }
   }
 
   /** Centre du générateur du calque `id` : celui du masque (`mask`), ou un

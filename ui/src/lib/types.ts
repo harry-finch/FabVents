@@ -843,6 +843,36 @@ export interface EngraveLayer {
   tool: number;
   /** Centre du générateur ; absent : centre du masque. */
   center?: Vec2;
+  /** Canaux des contrôleurs que suivent les traits (R-035) ; absent : aucun.
+   *  Un canal faux est absent du fichier. */
+  follow?: EngraveFollow;
+  /** Second générateur du mélange (canal Forme), même nature de traits. */
+  blend?: EngraveGenerator;
+}
+
+/** Canaux suivis par un calque de gravure : Taille → amplitude, Espacement
+ *  → écart, Angle → déphasage, Forme → mélange avec le second générateur. */
+export type EngraveFollow = Partial<Record<Channel, true>>;
+
+/** Nature des traits d'un générateur (ce qui se module et se mélange). */
+export type GeneratorNature = 'lines' | 'rings' | 'rays' | 'arms' | 'figure';
+
+export function generatorNature(g: GeneratorType): GeneratorNature {
+  if (g === 'waves' || g === 'hobnail') return 'lines';
+  if (g === 'sunburst') return 'rays';
+  if (g === 'spirals') return 'arms';
+  if (g === 'spirograph') return 'figure';
+  return 'rings';
+}
+
+/** Le générateur sait-il suivre le canal (comme `Generator::follows` du
+ *  moteur) ? Écart et mélange : lignes et anneaux ; clous de Paris : ni
+ *  amplitude ni phase ; spirographe : pas de phase. */
+export function generatorFollows(g: GeneratorType, ch: Channel): boolean {
+  if (g === 'hobnail' && (ch === 'size' || ch === 'angle')) return false;
+  if (g === 'spirograph' && ch === 'angle') return false;
+  if (ch === 'spacing' || ch === 'morph') return ['lines', 'rings'].includes(generatorNature(g));
+  return true;
 }
 
 export interface Engraving {

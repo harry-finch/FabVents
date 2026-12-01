@@ -28,12 +28,12 @@
 //! 1 sur ses crêtes, 0 dans ses creux ; « partout » supprime l'atténuation.
 
 use crate::curve::{flatten, Polyline};
-use crate::geom::{Vec2, DEG};
+use crate::geom::Vec2;
 use crate::noise::Noise;
 use crate::project::{Channel, Controller, CullMode, Geometry, Influence, Repeat, Side, Wave};
 use crate::raster::{threshold, Luma, Tone};
 use crate::rng::hash_unit;
-use std::f64::consts::TAU;
+use crate::trig::cos_sin_deg;
 
 /// Flèche des congés et ellipses des contrôleurs (mm).
 const CURVE_TOLERANCE: f64 = 0.05;
@@ -99,11 +99,15 @@ impl<'a> Source<'a> {
                 ry,
                 angle,
             } => {
+                // Trigonométrie de `trig` : mêmes bits en natif et en
+                // WebAssembly (la gravure modulée en dépend).
                 let n = 96;
+                let (ca, sa) = cos_sin_deg(*angle);
                 let pts = (0..n)
                     .map(|k| {
-                        let t = TAU * k as f64 / n as f64;
-                        *center + Vec2::new(rx * t.cos(), ry * t.sin()).rotated(angle * DEG)
+                        let (c, s) = cos_sin_deg(360.0 * k as f64 / n as f64);
+                        let (x, y) = (rx * c, ry * s);
+                        *center + Vec2::new(x * ca - y * sa, x * sa + y * ca)
                     })
                     .collect();
                 Form::Path(Polyline::new(pts, true, false))
@@ -117,8 +121,8 @@ impl<'a> Source<'a> {
                 let n = (*sides).max(3) as usize;
                 let pts = (0..n)
                     .map(|k| {
-                        *center
-                            + Vec2::from_angle(angle * DEG + TAU * k as f64 / n as f64) * *radius
+                        let (c, s) = cos_sin_deg(angle + 360.0 * k as f64 / n as f64);
+                        *center + Vec2::new(c, s) * *radius
                     })
                     .collect();
                 Form::Path(Polyline::new(pts, true, false))
@@ -536,7 +540,7 @@ pub fn wave(r: &Repeat, d: f64) -> f64 {
     let u = d / r.period + r.phase / 360.0;
     let f = u - u.floor();
     match r.wave {
-        Wave::Sine => 0.5 + 0.5 * (TAU * f).cos(),
+        Wave::Sine => 0.5 + 0.5 * cos_sin_deg(360.0 * f).0,
         Wave::Triangle => (1.0 - 2.0 * f).abs(),
         Wave::Square => f64::from(u8::from(!(0.25..0.75).contains(&f))),
         Wave::Saw => 1.0 - f,
@@ -663,6 +667,7 @@ impl ChannelField<'_> {
 mod tests {
     use super::*;
     use crate::project::{Cull, Curve, Raster};
+    use std::f64::consts::TAU;
 
     fn point(id: u32, x: f64, reach: f64, target: f64) -> Controller {
         Controller {

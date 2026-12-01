@@ -22,7 +22,7 @@ export function fieldLabel(field: string | undefined): string {
 }
 
 /** Champs exprimés en longueur (pour formater la valeur d'un message). */
-const LENGTH_CODES = new Set(['plate.corner_limited', 'shape.corner_limited', 'plate.margin_too_large', 'holes.removed_small', 'bridge.thin', 'layout.fillet_limited', 'shape.bridges_too_wide', 'shape.bridge_thin', 'layout.tile_too_small', 'layout.bridge_thin', 'layout.slots_too_wide', 'engraving.dial_inverted', 'engraving.strokes_too_close']);
+const LENGTH_CODES = new Set(['plate.corner_limited', 'shape.corner_limited', 'plate.margin_too_large', 'holes.removed_small', 'bridge.thin', 'layout.fillet_limited', 'shape.bridges_too_wide', 'shape.bridge_thin', 'layout.tile_too_small', 'layout.bridge_thin', 'layout.slots_too_wide', 'engraving.dial_inverted', 'engraving.strokes_too_close', 'engraving.spacing_not_positive']);
 
 export function issueText(i: Issue): string {
   const value =

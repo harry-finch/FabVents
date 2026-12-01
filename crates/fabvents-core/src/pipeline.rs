@@ -205,10 +205,12 @@ struct MetricsKey {
 const ENGRAVE_SPARE: usize = 8;
 
 /// Entrées d'un calque de gravure : ses réglages (sans visibilité ni
-/// épaisseur d'outil), la plaque, les éléments et les découpes.
+/// épaisseur d'outil), les contrôleurs qu'il suit, la plaque, les éléments
+/// et les découpes.
 #[derive(PartialEq)]
 struct LayerKey {
     layer: EngraveLayer,
+    controllers: Vec<Controller>,
     plate: Plate,
     features: Vec<Feature>,
     cut_gen: u64,
@@ -725,6 +727,13 @@ impl Pipeline {
                     tool: 0.0,
                     ..layer.clone()
                 },
+                // Contrôleurs : seulement pour un calque qui les suit (les
+                // autres gardent leur cache quand un contrôleur bouge).
+                controllers: if layer.follow.any() {
+                    p.controllers.clone()
+                } else {
+                    Vec::new()
+                },
                 plate: p.plate.clone(),
                 features: p.features.clone(),
                 cut_gen: self.cut_gen,
@@ -756,7 +765,17 @@ impl Pipeline {
                         avoid.len() - 1
                     }
                 };
-                let strokes = engrave::layer_strokes(layer, &p.plate, &avoid[a].1, e.tolerance);
+                let field = layer
+                    .follow
+                    .any()
+                    .then(|| crate::field::Field::new(&p.controllers));
+                let strokes = engrave::layer_strokes(
+                    layer,
+                    &p.plate,
+                    &avoid[a].1,
+                    e.tolerance,
+                    field.as_ref(),
+                );
                 self.engrave_gen += 1;
                 self.engraved_run = true;
                 kept.push(LayerCache {

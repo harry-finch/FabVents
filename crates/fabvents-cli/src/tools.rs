@@ -138,6 +138,7 @@ pub fn engrave_list() -> String {
     s.push_str("\nGénérateurs (--generator <nom>) : ");
     s.push_str(&fabvents_core::project::GENERATORS.join(", "));
     s.push_str("\nTirage au hasard reproductible : --random <graine>\n");
+    s.push_str("Portrait guilloché (vagues serrées dont l'amplitude suit une image) : --portrait [id de l'image]\n");
     s
 }
 
@@ -160,6 +161,9 @@ pub enum EngraveSource<'a> {
     Random(u64),
     /// Générateur à ses réglages de départ.
     Generator(&'a str),
+    /// Portrait guilloché (R-035) : vagues serrées dont l'amplitude suit
+    /// l'image donnée (la première image du projet à défaut).
+    Portrait(Option<u32>),
 }
 
 /// Projet dont le calque `layer` (le premier à défaut ; un calque sur la
@@ -185,7 +189,17 @@ pub fn engrave_apply(
             .ok_or_else(|| format!("calque de gravure {id} introuvable"))?,
         None => &mut q.engraving.layers[0],
     };
+    if let EngraveSource::Portrait(image) = src {
+        let id = l.id;
+        let image = engrave::presets::portrait_image(&q, image).ok_or_else(|| match image {
+            Some(i) => format!("contrôleur image {i} introuvable"),
+            None => "aucun contrôleur image dans le projet (portrait guilloché)".to_string(),
+        })?;
+        engrave::presets::portrait(&mut q, id, image).map_err(String::from)?;
+        return Ok(q);
+    }
     l.generator = match src {
+        EngraveSource::Portrait(_) => unreachable!(),
         EngraveSource::Preset(id) => engrave::presets::find(id)
             .ok_or_else(|| format!("préréglage inconnu « {id} » (fabvents engrave --list)"))?
             .generator(l, &p.plate),
@@ -283,6 +297,7 @@ Partez d'un projet existant (outil `fabvents_new_project`) et modifiez seulement
   - `spirograph` : `kind` (`hypo` : roue dans l'anneau, Q < P ; `epi` : autour), `p` P et `q` Q (dents, 1 à 1000), `pen` h (stylo à h × rayon de la roue, ≥ 0), `radius` (rayon extérieur de la figure, > 0), `copies` (≥ 1), `shrink` (réduction du rayon par copie, mm), `turn` (rotation par copie), `rotation` — courbe fermée après Q/pgcd(P, Q) tours ;
   - `hobnail` (clous de Paris) : `cell` (`square` : familles à 90° ; `diamond` : à `angle`, entre 0 et 180 exclus), `spacing` d, `rotation` — deux familles de droites d'écart d.
   Préréglages (une vingtaine : médaillon grain d'orge, couronne des minutes, rosette des heures, soleil, spirale dorée, tournesol, spirographe 10:3, clous de Paris, tapisserie, moirés à 2, 3 ou 4 symétries, rose des vents…) et tirage au hasard reproductible (graine) : outil `fabvents_engraving`, qui les adapte au masque du calque. Les traits s'arrêtent toujours à la marge, évitent les contours découpés élargis de la garde, et sont ordonnés (plus proche voisin, sens alterné, depuis le coin bas gauche) ; `fabvents_compute` donne `engraving.metrics` (`strokes`, `length`, `travel` à vide en mm, `time` en s = (longueur + vide) / avance) et `engraving.fingerprint`. Calques masqués : ni exportés ni mesurés. Exports : la gravure sur le calque DXF `ENGRAVE` (couleur 7) et le groupe SVG `engrave` (trait `#000000`), écrits avant les découpes ; `engrave_svg` et `engrave_dxf` donnent la gravure seule. Erreurs du calque (`value.*`, `engraving.dial_inverted`, `engraving.wheel_too_large` : roue d'hypotrochoïde pas plus petite que l'anneau, `engraving.too_dense` : trop de points) : le calque n'est pas gravé, l'export est refusé ; avertissement `engraving.strokes_too_close` (`value` : plus petite distance, en mm, entre deux traits voisins qui ne se croisent pas, sous l'épaisseur d'outil) ; info `engraving.layer_empty` si un calque ne donne aucun trait.
+  Modulation par les contrôleurs (R-035) : `"follow": {"size": true, "spacing": true, "angle": true, "morph": true}` dans un calque (absent : il ne suit rien, traits identiques). Les contrôleurs sont ceux du projet (un même contrôleur pilote perforations et gravure, avec la même cible), mélangés comme pour les perforations. Canal Taille → amplitude des traits en mm (base : l'amplitude du générateur ; spirographe : distance du stylo au centre de la roue ; une rosette garde le rapport de sa seconde harmonique) ; Espacement → écart entre traits voisins en mm (base : `spacing` ; lignes et anneaux seulement), intégré de proche en proche le long de la normale : les traits restent ordonnés ; Angle → déphasage ajouté en degrés (base 0) ; Forme → mélange de 0 à 1 avec `"blend": {générateur}` (second générateur, même nature : lignes `waves`/`hobnail` ou anneaux `rosette`/`barleycorn`/`moire`/`compass`) — son ondulation remplace peu à peu celle du calque, au même trait et au même point ; écart, angle, rayon de départ et centre restent ceux du calque. Clous de Paris : Espacement et Forme ; soleil et spirales : Taille et Angle ; spirographe : Taille. Deux traits voisins d'une même famille (lignes, anneaux) ne se croisent jamais : là où ils le feraient, l'ondulation est bornée (avertissement `engraving.amplitude_bounded`, `count` = points bornés, champ `follow`). Erreurs : `engraving.blend_missing`, `engraving.blend_incompatible`, `engraving.spacing_not_positive` (écart piloté ≤ 0, par une cible symétrique) ; avertissement `engraving.follow_ignored` (canal que ce générateur ne suit pas, champ `follow.<canal>`). Portrait guilloché : outil `fabvents_engraving` avec `portrait` (identifiant d'un contrôleur image, ou `true` : la première image) — vagues serrées d'amplitude de base nulle qui suivent la Taille, image réglée (cible 0,42 écart, contraste 1,5).
 
 Le moteur ne corrige jamais une valeur : lisez `issues` (code, gravité, champ). Une erreur empêche le calcul ; `bridge.thin` signale des nervures plus fines que `min_bridge`.
 "#;
@@ -320,6 +335,33 @@ mod tests {
         assert!(engrave_apply(&q, Some(9), EngraveSource::Random(1)).is_err());
         assert!(engrave_apply(&q, None, EngraveSource::Preset("rien")).is_err());
         assert!(engrave_apply(&q, None, EngraveSource::Generator("rien")).is_err());
+        // Portrait : refusé sans image, sinon vagues qui suivent la Taille.
+        assert!(engrave_apply(&q, None, EngraveSource::Portrait(None)).is_err());
+        let mut with_image = q.clone();
+        with_image
+            .controllers
+            .push(fabvents_core::project::Controller::new(
+                7,
+                fabvents_core::project::Geometry::Image {
+                    at: fabvents_core::geom::Vec2::new(50.0, 25.0),
+                    width: 100.0,
+                    height: 100.0,
+                    raster: fabvents_core::project::Raster {
+                        width: 2,
+                        height: 1,
+                        luma: fabvents_core::raster::base64_encode(&[0, 255]),
+                    },
+                },
+            ));
+        let r = engrave_apply(&with_image, None, EngraveSource::Portrait(None)).unwrap();
+        assert!(r.engraving.layers[0].follow.size);
+        assert_eq!(r.engraving.layers[0].generator.kind(), "waves");
+        assert!(r.controllers.iter().any(|c| c.id == 7 && c.size.is_some()));
+        assert!(report(&r)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["severity"] != "error"));
     }
 
     #[test]

@@ -590,6 +590,19 @@ pub fn engrave_mask_center(project_json: &str, layer: u32) -> Result<String, JsE
     Ok(json!({ "x": c.x, "y": c.y }).to_string())
 }
 
+/// Portrait guilloché (R-035) sur le calque `layer` avec l'image `image`
+/// (identifiant d'un contrôleur image ; 0 : la première image) : projet
+/// modifié (JSON). Erreurs `engraving.unknown_layer`,
+/// `engraving.portrait_without_image`.
+#[wasm_bindgen]
+pub fn engrave_portrait(project_json: &str, layer: u32, image: u32) -> Result<String, JsError> {
+    let mut project = read(project_json)?;
+    let image = presets::portrait_image(&project, (image > 0).then_some(image))
+        .ok_or_else(|| JsError::new("engraving.portrait_without_image"))?;
+    presets::portrait(&mut project, layer, image).map_err(JsError::new)?;
+    Ok(project.to_json())
+}
+
 /// Projet vide (plaque et grille par défaut, aucun contrôleur).
 #[wasm_bindgen]
 pub fn default_project() -> String {
@@ -778,6 +791,24 @@ mod tests {
         let c: serde_json::Value =
             serde_json::from_str(&engrave_mask_center(&json, 4).unwrap()).unwrap();
         assert!(c["x"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn engraving_portrait_is_exposed() {
+        let mut p = Project::example();
+        p.engraving.layers.push(EngraveLayer {
+            id: 4,
+            ..EngraveLayer::default()
+        });
+        let c = r#"{"id":9,"geometry":{"type":"image","at":{"x":10,"y":0},"width":40,"height":30,"raster":{"width":4,"height":1,"luma":"AFWq/w=="}}}"#;
+        p.controllers.push(serde_json::from_str(c).unwrap());
+        let q = Project::from_json(&engrave_portrait(&p.to_json(), 4, 0).unwrap()).unwrap();
+        assert!(q.engraving.layers[0].follow.size);
+        assert!(q.controllers[1].size.is_some());
+        assert_eq!(
+            q,
+            Project::from_json(&engrave_portrait(&p.to_json(), 4, 9).unwrap()).unwrap()
+        );
     }
 
     #[test]

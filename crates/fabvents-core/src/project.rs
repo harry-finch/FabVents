@@ -1733,6 +1733,16 @@ pub struct EngraveLayer {
     /// la boîte du masque).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub center: Option<Vec2>,
+    /// Canaux des contrôleurs que suivent les traits (R-035) ; par défaut
+    /// aucun : le calque garde ses réglages partout.
+    #[serde(skip_serializing_if = "is_default")]
+    pub follow: Follow,
+    /// Second générateur du mélange (canal Forme) : son ondulation se
+    /// mélange à celle du générateur du calque là où un contrôleur de
+    /// Forme agit. Même nature de traits (lignes ou anneaux, voir
+    /// [`Generator::nature`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blend: Option<Generator>,
 }
 
 impl Default for EngraveLayer {
@@ -1745,8 +1755,59 @@ impl Default for EngraveLayer {
             guard: 0.5,
             tool: 0.1,
             center: None,
+            follow: Follow::default(),
+            blend: None,
         }
     }
+}
+
+/// Canaux des contrôleurs que suit un calque de gravure (ADR-0023) :
+/// Taille → amplitude des traits (mm), Espacement → écart entre traits
+/// (mm), Angle → déphasage (degrés), Forme → mélange avec le second
+/// générateur (0 à 1). Les contrôleurs sont ceux de la perforation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Follow {
+    #[serde(skip_serializing_if = "is_false")]
+    pub size: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub spacing: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub angle: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub morph: bool,
+}
+
+impl Follow {
+    /// Le calque suit-il le canal `ch` ?
+    pub fn channel(&self, ch: Channel) -> bool {
+        match ch {
+            Channel::Size => self.size,
+            Channel::Spacing => self.spacing,
+            Channel::Angle => self.angle,
+            Channel::Morph => self.morph,
+        }
+    }
+
+    pub fn any(&self) -> bool {
+        self.size || self.spacing || self.angle || self.morph
+    }
+}
+
+/// Nature des traits d'un générateur : ce qui se module et se mélange.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nature {
+    /// Familles de lignes y = k·d + U(x) (vagues, clous de Paris).
+    Lines,
+    /// Familles d'anneaux r = R₀ + k·d + U(θ) (rosette, grain d'orge,
+    /// moiré, rose des vents).
+    Rings,
+    /// Rayons (soleil).
+    Rays,
+    /// Bras de spirale.
+    Arms,
+    /// Figure fermée (spirographe).
+    Figure,
 }
 
 /// Générateur de traits d'un calque (formules : ADR-0021 et ADR-0022).
@@ -1804,6 +1865,35 @@ impl Generator {
     /// Générateur rayonnant (autour d'un centre) plutôt que rectiligne.
     pub fn is_radial(&self) -> bool {
         !matches!(self, Generator::Waves(_) | Generator::Hobnail(_))
+    }
+
+    /// Nature de ses traits.
+    pub fn nature(&self) -> Nature {
+        match self {
+            Generator::Waves(_) | Generator::Hobnail(_) => Nature::Lines,
+            Generator::Rosette(_)
+            | Generator::Barleycorn(_)
+            | Generator::Moire(_)
+            | Generator::Compass(_) => Nature::Rings,
+            Generator::Sunburst(_) => Nature::Rays,
+            Generator::Spirals(_) => Nature::Arms,
+            Generator::Spirograph(_) => Nature::Figure,
+        }
+    }
+
+    /// Canaux des contrôleurs que ce générateur sait suivre : Taille
+    /// (amplitude), Espacement (écart), Angle (déphasage), Forme (mélange,
+    /// lignes et anneaux seulement). Les clous de Paris n'ont ni amplitude
+    /// ni phase ; seuls les lignes et les anneaux ont un écart.
+    pub fn follows(&self, ch: Channel) -> bool {
+        match (self, ch) {
+            (Generator::Hobnail(_), Channel::Size | Channel::Angle) => false,
+            (Generator::Spirograph(_), Channel::Angle) => false,
+            (_, Channel::Spacing | Channel::Morph) => {
+                matches!(self.nature(), Nature::Lines | Nature::Rings)
+            }
+            _ => true,
+        }
     }
 }
 

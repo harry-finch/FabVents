@@ -2,13 +2,16 @@
   // Préréglages de la couche de gravure : menu des préréglages (pictogramme
   // du générateur, nom, usage). Le préréglage choisi est calculé par le
   // moteur pour le masque du calque (rayons, écarts) et remplace son
-  // générateur, en une étape d'annulation.
-  import { ChevronDown } from '@lucide/svelte';
+  // générateur, en une étape d'annulation. En tête, le portrait guilloché
+  // (R-035) : vagues serrées dont l'amplitude suit la première image du
+  // projet ; sans image, il en fait choisir une.
+  import { ChevronDown, ScanFace } from '@lucide/svelte';
   import Popover from './Popover.svelte';
   import EngraveGlyph from './EngraveGlyph.svelte';
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
+  import { pickPortraitImage } from '../lib/files';
   import type { EngraveLayer } from '../lib/types';
 
   let { layer }: { layer: EngraveLayer } = $props();
@@ -23,6 +26,22 @@
   {/snippet}
   {#snippet content({ close })}
     <p class="intro">{t('engrave.presetsIntro')}</p>
+    <button
+      class="row"
+      type="button"
+      onclick={() => {
+        if (store.images.length) void store.engravePortrait(layer.id);
+        else pickPortraitImage(layer.id);
+        close();
+      }}
+    >
+      <span class="glyph"><ScanFace size={16} /></span>
+      <span class="txt">
+        <span class="rname">{t('engrave.portrait')}</span>
+        <span class="desc">{store.images.length ? t('engrave.portraitDesc') : t('engrave.portraitPick')}</span>
+      </span>
+    </button>
+    <hr />
     {#each store.engine.engravePresets as p (p.id)}
       <button
         class="row"
@@ -80,6 +99,12 @@
     border: 0;
     border-radius: var(--radius);
     text-align: left;
+  }
+
+  hr {
+    margin: 4px var(--s2);
+    border: 0;
+    border-top: 1px solid var(--border);
   }
 
   .row:hover {

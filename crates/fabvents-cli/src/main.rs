@@ -13,7 +13,8 @@
 //!                                                     du projet donné, ou 200 × 150 mm)
 //! fabvents engrave --list                             préréglages de gravure
 //! fabvents engrave <projet.json> --preset <id> | --random <graine> | --generator <nom>
-//!                  [--layer <id>]                     générateur guilloché sur un calque
+//!                  | --portrait [<image>] [--layer <id>]
+//!                                                     générateur guilloché sur un calque
 //! fabvents example                                    projet d'exemple
 //! fabvents mcp                                        serveur MCP sur stdio
 //! ```
@@ -32,7 +33,7 @@ const USAGE: &str = "Usage :
   fabvents template <40|60|80|92|120|140>
   fabvents template <motif> [--on <projet.json>]
   fabvents engrave --list
-  fabvents engrave <projet.json> --preset <id> | --random <graine> | --generator <nom> [--layer <id>]
+  fabvents engrave <projet.json> --preset <id> | --random <graine> | --generator <nom> | --portrait [<image>] [--layer <id>]
   fabvents example
   fabvents mcp";
 
@@ -92,6 +93,12 @@ fn run(args: &[String]) -> Result<(), String> {
                 tools::EngraveSource::Random(s.parse().map_err(|_| USAGE)?)
             } else if let Some(kind) = option(args, &["--generator"]) {
                 tools::EngraveSource::Generator(kind)
+            } else if let Some(i) = args.iter().position(|a| a == "--portrait") {
+                let image = match args.get(i + 1).filter(|a| !a.starts_with("--")) {
+                    Some(s) => Some(s.parse::<u32>().map_err(|_| USAGE)?),
+                    None => None,
+                };
+                tools::EngraveSource::Portrait(image)
             } else {
                 return Err(USAGE.into());
             };

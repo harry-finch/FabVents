@@ -574,3 +574,75 @@ pub fn mask_center(layer: &EngraveLayer, plate: &Plate) -> Vec2 {
         .map(|f| f.center)
         .unwrap_or_else(|| plate.extent() * 0.5)
 }
+
+// ---------------------------------------------------------------------------
+// Portrait guilloché (R-035)
+
+/// Contraste de l'image d'un portrait guilloché : les gris moyens
+/// s'écartent vers le blanc (traits droits) et le noir (amplitude pleine),
+/// pour un rendu lisible à l'échelle des traits.
+pub const PORTRAIT_CONTRAST: f64 = 1.5;
+
+/// Image d'un portrait : l'image `image` du projet, ou la première image.
+pub fn portrait_image(project: &Project, image: Option<u32>) -> Option<u32> {
+    project
+        .controllers
+        .iter()
+        .filter(|c| matches!(c.geometry, Geometry::Image { .. }))
+        .find(|c| image.is_none_or(|id| c.id == id))
+        .map(|c| c.id)
+}
+
+/// Préréglage « Portrait guilloché » : le calque `layer` reçoit des vagues
+/// serrées d'amplitude de base nulle (le blanc de l'image donne des traits
+/// droits) qui suivent le canal Taille ; l'image `image` y agit avec une
+/// cible d'amplitude à 0,42 écart (sous la borne des traits voisins : rien
+/// n'est borné) et un contraste de [`PORTRAIT_CONTRAST`]. Écart : un
+/// centième du plus petit côté de l'image, entre 0,3 et 1,5 mm ; longueur
+/// d'onde : 2,5 écarts. Les niveaux, le gamma, le seuil et l'inversion déjà
+/// réglés sur l'image sont gardés ; le mode Contours est retiré.
+///
+/// L'image reste un contrôleur commun : là où elle recouvre des
+/// perforations, son canal Taille agit aussi sur elles.
+pub fn portrait(project: &mut Project, layer: u32, image: u32) -> Result<(), &'static str> {
+    let li = project
+        .engraving
+        .layers
+        .iter()
+        .position(|l| l.id == layer)
+        .ok_or("engraving.unknown_layer")?;
+    let ctrl = project
+        .controllers
+        .iter_mut()
+        .find(|c| c.id == image && matches!(c.geometry, Geometry::Image { .. }))
+        .ok_or("engraving.portrait_without_image")?;
+    let Geometry::Image { width, height, .. } = ctrl.geometry else {
+        unreachable!()
+    };
+    let spacing = round2((width.min(height) / 100.0).clamp(0.3, 1.5));
+    let target = round2(0.42 * spacing);
+    let mut inf = ctrl
+        .size
+        .clone()
+        .unwrap_or_else(|| Influence::new(1.0, target));
+    inf.target = target;
+    inf.contrast = PORTRAIT_CONTRAST;
+    inf.edges = None;
+    inf.symmetric = false;
+    inf.step = 0.0;
+    inf.cull = None;
+    ctrl.size = Some(inf);
+    let l = &mut project.engraving.layers[li];
+    l.generator = Generator::Waves(Waves {
+        spacing,
+        amplitude: 0.0,
+        wavelength: round2(2.5 * spacing),
+        phase: 0.0,
+        angle: 0.0,
+    });
+    l.follow = Follow {
+        size: true,
+        ..Follow::default()
+    };
+    Ok(())
+}

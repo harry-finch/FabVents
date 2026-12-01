@@ -39,8 +39,8 @@ pub fn tools_list() -> Value {
         ),
         tool(
             "fabvents_engraving",
-            "Gravure guillochée : sans `project`, la liste des préréglages (identifiant, titre, description) et des générateurs. Avec `project` et l'un de `preset` (identifiant d'un préréglage), `seed` (tirage au hasard reproductible : même graine, même calque → mêmes réglages) ou `generator` (générateur à ses réglages de départ), renvoie le projet dont le calque `layer` (le premier à défaut ; un calque sur la zone utile est créé s'il n'y en a aucun) reçoit ce générateur, adapté à son masque (rayons, écarts).",
-            json!({ "project": project_prop(), "preset": { "type": "string" }, "seed": { "type": "integer", "minimum": 0 }, "generator": { "type": "string", "enum": fabvents_core::project::GENERATORS }, "layer": { "type": "integer", "description": "Identifiant du calque (`engraving.layers[].id`)." } }),
+            "Gravure guillochée : sans `project`, la liste des préréglages (identifiant, titre, description) et des générateurs. Avec `project` et l'un de `preset` (identifiant d'un préréglage), `seed` (tirage au hasard reproductible : même graine, même calque → mêmes réglages) `generator` (générateur à ses réglages de départ) ou `portrait` (portrait guilloché : identifiant d'un contrôleur image, ou `true` pour la première image ; vagues serrées dont l'amplitude suit l'image, calque qui suit le canal Taille), renvoie le projet dont le calque `layer` (le premier à défaut ; un calque sur la zone utile est créé s'il n'y en a aucun) reçoit ce générateur, adapté à son masque (rayons, écarts).",
+            json!({ "project": project_prop(), "preset": { "type": "string" }, "seed": { "type": "integer", "minimum": 0 }, "generator": { "type": "string", "enum": fabvents_core::project::GENERATORS }, "portrait": { "type": ["integer", "boolean"], "description": "Portrait guilloché : identifiant du contrôleur image, ou true (première image)." }, "layer": { "type": "integer", "description": "Identifiant du calque (`engraving.layers[].id`)." } }),
             &[],
         ),
         tool(
@@ -142,8 +142,10 @@ pub fn call(name: &str, args: &Value) -> Value {
                     tools::EngraveSource::Random(seed)
                 } else if let Some(kind) = args.get("generator").and_then(Value::as_str) {
                     tools::EngraveSource::Generator(kind)
+                } else if let Some(v) = args.get("portrait") {
+                    tools::EngraveSource::Portrait(v.as_u64().map(|i| i as u32))
                 } else {
-                    return Err("donnez `preset`, `seed` ou `generator`".into());
+                    return Err("donnez `preset`, `seed`, `generator` ou `portrait`".into());
                 };
                 Ok(text(tools::engrave_apply(&p, layer, src)?.to_json_pretty()))
             }
@@ -324,6 +326,12 @@ mod tests {
         let q = Project::from_json(r["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(q.engraving.layers[0].generator.kind(), "spirograph");
         let r = call("fabvents_engraving", &json!({ "project": p }));
+        assert_eq!(r["isError"], true);
+        // Portrait sans image : refusé.
+        let r = call(
+            "fabvents_engraving",
+            &json!({ "project": p, "portrait": true }),
+        );
         assert_eq!(r["isError"], true);
     }
 
