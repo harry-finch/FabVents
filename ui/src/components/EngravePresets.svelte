@@ -14,7 +14,9 @@
   import { pickPortraitImage } from '../lib/files';
   import type { EngraveLayer } from '../lib/types';
 
-  let { layer }: { layer: EngraveLayer } = $props();
+  // `onpick` : préréglage choisi pour une autre cible que le calque
+  // (source guillochée d'un Chemin, R-036) ; le portrait n'y est pas proposé.
+  let { layer, onpick }: { layer?: EngraveLayer; onpick?: (id: string) => void } = $props();
 </script>
 
 <Popover label={t('engrave.presets')} width={320}>
@@ -25,11 +27,13 @@
     </button>
   {/snippet}
   {#snippet content({ close })}
-    <p class="intro">{t('engrave.presetsIntro')}</p>
+    <p class="intro">{t(onpick ? 'layout.source.presetsIntro' : 'engrave.presetsIntro')}</p>
+    {#if layer && !onpick}
     <button
       class="row"
       type="button"
       onclick={() => {
+        if (!layer) return;
         if (store.images.length) void store.engravePortrait(layer.id);
         else pickPortraitImage(layer.id);
         close();
@@ -42,12 +46,14 @@
       </span>
     </button>
     <hr />
+    {/if}
     {#each store.engine.engravePresets as p (p.id)}
       <button
         class="row"
         type="button"
         onclick={() => {
-          void store.applyEngraveGenerator(layer.id, 'preset', p.id);
+          if (onpick) onpick(p.id);
+          else if (layer) void store.applyEngraveGenerator(layer.id, 'preset', p.id);
           close();
         }}
       >

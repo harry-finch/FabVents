@@ -215,6 +215,59 @@ pub fn engrave_apply(
     Ok(q)
 }
 
+/// Projet dont la disposition Chemin prend pour source le générateur
+/// guilloché demandé (R-036), adapté à ses perforations (unité d'écart =
+/// espacement le long du tracé) ; masque et centre de la source gardés si
+/// elle est déjà guillochée (zone utile, centre du masque sinon).
+pub fn engrave_apply_path(p: &Project, src: EngraveSource) -> Result<Project, String> {
+    use fabvents_core::project::{GuillocheSource, Layout, PathSource};
+    let Layout::Path(l) = &p.layout else {
+        return Err("la disposition n'est pas un Chemin (`layout.mode` = `path`)".into());
+    };
+    let (_, fit) = engrave::source::fit(p);
+    let generator = match src {
+        EngraveSource::Portrait(_) => {
+            return Err(
+                "le portrait guilloché s'applique à un calque de gravure, pas au Chemin".into(),
+            )
+        }
+        EngraveSource::Preset(id) => engrave::presets::find(id)
+            .ok_or_else(|| format!("préréglage inconnu « {id} » (fabvents engrave --list)"))?
+            .build(&fit),
+        EngraveSource::Random(seed) => engrave::presets::random_fit(seed, &fit),
+        EngraveSource::Generator(kind) => engrave::source::for_kind(p, kind).ok_or_else(|| {
+            format!(
+                "générateur inconnu « {kind} » ({})",
+                fabvents_core::project::GENERATORS.join(", ")
+            )
+        })?,
+    };
+    let mut source = match &l.source {
+        PathSource::Guilloche(g) => g.clone(),
+        _ => GuillocheSource::default(),
+    };
+    source.generator = generator;
+    let mut q = p.clone();
+    if let Layout::Path(l) = &mut q.layout {
+        l.source = PathSource::Guilloche(source);
+    }
+    Ok(q)
+}
+
+/// « Convertir en tracés » (R-036) : le Chemin prend pour tracés dessinés
+/// les courbes de sa source guillochée ; géométrie des perforations
+/// inchangée.
+pub fn convert_paths(p: &Project) -> Result<Project, String> {
+    engrave::source::freeze(p).map_err(|e| match e.code {
+        "layout.not_path" => "la disposition n'est pas un Chemin".to_string(),
+        "layout.path_drawn" => "le Chemin a déjà des tracés dessinés (source `drawn`)".to_string(),
+        code => format!(
+            "source du Chemin en erreur : {code}{}",
+            e.field.map(|f| format!(" ({f})")).unwrap_or_default()
+        ),
+    })
+}
+
 pub fn parse_param(s: &str) -> Result<SolveParam, String> {
     match s {
         "size" | "taille" => Ok(SolveParam::Size),
@@ -267,7 +320,7 @@ Partez d'un projet existant (outil `fabvents_new_project`) et modifiez seulement
 - `plate` : `outline` (`rectangle`, `circle`, `ellipse`, `custom` + `custom: [{x,y}…]`), `width`, `height`, `corner_radius`, `margin` (bande sans perforation), `thickness`, `zone` (`{"type":"plate"}`, `{"type":"circle","center":{x,y},"diameter"}`, `{"type":"rectangle","center","width","height","corner"}`).
 - `layout.mode` :
   - `grid` : `pattern` (`square`, `hexagonal`, `staggered`), `pitch_x`, `pitch_y`, `angle`, `offset_x`, `offset_y`, `row_twist`, `col_twist`, `alternate` (alternance une case sur deux : `{"mode": "checker"|"rows"|"columns", "rotation": degrés (90 par défaut), "offset_x", "offset_y"}` en mm dans le repère de la grille ; vannerie de fentes : `checker` + 90 ; triangles alternés : `square`, `pitch_y` = `pitch_x`·√3, `checker`, 180, `offset_y` = `pitch_y` / 3, triangle `polygon` 3 côtés de taille ≤ 4·`pitch_x`/√3 − 2·nervure), `wave` (ondulation, absente par défaut : `{"axis": "rows"|"columns", "amplitude": mm (2, ≥ 0), "wavelength": mm (40, > 0), "phase": degrés ajoutés d'une ligne à la suivante (0 ; 180 : lignes voisines en opposition), "along": pas mesuré le long de la vague (true), "orient": formes selon la tangente (true)}` dans le repère de la grille, compatible avec l'angle, les torsions et l'alternance) ;
-  - `random` : `spacing`, `seed` ; `spiral` : `kind` (`archimedean` par défaut : `pitch` = écart entre spires ; `logarithmic` : `growth` = croissance du rayon par tour en fraction, 0.5 = 50 %, > 0, `start` > 0), `spacing`, `spacing_mode` (`constant` ; `proportional` : espacement × rayon / `start`, motif autosimilaire, `start` > 0), `start`, `clockwise`, `orient` ; `concentric` : `pitch`, `spacing`, `start`, `phase`, `orient`, `polygon` (anneaux polygonaux, absent : cercles : `{"sides": 3 à 12 (6), "rotation": degrés (0 : un côté à plat en bas), "vertices": une perforation sur chaque sommet (true)}` ; `start` et `pitch` se mesurent alors entre côtés parallèles) ; `fibonacci` : `spacing`, `divergence` ; `cross_hatch` : `step`, `line_spacing`, `angle`, `cross` ; `path` : `paths` (courbes), `spacing`, `rows`, `row_gap` ;
+  - `random` : `spacing`, `seed` ; `spiral` : `kind` (`archimedean` par défaut : `pitch` = écart entre spires ; `logarithmic` : `growth` = croissance du rayon par tour en fraction, 0.5 = 50 %, > 0, `start` > 0), `spacing`, `spacing_mode` (`constant` ; `proportional` : espacement × rayon / `start`, motif autosimilaire, `start` > 0), `start`, `clockwise`, `orient` ; `concentric` : `pitch`, `spacing`, `start`, `phase`, `orient`, `polygon` (anneaux polygonaux, absent : cercles : `{"sides": 3 à 12 (6), "rotation": degrés (0 : un côté à plat en bas), "vertices": une perforation sur chaque sommet (true)}` ; `start` et `pitch` se mesurent alors entre côtés parallèles) ; `fibonacci` : `spacing`, `divergence` ; `cross_hatch` : `step`, `line_spacing`, `angle`, `cross` ; `path` : `paths` (courbes), `spacing`, `rows`, `row_gap`, `orient`, `source` (R-036, absent : `{"type": "drawn"}`, les tracés dessinés `paths`) : `{"type": "guilloche", "generator": {générateur de gravure, voir `engraving`}, "mask": {masque, voir `engraving`}, "center": {x,y}}` (courbes d'un générateur guilloché propre au Chemin ; `paths` est alors gardé mais ignoré) ou `{"type": "layer", "layer": id}` (courbes du générateur du calque de gravure `id`, avec son masque, son centre et sa modulation par les contrôleurs : elles suivent ses réglages en direct). Courbes prises avant l'évitement des perforations, découpées par le masque, à 0,8 µm au plus des courbes exactes ; les perforations y sont posées comme sur des tracés dessinés (espacement le long de la courbe = base du canal Espacement, rangées parallèles, orientation, canaux Taille, Angle et Forme) ; des trous de courbes voisines qui se chevauchent sont fusionnés et signalés (`holes.merged`). Erreurs : `layout.path_layer_missing` (calque introuvable), `layout.path_layer_invalid` (calque en erreur), réglages de la source (`layout.source.<réglage>`). Préréglages et tirage pour la source : outil `fabvents_engraving` avec `path: true` (écarts à l'échelle de l'espacement des perforations) ; « Convertir en tracés » : outil `fabvents_convert_paths` (géométrie des trous identique) ;
   - `contour` (le long du contour : rangées parallèles au contour de la zone utile, plaque moins la marge ∩ `zone`, obtenues par décalages successifs vers l'intérieur, coins rentrants arrondis ; utile avec un contour `custom` importé) : `pitch` (pas entre rangées, mm, > 0), `spacing` (le long d'une rangée, mm, base du canal Espacement ; perforations réparties régulièrement sur chaque rangée fermée, en partant du point le plus proche du milieu du bas de la zone), `start` (retrait de la première rangée depuis le contour, mm, ≥ 0 ; absent : `pitch / 2`, des perforations entières y tiennent ; la rangée k est à `start + k·pitch`), `rows` (nombre maximal de rangées, 0 : jusqu'au remplissage), `stagger` (une rangée sur deux décalée d'un demi-espacement), `orient` (formes selon la rangée, true), `around_features` (les rangées font aussi le tour des trous de fixation et des zones réservées, à la distance de leur garde). Une rangée qui se scinde donne une rangée par boucle. Une perforation n'est pas posée à moins de 0,6 × min(espacement, pas) d'une autre (coins aigus, fond étroit) : info `layout.rows_crowded` (nombre). Le solveur règle `spacing` (`pitch` suit) ;
   - pas lié à la taille (`grid`, `cross_hatch`, `random`, `spiral`, `concentric`, `fibonacci`, `path`, `polar`, `contour`) : `pitch_link` (absent : pas libre en mm) = `{"mode": "free"|"proportional"|"gap", "factor": 1.5, "factor_across": 1.5, "gap": 1.5, "gap_across": 1.5}`. Taille de référence d = diamètre du cercle circonscrit à la forme (centré sur son point de pose). `proportional` : pas = facteur × d (> 0) ; `gap` : pas = d + écart (mm, ≥ 0), une nervure constante. Valeurs « le long » (`factor`, `gap`) : `pitch_x` de la grille, `step` des hachures, espacement le long d'une spirale, d'un anneau, d'un chemin, espacement de l'aléatoire et de Fibonacci, écart entre anneaux des rayons ; valeurs « entre » (`*_across`) : `pitch_y` de la grille carrée ou décalée, `line_spacing` des hachures, `pitch` de la spirale d'Archimède, des anneaux et du contour, `row_gap` du chemin. Grille, hachures et distances « entre » suivent la taille de base ; les espacements « le long » des dispositions à espacement libre suivent la taille locale (canal Taille au point). Le canal Espacement est alors inactif et les champs de pas en mm sont ignorés. Le solveur règle le facteur ou l'écart (`param: spacing`) ; en `proportional`, régler la taille est refusé (`solve.size_proportional`) : le taux n'en dépend pas ;
   - `voronoi` : `spacing` (taille des cellules : côté d'une cellule ronde de même aire), `relax`, `seed`, `rib` (nervure), `fillet`, `stretch` (étirement des cellules, 1 à 5, absent : 1 ; cellules calculées dans un espace comprimé de ce facteur puis ramenées sur la plaque, nervure et congé exacts sur la plaque), `stretch_angle` (direction de l'étirement, degrés) ;
@@ -313,6 +366,23 @@ mod tests {
         for m in &fabvents_core::gallery::MOTIFS {
             assert!(s.contains(m.id) && s.contains(m.title), "{}", m.id);
         }
+    }
+
+    #[test]
+    fn guilloche_path_source_and_conversion() {
+        let mut p = Project::example();
+        assert!(engrave_apply_path(&p, EngraveSource::Preset("hour_rosette")).is_err());
+        p.layout = fabvents_core::project::Layout::Path(fabvents_core::project::PathLayout {
+            spacing: 6.0,
+            ..Default::default()
+        });
+        assert!(convert_paths(&p).is_err());
+        let q = engrave_apply_path(&p, EngraveSource::Preset("hour_rosette")).unwrap();
+        let before = report(&q);
+        assert!(before["metrics"]["holes"].as_u64().unwrap() > 0, "{before}");
+        let r = convert_paths(&q).unwrap();
+        assert_eq!(report(&r)["fingerprint"], before["fingerprint"]);
+        assert!(engrave_apply_path(&p, EngraveSource::Portrait(None)).is_err());
     }
 
     #[test]

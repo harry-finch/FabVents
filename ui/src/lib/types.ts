@@ -263,7 +263,27 @@ export interface PathLayout {
   orient: boolean;
   /** Pas lié à la taille (absent : libre). */
   pitch_link?: PitchLink;
+  /** Source des tracés (R-036) ; absente : les tracés dessinés `paths`. */
+  source?: PathSource;
 }
+
+/** Source guillochée propre à un Chemin : générateur, masque et centre,
+ *  comme un calque de gravure (sans garde ni outil). */
+export interface GuillocheSource {
+  type: 'guilloche';
+  generator: EngraveGenerator;
+  mask: EngraveMask;
+  /** Centre du générateur ; absent : centre du masque. */
+  center?: Vec2;
+}
+
+/** Source des tracés d'un Chemin : dessinés, générateur guilloché propre,
+ *  ou courbes d'un calque de gravure (qu'elles suivent en direct). */
+export type PathSource = { type: 'drawn' } | GuillocheSource | { type: 'layer'; layer: number };
+export type PathSourceType = PathSource['type'];
+
+/** Le Chemin prend-il ses tracés dessinés (source absente ou `drawn`) ? */
+export const pathDrawn = (l: PathLayout) => !l.source || l.source.type === 'drawn';
 
 /** Voronoï : cellules réduites de la demi-nervure, arrondies du congé. */
 export interface VoronoiLayout {

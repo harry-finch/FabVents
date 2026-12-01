@@ -6,7 +6,7 @@
 //! Les erreurs de lecture de projet sont renvoyées par leur code stable
 //! (`project.not_fabvents`…), traduit par l'interface.
 
-use fabvents_core::engrave::presets;
+use fabvents_core::engrave::{presets, source};
 use fabvents_core::project::EngraveLayer;
 use fabvents_core::{export, Contour, Pipeline, Project};
 use serde_json::json;
@@ -533,27 +533,35 @@ pub fn engrave_presets() -> String {
     serde_json::Value::Array(list).to_string()
 }
 
-fn engrave_layer(project: &Project, layer: u32) -> Result<&EngraveLayer, JsError> {
-    project
+/// Calque visé et adaptation des préréglages : `layer` > 0, un calque de
+/// gravure (adapté à son masque) ; 0, la source guillochée de la
+/// disposition Chemin (R-036), adaptée à ses perforations (unité d'écart =
+/// espacement le long du tracé).
+fn engrave_target(project: &Project, layer: u32) -> Result<(EngraveLayer, presets::Fit), JsError> {
+    if layer == 0 {
+        return Ok(source::fit(project));
+    }
+    let l = project
         .engraving
         .layers
         .iter()
         .find(|l| l.id == layer)
-        .ok_or_else(|| JsError::new("engraving.unknown_layer"))
+        .ok_or_else(|| JsError::new("engraving.unknown_layer"))?;
+    Ok((l.clone(), presets::Fit::of(l, &project.plate)))
 }
 
 fn generator_json(g: &fabvents_core::project::Generator) -> String {
     serde_json::to_string(g).unwrap_or_default()
 }
 
-/// Générateur d'un préréglage, adapté au masque du calque `layer` (JSON du
-/// générateur).
+/// Générateur d'un préréglage, adapté au masque du calque `layer` (0 : la
+/// source guillochée du Chemin) (JSON du générateur).
 #[wasm_bindgen]
 pub fn engrave_preset(project_json: &str, layer: u32, id: &str) -> Result<String, JsError> {
     let project = read(project_json)?;
-    let l = engrave_layer(&project, layer)?;
+    let (_, fit) = engrave_target(&project, layer)?;
     let p = presets::find(id).ok_or_else(|| JsError::new("engraving.unknown_preset"))?;
-    Ok(generator_json(&p.generator(l, &project.plate)))
+    Ok(generator_json(&p.build(&fit)))
 }
 
 /// Tirage au hasard reproductible pour le calque `layer` (JSON du
@@ -561,12 +569,8 @@ pub fn engrave_preset(project_json: &str, layer: u32, id: &str) -> Result<String
 #[wasm_bindgen]
 pub fn engrave_random(project_json: &str, layer: u32, seed: u32) -> Result<String, JsError> {
     let project = read(project_json)?;
-    let l = engrave_layer(&project, layer)?;
-    Ok(generator_json(&presets::random(
-        seed as u64,
-        l,
-        &project.plate,
-    )))
+    let (_, fit) = engrave_target(&project, layer)?;
+    Ok(generator_json(&presets::random_fit(seed as u64, &fit)))
 }
 
 /// Générateur `kind` (`rosette`…) à ses réglages de départ, adaptés au
@@ -574,8 +578,13 @@ pub fn engrave_random(project_json: &str, layer: u32, seed: u32) -> Result<Strin
 #[wasm_bindgen]
 pub fn engrave_generator(project_json: &str, layer: u32, kind: &str) -> Result<String, JsError> {
     let project = read(project_json)?;
-    let l = engrave_layer(&project, layer)?;
-    presets::for_kind(kind, l, &project.plate)
+    if layer == 0 {
+        return source::for_kind(&project, kind)
+            .map(|g| generator_json(&g))
+            .ok_or_else(|| JsError::new("engraving.unknown_generator"));
+    }
+    let (_, fit) = engrave_target(&project, layer)?;
+    presets::for_kind_fit(kind, &fit)
         .map(|g| generator_json(&g))
         .ok_or_else(|| JsError::new("engraving.unknown_generator"))
 }
@@ -585,8 +594,8 @@ pub fn engrave_generator(project_json: &str, layer: u32, kind: &str) -> Result<S
 #[wasm_bindgen]
 pub fn engrave_mask_center(project_json: &str, layer: u32) -> Result<String, JsError> {
     let project = read(project_json)?;
-    let l = engrave_layer(&project, layer)?;
-    let c = presets::mask_center(l, &project.plate);
+    let (l, _) = engrave_target(&project, layer)?;
+    let c = presets::mask_center(&l, &project.plate);
     Ok(json!({ "x": c.x, "y": c.y }).to_string())
 }
 
@@ -601,6 +610,20 @@ pub fn engrave_portrait(project_json: &str, layer: u32, image: u32) -> Result<St
         .ok_or_else(|| JsError::new("engraving.portrait_without_image"))?;
     presets::portrait(&mut project, layer, image).map_err(JsError::new)?;
     Ok(project.to_json())
+}
+
+/// « Convertir en tracés » (R-036) : courbes de la source guillochée du
+/// Chemin, figées en tracés dessinés (JSON `{"paths": [Curve…], "nodes"}`).
+/// Erreurs : code stable du moteur (`layout.not_path`,
+/// `layout.path_drawn`, erreurs de la source).
+#[wasm_bindgen]
+pub fn path_curves(project_json: &str) -> Result<String, JsError> {
+    let project = read(project_json)?;
+    let q = source::freeze(&project).map_err(|e| JsError::new(e.code))?;
+    let fabvents_core::project::Layout::Path(l) = &q.layout else {
+        return Err(JsError::new("layout.not_path"));
+    };
+    Ok(json!({ "paths": l.paths, "nodes": source::nodes(&l.paths) }).to_string())
 }
 
 /// Projet vide (plaque et grille par défaut, aucun contrôleur).
@@ -791,6 +814,33 @@ mod tests {
         let c: serde_json::Value =
             serde_json::from_str(&engrave_mask_center(&json, 4).unwrap()).unwrap();
         assert!(c["x"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn path_source_is_exposed() {
+        // Source guillochée du Chemin (R-036) : calque 0 pour les
+        // préréglages, adaptés à l'espacement des perforations.
+        let mut p = Project::example();
+        p.layout = fabvents_core::project::Layout::Path(fabvents_core::project::PathLayout {
+            spacing: 6.0,
+            source: fabvents_core::project::PathSource::Guilloche(Default::default()),
+            ..Default::default()
+        });
+        let json = p.to_json();
+        let g: serde_json::Value =
+            serde_json::from_str(&engrave_generator(&json, 0, "rosette").unwrap()).unwrap();
+        assert_eq!(g["type"], "rosette");
+        assert!(g["spacing"].as_f64().unwrap() >= 3.0, "{g}");
+        assert!(engrave_preset(&json, 0, "sunflower")
+            .unwrap()
+            .contains("spirals"));
+        assert_eq!(
+            engrave_random(&json, 0, 7).unwrap(),
+            engrave_random(&json, 0, 7).unwrap()
+        );
+        let out: serde_json::Value = serde_json::from_str(&path_curves(&json).unwrap()).unwrap();
+        let n = out["paths"].as_array().unwrap().len();
+        assert!(n > 0 && out["nodes"].as_u64().unwrap() as usize > n);
     }
 
     #[test]

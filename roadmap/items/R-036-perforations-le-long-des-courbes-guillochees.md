@@ -2,10 +2,10 @@
 id: R-036
 titre: "Perforations le long des courbes guillochées"
 resume: "La disposition Chemin prend pour source un générateur guilloché, lié ou non à un calque de gravure, pour des rosettes ou des spirographes de trous."
-statut: specifiee
+statut: en-cours
 jalon: v1.4
 cree: 2026-11-30
-maj: 2026-11-30
+maj: 2026-12-01
 livree:
 ---
 ## But

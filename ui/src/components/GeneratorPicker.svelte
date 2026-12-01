@@ -9,11 +9,18 @@
   import EngraveGlyph from './EngraveGlyph.svelte';
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
-  import { GENERATOR_TYPES, generatorNature, type EngraveLayer } from '../lib/types';
+  import { GENERATOR_TYPES, generatorNature, type EngraveLayer, type GeneratorType } from '../lib/types';
 
-  let { layer, blend = false }: { layer: EngraveLayer; blend?: boolean } = $props();
-  const kind = $derived(blend ? (layer.blend?.type ?? null) : layer.generator.type);
-  const kinds = $derived(blend ? GENERATOR_TYPES.filter((g) => generatorNature(g) === generatorNature(layer.generator.type)) : GENERATOR_TYPES);
+  // `current` et `onpick` : générateur d'une autre cible que le calque
+  // (source guillochée d'un Chemin, R-036).
+  let {
+    layer,
+    blend = false,
+    current,
+    onpick,
+  }: { layer?: EngraveLayer; blend?: boolean; current?: GeneratorType; onpick?: (g: GeneratorType) => void } = $props();
+  const kind = $derived(current ?? (blend ? (layer?.blend?.type ?? null) : (layer?.generator.type ?? null)));
+  const kinds = $derived(blend && layer ? GENERATOR_TYPES.filter((g) => generatorNature(g) === generatorNature(layer.generator.type)) : GENERATOR_TYPES);
 </script>
 
 <Popover label={blend ? t('engrave.blend') : t('engrave.generator')} width={300}>
@@ -32,8 +39,9 @@
         type="button"
         onclick={() => {
           if (g !== kind) {
-            if (blend) void store.setEngraveBlend(layer.id, g);
-            else void store.applyEngraveGenerator(layer.id, 'kind', g);
+            if (onpick) onpick(g);
+            else if (layer && blend) void store.setEngraveBlend(layer.id, g);
+            else if (layer) void store.applyEngraveGenerator(layer.id, 'kind', g);
           }
           close();
         }}

@@ -32,8 +32,8 @@ use crate::issue::{Issue, Severity};
 use crate::layout::{layout_seeds, Seeds, SizeRef};
 use crate::metrics::{measure_with_overlaps, Metrics};
 use crate::project::{
-    Channel, Controller, EdgeMode, EngraveLayer, Fabrication, Feature, FeatureShape, FlowEnds,
-    Layout, Plate, Project, Scatter, Shape, ShapeKind, Turing,
+    Channel, Controller, Curve, EdgeMode, EngraveLayer, Fabrication, Feature, FeatureShape,
+    FlowEnds, Layout, PathLayout, PathSource, Plate, Project, Scatter, Shape, ShapeKind, Turing,
 };
 use crate::region::Region;
 use crate::rng::hash_unit;
@@ -164,6 +164,20 @@ struct SeedsKey {
     /// Nervure minimale (nervures et lignes fluides de la v1.3 : écart
     /// entre les branches ou les rubans).
     min_bridge: f64,
+    /// Tracés guillochés du Chemin dont les germes sont tirés (R-036).
+    path_gen: u64,
+}
+
+/// Entrées des tracés guillochés d'un Chemin (R-036) : la source, le
+/// calque qu'elle désigne (sans identifiant, visibilité, garde ni outil,
+/// qui ne changent pas ses courbes), les contrôleurs s'il les suit, la
+/// plaque.
+#[derive(PartialEq)]
+struct PathKey {
+    source: PathSource,
+    layer: Option<EngraveLayer>,
+    controllers: Vec<Controller>,
+    plate: Plate,
 }
 
 /// Entrées de la simulation du labyrinthe de Turing : la disposition sans
@@ -235,6 +249,9 @@ pub struct Pipeline {
     sim_gen: u64,
     /// La simulation du labyrinthe de Turing a été relancée au dernier appel.
     pub simulated: bool,
+    path_key: Option<PathKey>,
+    path_curves: Option<Result<Vec<Curve>, Issue>>,
+    path_gen: u64,
     seeds_key: Option<SeedsKey>,
     seeds: Seeds,
     seeds_error: Option<Issue>,
@@ -353,6 +370,41 @@ impl Pipeline {
             }
         }
 
+        // Étage 0 bis : tracés d'une source guillochée du Chemin (R-036),
+        // avant l'évitement des perforations : ils ne dépendent ni des
+        // perforations ni de la gravure calculée.
+        let path_source = match &p.layout {
+            Layout::Path(l) if l.source != PathSource::Drawn => Some(l),
+            _ => None,
+        };
+        if let Some(l) = path_source {
+            let layer = engrave::source::layer(&l.source, &p.engraving);
+            let key = PathKey {
+                source: l.source.clone(),
+                layer: layer.as_deref().map(|x| EngraveLayer {
+                    id: 0,
+                    visible: true,
+                    guard: 0.0,
+                    tool: 0.0,
+                    ..x.clone()
+                }),
+                controllers: if layer.as_ref().is_some_and(|x| x.follow.any()) {
+                    p.controllers.clone()
+                } else {
+                    Vec::new()
+                },
+                plate: p.plate.clone(),
+            };
+            if self.path_key.as_ref() != Some(&key) {
+                self.path_curves = Some(match &layer {
+                    Some(x) => engrave::source::curves(x, &l.source, &p.plate, &p.controllers),
+                    None => Ok(Vec::new()),
+                });
+                self.path_key = Some(key);
+                self.path_gen += 1;
+            }
+        }
+
         // Étage 1 : germes.
         let is_flow = matches!(p.layout, Layout::Flow(_));
         let veins = match &p.layout {
@@ -425,6 +477,11 @@ impl Pipeline {
             } else {
                 0.0
             },
+            path_gen: if path_source.is_some() {
+                self.path_gen
+            } else {
+                0
+            },
         };
         if self.seeds_key.as_ref() != Some(&key) {
             let field = Field::new(&key.spacing);
@@ -456,14 +513,33 @@ impl Pipeline {
                     ),
                     t,
                 )),
-                _ => layout_seeds(
-                    &p.layout,
-                    &p.plate,
-                    &key.features,
-                    &field.channel(Channel::Spacing),
-                    &field,
-                    size.as_ref(),
-                ),
+                _ => {
+                    // Chemin à source guillochée : ses tracés, posés comme
+                    // des tracés dessinés.
+                    let resolved;
+                    let layout = match (path_source, &self.path_curves) {
+                        (Some(l), Some(Ok(curves))) => {
+                            resolved = Layout::Path(PathLayout {
+                                paths: curves.clone(),
+                                source: PathSource::Drawn,
+                                ..l.clone()
+                            });
+                            Ok(&resolved)
+                        }
+                        (Some(_), Some(Err(e))) => Err(e.clone()),
+                        _ => Ok(&p.layout),
+                    };
+                    layout.and_then(|layout| {
+                        layout_seeds(
+                            layout,
+                            &p.plate,
+                            &key.features,
+                            &field.channel(Channel::Spacing),
+                            &field,
+                            size.as_ref(),
+                        )
+                    })
+                }
             };
             match result {
                 Ok(s) => {
@@ -592,7 +668,8 @@ impl Pipeline {
         self.stats.merged = self.complex.iter().filter(|c| **c).count();
 
         let m = &self.metrics;
-        if matches!(&p.layout, Layout::Path(l) if l.paths.iter().all(|c| c.points.len() < 2)) {
+        if matches!(&p.layout, Layout::Path(l) if l.source == PathSource::Drawn && l.paths.iter().all(|c| c.points.len() < 2))
+        {
             issues.push(Issue::info("layout.no_path"));
         } else if self.holes.is_empty() {
             issues.push(Issue::info("holes.none"));

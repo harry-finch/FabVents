@@ -15,6 +15,9 @@
 //! fabvents engrave <projet.json> --preset <id> | --random <graine> | --generator <nom>
 //!                  | --portrait [<image>] [--layer <id>]
 //!                                                     générateur guilloché sur un calque
+//! fabvents engrave <projet.json> --path --preset <id> | --random <graine> | --generator <nom>
+//!                                                     source guillochée du Chemin
+//! fabvents convert-paths <projet.json>                Chemin guilloché → tracés dessinés
 //! fabvents example                                    projet d'exemple
 //! fabvents mcp                                        serveur MCP sur stdio
 //! ```
@@ -33,7 +36,8 @@ const USAGE: &str = "Usage :
   fabvents template <40|60|80|92|120|140>
   fabvents template <motif> [--on <projet.json>]
   fabvents engrave --list
-  fabvents engrave <projet.json> --preset <id> | --random <graine> | --generator <nom> | --portrait [<image>] [--layer <id>]
+  fabvents engrave <projet.json> --preset <id> | --random <graine> | --generator <nom> | --portrait [<image>] [--layer <id> | --path]
+  fabvents convert-paths <projet.json>
   fabvents example
   fabvents mcp";
 
@@ -102,7 +106,17 @@ fn run(args: &[String]) -> Result<(), String> {
             } else {
                 return Err(USAGE.into());
             };
-            println!("{}", tools::engrave_apply(&p, layer, src)?.to_json_pretty());
+            let q = if args.iter().any(|a| a == "--path") {
+                tools::engrave_apply_path(&p, src)?
+            } else {
+                tools::engrave_apply(&p, layer, src)?
+            };
+            println!("{}", q.to_json_pretty());
+            Ok(())
+        }
+        Some("convert-paths") => {
+            let p = read(args.get(1).ok_or(USAGE)?)?;
+            println!("{}", tools::convert_paths(&p)?.to_json_pretty());
             Ok(())
         }
         Some("info") => {

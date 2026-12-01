@@ -149,6 +149,12 @@ export class EngineClient {
     return this.#call({ kind: 'engrave-portrait', project, layer, image });
   }
 
+  /** « Convertir en tracés » (R-036) : courbes de la source guillochée du
+   *  Chemin (JSON `{ paths, nodes }`). */
+  pathCurves(project: string): Promise<string> {
+    return this.#call({ kind: 'path-curves', project });
+  }
+
   /** Projet d'un gabarit de grille de ventilateur. */
   fanTemplate(size: number): Promise<string> {
     return this.#call({ kind: 'template', size });

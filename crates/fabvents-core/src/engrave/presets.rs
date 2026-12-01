@@ -63,6 +63,19 @@ impl Fit {
         }
     }
 
+    /// Adaptation à la source guillochée d'un Chemin (R-036) : masque et
+    /// centre comme pour un calque, mais l'unité d'écart vaut l'espacement
+    /// des perforations le long du tracé (`spacing`, mm) : les courbes d'un
+    /// préréglage, à une ou deux unités l'une de l'autre, donnent des
+    /// rangées de trous espacées comme les trous.
+    pub fn for_holes(layer: &EngraveLayer, plate: &Plate, spacing: f64) -> Fit {
+        let mut f = Fit::of(layer, plate);
+        if spacing.is_finite() && spacing > 0.0 {
+            f.unit = round2(spacing).max(0.01);
+        }
+        f
+    }
+
     /// `n` unités d'écart, au centième.
     fn u(&self, n: f64) -> f64 {
         round2(n * self.unit)
@@ -106,7 +119,12 @@ pub struct Preset {
 impl Preset {
     /// Générateur construit pour le masque du calque.
     pub fn generator(&self, layer: &EngraveLayer, plate: &Plate) -> Generator {
-        (self.build)(&Fit::of(layer, plate))
+        self.build(&Fit::of(layer, plate))
+    }
+
+    /// Générateur construit pour une adaptation donnée.
+    pub fn build(&self, fit: &Fit) -> Generator {
+        (self.build)(fit)
     }
 }
 
@@ -411,8 +429,12 @@ pub fn starter(kind: &str) -> Option<&'static Preset> {
 /// Générateur `kind` (`"rosette"`…) aux réglages de départ adaptés au
 /// masque du calque ; `None` si le nom est inconnu.
 pub fn for_kind(kind: &str, layer: &EngraveLayer, plate: &Plate) -> Option<Generator> {
+    for_kind_fit(kind, &Fit::of(layer, plate))
+}
+
+/// [`for_kind`] pour une adaptation donnée.
+pub fn for_kind_fit(kind: &str, f: &Fit) -> Option<Generator> {
     if kind == "waves" {
-        let f = Fit::of(layer, plate);
         return Some(Generator::Waves(Waves {
             spacing: f.u(2.0),
             amplitude: f.u(0.6),
@@ -421,13 +443,18 @@ pub fn for_kind(kind: &str, layer: &EngraveLayer, plate: &Plate) -> Option<Gener
             angle: 0.0,
         }));
     }
-    starter(kind).map(|p| p.generator(layer, plate))
+    starter(kind).map(|p| p.build(f))
 }
 
 /// Tirage au hasard de réglages plausibles pour le masque du calque : même
 /// graine, même calque et même plaque → même générateur.
 pub fn random(seed: u64, layer: &EngraveLayer, plate: &Plate) -> Generator {
-    let f = Fit::of(layer, plate);
+    random_fit(seed, &Fit::of(layer, plate))
+}
+
+/// [`random`] pour une adaptation donnée.
+pub fn random_fit(seed: u64, f: &Fit) -> Generator {
+    let f = *f;
     let mut r = Rng::new(seed);
     // Entier dans [a, b].
     let int = |r: &mut Rng, a: u32, b: u32| a + (r.next_u64() % (b - a + 1) as u64) as u32;

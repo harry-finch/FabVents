@@ -3,7 +3,8 @@
 //! standard (les journaux vont sur la sortie d'erreur).
 //!
 //! Outils : guide du format, galerie de motifs, nouveau projet (exemple,
-//! gabarit ou motif de la galerie), préréglages de gravure, calcul
+//! gabarit ou motif de la galerie), préréglages de gravure (d'un calque ou
+//! de la source guillochée d'un Chemin), conversion en tracés, calcul
 //! (mesures et messages), solveur de taux d'ouverture, aperçu PNG, export
 //! dans un fichier.
 
@@ -40,8 +41,14 @@ pub fn tools_list() -> Value {
         tool(
             "fabvents_engraving",
             "Gravure guillochée : sans `project`, la liste des préréglages (identifiant, titre, description) et des générateurs. Avec `project` et l'un de `preset` (identifiant d'un préréglage), `seed` (tirage au hasard reproductible : même graine, même calque → mêmes réglages) `generator` (générateur à ses réglages de départ) ou `portrait` (portrait guilloché : identifiant d'un contrôleur image, ou `true` pour la première image ; vagues serrées dont l'amplitude suit l'image, calque qui suit le canal Taille), renvoie le projet dont le calque `layer` (le premier à défaut ; un calque sur la zone utile est créé s'il n'y en a aucun) reçoit ce générateur, adapté à son masque (rayons, écarts).",
-            json!({ "project": project_prop(), "preset": { "type": "string" }, "seed": { "type": "integer", "minimum": 0 }, "generator": { "type": "string", "enum": fabvents_core::project::GENERATORS }, "portrait": { "type": ["integer", "boolean"], "description": "Portrait guilloché : identifiant du contrôleur image, ou true (première image)." }, "layer": { "type": "integer", "description": "Identifiant du calque (`engraving.layers[].id`)." } }),
+            json!({ "project": project_prop(), "preset": { "type": "string" }, "seed": { "type": "integer", "minimum": 0 }, "generator": { "type": "string", "enum": fabvents_core::project::GENERATORS }, "portrait": { "type": ["integer", "boolean"], "description": "Portrait guilloché : identifiant du contrôleur image, ou true (première image)." }, "layer": { "type": "integer", "description": "Identifiant du calque (`engraving.layers[].id`)." }, "path": { "type": "boolean", "description": "Vrai : le générateur devient la source guillochée de la disposition Chemin (R-036), écarts à l'échelle de l'espacement des perforations, au lieu d'un calque." } }),
             &[],
+        ),
+        tool(
+            "fabvents_convert_paths",
+            "« Convertir en tracés » : la disposition Chemin dont la source est un générateur guilloché (`layout.source`) prend ses courbes pour tracés dessinés (`layout.paths`, modifiables nœud par nœud) ; la géométrie des perforations est identique. Renvoie le projet converti.",
+            json!({ "project": project_prop() }),
+            &["project"],
         ),
         tool(
             "fabvents_compute",
@@ -147,7 +154,14 @@ pub fn call(name: &str, args: &Value) -> Value {
                 } else {
                     return Err("donnez `preset`, `seed`, `generator` ou `portrait`".into());
                 };
+                if args.get("path").and_then(Value::as_bool) == Some(true) {
+                    return Ok(text(tools::engrave_apply_path(&p, src)?.to_json_pretty()));
+                }
                 Ok(text(tools::engrave_apply(&p, layer, src)?.to_json_pretty()))
+            }
+            "fabvents_convert_paths" => {
+                let p = project_arg(args)?;
+                Ok(text(tools::convert_paths(&p)?.to_json_pretty()))
             }
             "fabvents_compute" => {
                 let p = project_arg(args)?;
@@ -268,7 +282,7 @@ mod tests {
         let r = rpc("initialize", json!({ "protocolVersion": "2025-06-18" }));
         assert_eq!(r["result"]["serverInfo"]["name"], "fabvents");
         let tools = rpc("tools/list", json!({}));
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 9);
         assert!(
             handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none()
         );
@@ -331,6 +345,42 @@ mod tests {
         let r = call(
             "fabvents_engraving",
             &json!({ "project": p, "portrait": true }),
+        );
+        assert_eq!(r["isError"], true);
+    }
+
+    #[test]
+    fn path_source_and_conversion_are_exposed() {
+        let mut p = Project::example();
+        p.layout = fabvents_core::project::Layout::Path(fabvents_core::project::PathLayout {
+            spacing: 6.0,
+            ..Default::default()
+        });
+        let r = call(
+            "fabvents_engraving",
+            &json!({ "project": serde_json::to_value(&p).unwrap(), "generator": "rosette", "path": true }),
+        );
+        let q = Project::from_json(r["content"][0]["text"].as_str().unwrap()).unwrap();
+        let fabvents_core::project::Layout::Path(l) = &q.layout else {
+            panic!()
+        };
+        assert!(matches!(
+            l.source,
+            fabvents_core::project::PathSource::Guilloche(_)
+        ));
+        assert!(q.engraving.layers.is_empty());
+        let r = call(
+            "fabvents_convert_paths",
+            &json!({ "project": serde_json::to_value(&q).unwrap() }),
+        );
+        let c = Project::from_json(r["content"][0]["text"].as_str().unwrap()).unwrap();
+        let fabvents_core::project::Layout::Path(l) = &c.layout else {
+            panic!()
+        };
+        assert!(!l.paths.is_empty() && l.source == Default::default());
+        let r = call(
+            "fabvents_convert_paths",
+            &json!({ "project": serde_json::to_value(&c).unwrap() }),
         );
         assert_eq!(r["isError"], true);
     }

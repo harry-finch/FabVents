@@ -24,6 +24,7 @@ pub mod near;
 pub mod order;
 pub mod presets;
 pub mod region;
+pub mod source;
 
 use crate::contour::Contour;
 use crate::field::Field;
@@ -201,7 +202,8 @@ pub fn validate_layer(l: &EngraveLayer) -> Vec<Issue> {
             out.push(Issue::error("value.must_be_finite", field(l, "center")));
         }
     }
-    validate_generator(l, &l.generator, "", &mut out);
+    let at = |name: &str| field(l, name);
+    validate_generator(&l.generator, &at, &mut out);
     // Mélange (canal Forme suivi) : second générateur présent, de même
     // nature, et valide (champs `blend.…`).
     if l.follow.morph && l.generator.follows(Channel::Morph) {
@@ -211,17 +213,32 @@ pub fn validate_layer(l: &EngraveLayer) -> Vec<Issue> {
                 "engraving.blend_incompatible",
                 field(l, "blend"),
             )),
-            Some(b) => validate_generator(l, b, "blend.", &mut out),
+            Some(b) => validate_generator(b, &|name| field(l, &format!("blend.{name}")), &mut out),
         }
     }
-    validate_mask(l, &mut out);
+    validate_mask(&l.mask, &at, &mut out);
     out
 }
 
-/// Réglages d'un générateur du calque `l` (le sien, ou le second
-/// générateur du mélange : `prefix` = `"blend."`).
-fn validate_generator(l: &EngraveLayer, g: &Generator, prefix: &str, out: &mut Vec<Issue>) {
-    let path = |name: &str| field(l, &format!("{prefix}{name}"));
+/// Réglages d'une source guillochée de la disposition Chemin (R-036) :
+/// générateur, centre et masque, champs `layout.source.…`.
+pub fn validate_source(src: &crate::project::GuillocheSource) -> Vec<Issue> {
+    let mut out = Vec::new();
+    let at = |name: &str| format!("layout.source.{name}");
+    if let Some(c) = src.center {
+        if !(c.x.is_finite() && c.y.is_finite()) {
+            out.push(Issue::error("value.must_be_finite", at("center")));
+        }
+    }
+    validate_generator(&src.generator, &at, &mut out);
+    validate_mask(&src.mask, &at, &mut out);
+    out
+}
+
+/// Réglages d'un générateur ; `path` donne le champ d'un réglage dans les
+/// messages (`engraving.3.spacing`, `engraving.3.blend.spacing`,
+/// `layout.source.spacing`).
+fn validate_generator(g: &Generator, path: &dyn Fn(&str) -> String, out: &mut Vec<Issue>) {
     let positive = |v: f64, name: &str, out: &mut Vec<Issue>| {
         if !(v.is_finite() && v > 0.0) {
             out.push(Issue::error("value.must_be_positive", path(name)).value(v));
@@ -340,19 +357,20 @@ fn validate_generator(l: &EngraveLayer, g: &Generator, prefix: &str, out: &mut V
     }
 }
 
-/// Masque du calque.
-fn validate_mask(l: &EngraveLayer, out: &mut Vec<Issue>) {
+/// Masque d'un calque ou d'une source guillochée (`field` : voir
+/// [`validate_generator`]).
+fn validate_mask(mask: &EngraveMask, field: &dyn Fn(&str) -> String, out: &mut Vec<Issue>) {
     let positive = |v: f64, name: &str, out: &mut Vec<Issue>| {
         if !(v.is_finite() && v > 0.0) {
-            out.push(Issue::error("value.must_be_positive", field(l, name)).value(v));
+            out.push(Issue::error("value.must_be_positive", field(name)).value(v));
         }
     };
     let non_negative = |v: f64, name: &str, out: &mut Vec<Issue>| {
         if !(v.is_finite() && v >= 0.0) {
-            out.push(Issue::error("value.must_be_non_negative", field(l, name)).value(v));
+            out.push(Issue::error("value.must_be_non_negative", field(name)).value(v));
         }
     };
-    match &l.mask {
+    match mask {
         EngraveMask::Zone => {}
         EngraveMask::Dial {
             center,
@@ -360,36 +378,35 @@ fn validate_mask(l: &EngraveLayer, out: &mut Vec<Issue>) {
             inner,
         } => {
             if !(center.x.is_finite() && center.y.is_finite()) {
-                out.push(Issue::error("value.must_be_finite", field(l, "mask")));
+                out.push(Issue::error("value.must_be_finite", field("mask")));
             }
             positive(*outer, "mask.outer", out);
             non_negative(*inner, "mask.inner", out);
             if inner.is_finite() && outer.is_finite() && *inner >= *outer && *outer > 0.0 {
                 out.push(
-                    Issue::error("engraving.dial_inverted", field(l, "mask.inner")).value(*inner),
+                    Issue::error("engraving.dial_inverted", field("mask.inner")).value(*inner),
                 );
             }
         }
         EngraveMask::Curve(c) => {
             if !c.closed || c.points.len() < 3 {
                 out.push(
-                    Issue::error("controller.curve_too_short", field(l, "mask"))
-                        .count(c.points.len()),
+                    Issue::error("controller.curve_too_short", field("mask")).count(c.points.len()),
                 );
             }
             if c.points
                 .iter()
                 .any(|q| !(q.x.is_finite() && q.y.is_finite()))
             {
-                out.push(Issue::error("value.must_be_finite", field(l, "mask")));
+                out.push(Issue::error("value.must_be_finite", field("mask")));
             }
             if !c.fillets.is_empty() && c.fillets.len() != c.points.len() {
-                out.push(Issue::error("controller.fillets_invalid", field(l, "mask")));
+                out.push(Issue::error("controller.fillets_invalid", field("mask")));
             }
             if c.fillets.iter().any(|r| !(r.is_finite() && *r >= 0.0)) {
                 out.push(Issue::error(
                     "value.must_be_non_negative",
-                    field(l, "mask.fillets"),
+                    field("mask.fillets"),
                 ));
             }
         }
@@ -458,6 +475,72 @@ pub fn ignored_channels(layer: &EngraveLayer) -> Vec<Issue> {
     .collect()
 }
 
+/// Polylignes du générateur d'un calque sur la région `base` de son
+/// masque, modulées s'il suit des contrôleurs, avant toute découpe,
+/// échantillonnées à `tolerance` / 4. `None` : rien à tracer (région
+/// vide : info `engraving.layer_empty`) ou erreur (`engraving.too_dense`,
+/// `engraving.spacing_not_positive`), poussée dans `issues` avec un champ
+/// relatif au calque. L'avertissement `engraving.amplitude_bounded` y est
+/// aussi poussé.
+pub fn generate_lines(
+    layer: &EngraveLayer,
+    base: &[Vec<Vec2>],
+    tolerance: f64,
+    field: Option<&Field>,
+    issues: &mut Vec<Issue>,
+) -> Option<Vec<Polyline>> {
+    let Some(frame) = generate::GenFrame::of(base, &layer.mask, layer.center) else {
+        issues.push(Issue::info("engraving.layer_empty").field(""));
+        return None;
+    };
+    // Canaux actifs : sans aucun, exactement les traits sans contrôleur.
+    let controls = field
+        .map(|f| modulate::Controls::of(layer, f))
+        .filter(|c| !c.is_empty());
+    let generated = match &controls {
+        None => generate::generate(&layer.generator, &frame, tolerance),
+        Some(c) => {
+            let d = modulate::base_spacing(&layer.generator);
+            let low = c.spacing_min(d);
+            if c.spacing.is_some() && !(low.is_finite() && low > 0.0) {
+                // Écart piloté nul ou négatif (cible symétrique) : refusé.
+                issues.push(
+                    Issue::error("engraving.spacing_not_positive", "follow.spacing").value(low),
+                );
+                return None;
+            }
+            match layer.generator.nature() {
+                Nature::Lines | Nature::Rings => {
+                    modulate::families(&layer.generator, &frame, tolerance, c).map(|f| {
+                        if f.bounded > 0 {
+                            issues.push(
+                                Issue::warning("engraving.amplitude_bounded")
+                                    .field("follow")
+                                    .count(f.bounded),
+                            );
+                        }
+                        f.lines
+                    })
+                }
+                _ => generate::generate_with(&layer.generator, &frame, tolerance, c),
+            }
+        }
+    };
+    match generated {
+        Ok(r) => Some(r),
+        Err(n) => {
+            issues.push(
+                Issue::error(
+                    "engraving.too_dense",
+                    generate::density_field(&layer.generator),
+                )
+                .count(n),
+            );
+            None
+        }
+    }
+}
+
 /// Traits d'un calque. Le calque doit être valide ([`validate_layer`]) ;
 /// `avoid` : contours des obstacles élargis de la garde du calque
 /// ([`region::obstacles`]) ; `field` : contrôleurs du projet, pour un
@@ -472,56 +555,8 @@ pub fn layer_strokes(
     let mut out = LayerStrokes::default();
     out.issues.extend(ignored_channels(layer));
     let base = region::mask(&layer.mask, plate);
-    let Some(frame) = generate::GenFrame::of(&base, &layer.mask, layer.center) else {
-        out.issues
-            .push(Issue::info("engraving.layer_empty").field(""));
+    let Some(raw) = generate_lines(layer, &base, tolerance, field, &mut out.issues) else {
         return out;
-    };
-    // Canaux actifs : sans aucun, exactement les traits sans contrôleur.
-    let controls = field
-        .map(|f| modulate::Controls::of(layer, f))
-        .filter(|c| !c.is_empty());
-    let generated = match &controls {
-        None => generate::generate(&layer.generator, &frame, tolerance),
-        Some(c) => {
-            let d = modulate::base_spacing(&layer.generator);
-            let low = c.spacing_min(d);
-            if c.spacing.is_some() && !(low.is_finite() && low > 0.0) {
-                // Écart piloté nul ou négatif (cible symétrique) : refusé.
-                out.issues.push(
-                    Issue::error("engraving.spacing_not_positive", "follow.spacing").value(low),
-                );
-                return out;
-            }
-            match layer.generator.nature() {
-                Nature::Lines | Nature::Rings => {
-                    modulate::families(&layer.generator, &frame, tolerance, c).map(|f| {
-                        if f.bounded > 0 {
-                            out.issues.push(
-                                Issue::warning("engraving.amplitude_bounded")
-                                    .field("follow")
-                                    .count(f.bounded),
-                            );
-                        }
-                        f.lines
-                    })
-                }
-                _ => generate::generate_with(&layer.generator, &frame, tolerance, c),
-            }
-        }
-    };
-    let raw = match generated {
-        Ok(r) => r,
-        Err(n) => {
-            out.issues.push(
-                Issue::error(
-                    "engraving.too_dense",
-                    generate::density_field(&layer.generator),
-                )
-                .count(n),
-            );
-            return out;
-        }
     };
     let allowed = region::subtract(&base, avoid);
     let mut clipper = clip::Clipper::new(&allowed);

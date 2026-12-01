@@ -874,6 +874,71 @@ pub struct PathLayout {
     /// Pas lié à la taille des perforations (libre par défaut).
     #[serde(skip_serializing_if = "is_default")]
     pub pitch_link: PitchLink,
+    /// Source des tracés (R-036) : tracés dessinés (`paths`, par défaut),
+    /// ou courbes d'un générateur guilloché, le sien ou celui d'un calque
+    /// de gravure. Avec une source guillochée, `paths` est gardé (retour
+    /// aux tracés dessinés) mais ignoré.
+    #[serde(skip_serializing_if = "is_default")]
+    pub source: PathSource,
+}
+
+/// Source des tracés d'une disposition Chemin (R-036, ADR-0024).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PathSource {
+    /// Tracés dessinés (`PathLayout::paths`).
+    #[default]
+    Drawn,
+    /// Générateur guilloché propre au Chemin.
+    Guilloche(GuillocheSource),
+    /// Courbes du générateur d'un calque de gravure (`layer` : son
+    /// identifiant) : elles en suivent les réglages, le masque, le centre
+    /// et la modulation par les contrôleurs.
+    Layer { layer: u32 },
+}
+
+/// Générateur guilloché propre à un Chemin : générateur, masque et centre,
+/// comme ceux d'un calque de gravure (sans garde ni outil : les courbes
+/// sont prises avant l'évitement des perforations).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GuillocheSource {
+    pub generator: Generator,
+    pub mask: EngraveMask,
+    /// Centre du générateur ; absent : centre du masque.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub center: Option<Vec2>,
+}
+
+impl Default for GuillocheSource {
+    /// Rosette à l'échelle des perforations : six lobes, anneaux à 8 mm.
+    fn default() -> Self {
+        Self {
+            generator: Generator::Rosette(Rosette {
+                lobes: 6,
+                radius: 10.0,
+                spacing: 8.0,
+                amplitude: 1.5,
+                ..Rosette::default()
+            }),
+            mask: EngraveMask::Zone,
+            center: None,
+        }
+    }
+}
+
+impl GuillocheSource {
+    /// Calque de gravure équivalent (identifiant 0, ne suit aucun
+    /// contrôleur) : mêmes générateur, masque et centre.
+    pub fn layer(&self) -> EngraveLayer {
+        EngraveLayer {
+            id: 0,
+            generator: self.generator.clone(),
+            mask: self.mask.clone(),
+            center: self.center,
+            ..EngraveLayer::default()
+        }
+    }
 }
 
 /// Le long du contour (R-024) : rangées parallèles au contour de la zone
@@ -1400,6 +1465,7 @@ impl Default for PathLayout {
             row_gap: 8.0,
             orient: true,
             pitch_link: PitchLink::default(),
+            source: PathSource::default(),
         }
     }
 }

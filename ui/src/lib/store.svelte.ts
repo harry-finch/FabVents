@@ -18,6 +18,7 @@ import { t } from './i18n.svelte';
 import { rasterFromFile } from './image';
 import { isField, scaleGeometry, toCircle, toEllipse, toPolygon, translate } from './geometry';
 import {
+  pathDrawn,
   baseSpacing,
   CHANNELS,
   GOLDEN,
@@ -29,6 +30,9 @@ import {
   type EngraveLayer,
   type EngraveMask,
   type Engraving,
+  type GuillocheSource,
+  type PathSource,
+  type PathSourceType,
   type Feature,
   type FeatureShape,
   type FrameData,
@@ -391,7 +395,9 @@ class Store {
     const out: Tab[] = CHANNELS.filter(
       (c) => (c !== 'spacing' || baseSpacing(l) != null) && (c !== 'morph' || morph) && (c !== 'angle' || followsAngle(l)),
     );
-    if (l.mode === 'path' || (l.mode === 'veins' && l.roots === 'points')) out.push('path');
+    // Onglet Chemin : tracés dessinés seulement (une source guillochée se
+    // règle dans le panneau).
+    if ((l.mode === 'path' && pathDrawn(l)) || (l.mode === 'veins' && l.roots === 'points')) out.push('path');
     out.push('plate', 'engrave');
     return out;
   }
@@ -429,7 +435,7 @@ class Store {
     if (!ch) {
       const l = this.p.layout;
       if (l.mode === 'veins') return (l.points ?? []).map((at, index) => ({ key: { kind: 'path', index }, geometry: { type: 'point', at }, influence: null, fill: false }));
-      return l.mode === 'path'
+      return l.mode === 'path' && pathDrawn(l)
         ? l.paths.map((c, index) => ({ key: { kind: 'path', index }, geometry: curveGeometry(c), influence: null, fill: false }))
         : [];
     }
@@ -718,14 +724,26 @@ class Store {
     const k = ls.findIndex((l) => l.id === id);
     if (k < 0) return;
     const next = ls[k + 1] ?? ls[k - 1] ?? null;
+    let detached = false;
     this.edit((p) => {
       const e = p.engraving;
       if (!e) return;
+      // Chemin lié à ce calque (R-036) : il en garde une copie (source
+      // guillochée propre), ses trous ne bougent pas.
+      const pl = p.layout;
+      const gone = e.layers.find((l) => l.id === id);
+      if (gone && pl.mode === 'path' && pl.source?.type === 'layer' && pl.source.layer === id) {
+        const src: GuillocheSource = { type: 'guilloche', generator: gone.generator, mask: gone.mask };
+        if (gone.center) src.center = gone.center;
+        pl.source = src;
+        detached = true;
+      }
       e.layers = e.layers.filter((l) => l.id !== id);
       if (!e.layers.length && e.feed === ENGRAVING_DEFAULT.feed && e.tolerance === ENGRAVING_DEFAULT.tolerance) delete p.engraving;
     });
     this.engraveSel = next?.id ?? null;
     if (this.selection?.kind === 'engrave' && this.selection.id === id) this.select(null);
+    if (detached) this.toast(t('layout.source.detached'));
   }
 
   /** Déplace le calque `id` d'un rang (−1 : plus tôt dans l'ordre de gravure). */
@@ -944,6 +962,167 @@ class Store {
       }
     }, 'mask');
     if (this.tab === 'engrave') this.select(type === 'zone' ? null : { kind: 'engrave', id });
+  }
+
+  // ---- Source guillochée du Chemin (R-036)
+
+  /** Source des tracés du Chemin (null pour une autre disposition). */
+  get pathSource(): PathSource | null {
+    const l = this.project?.layout;
+    return l?.mode === 'path' ? (l.source ?? { type: 'drawn' }) : null;
+  }
+
+  /** Modifie la source guillochée propre du Chemin en une étape
+   *  (`field` : fusion des saisies). */
+  editPathSource(fn: (s: GuillocheSource) => void, field = '') {
+    this.edit((p) => {
+      const l = p.layout;
+      if (l.mode === 'path' && l.source?.type === 'guilloche') fn(l.source);
+    }, field ? `layout.source.${field}` : '');
+  }
+
+  /** Générateur demandé au moteur pour la source guillochée du Chemin
+   *  (calque 0 : préréglages à l'échelle des perforations). */
+  async #pathGenerator(how: 'preset' | 'random' | 'kind', value: string): Promise<EngraveGenerator | null> {
+    try {
+      return JSON.parse(await this.engine.engraveGenerator(this.#snapshot(), 0, how, value)) as EngraveGenerator;
+    } catch (e) {
+      const code = e instanceof Error ? e.message : '';
+      this.toast(t(`errors.${code}` as never));
+      return null;
+    }
+  }
+
+  /** Source des tracés du Chemin. Tracés : les tracés dessinés reviennent.
+   *  Guilloché : les réglages du calque lié s'il y en avait un (les trous ne
+   *  bougent pas), sinon une rosette à l'échelle des perforations. Calque :
+   *  le calque choisi dans la section Gravure ; sans calque, un calque est
+   *  créé avec les réglages de la source guillochée, ou une rosette à
+   *  l'échelle des perforations. Une étape d'annulation. */
+  async setPathSourceType(type: PathSourceType) {
+    const cur = this.pathSource;
+    if (!cur || cur.type === type) return;
+    if (type === 'drawn') {
+      this.edit((p) => {
+        if (p.layout.mode === 'path') delete p.layout.source;
+      }, 'layout.source');
+      this.#checkTab();
+      return;
+    }
+    if (type === 'guilloche') {
+      const linked = cur.type === 'layer' ? this.engraveLayers.find((l) => l.id === cur.layer) : undefined;
+      let src: GuillocheSource;
+      if (linked) {
+        src = { type: 'guilloche', generator: structuredClone($state.snapshot(linked.generator)), mask: structuredClone($state.snapshot(linked.mask)) };
+        if (linked.center) src.center = { ...linked.center };
+      } else {
+        const g = await this.#pathGenerator('kind', 'rosette');
+        if (!g) return;
+        src = { type: 'guilloche', generator: g, mask: { type: 'zone' } };
+      }
+      this.edit((p) => {
+        if (p.layout.mode === 'path') p.layout.source = src;
+      }, 'layout.source');
+      this.#checkTab();
+      return;
+    }
+    let id = this.engraveLayer?.id ?? null;
+    let fresh: EngraveLayer | null = null;
+    if (id == null) {
+      // Le nouveau calque reprend la source guillochée s'il y en avait une
+      // (les trous ne bougent pas).
+      id = 1;
+      if (cur.type === 'guilloche') {
+        fresh = { id, generator: structuredClone($state.snapshot(cur.generator)), mask: structuredClone($state.snapshot(cur.mask)), guard: 0.5, tool: 0.1 };
+        if (cur.center) fresh.center = { ...cur.center };
+      } else {
+        const g = await this.#pathGenerator('kind', 'rosette');
+        if (!g) return;
+        fresh = { id, generator: g, mask: { type: 'zone' }, guard: 0.5, tool: 0.1 };
+      }
+    }
+    const layer = id;
+    this.edit((p) => {
+      if (p.layout.mode !== 'path') return;
+      if (fresh) {
+        p.engraving ??= structuredClone(ENGRAVING_DEFAULT);
+        p.engraving.layers.push(fresh);
+      }
+      p.layout.source = { type: 'layer', layer };
+    }, 'layout.source');
+    this.engraveSel = layer;
+    this.#checkTab();
+  }
+
+  /** Calque de gravure dont le Chemin suit les courbes. */
+  setPathLayer(id: number) {
+    this.edit((p) => {
+      if (p.layout.mode === 'path' && p.layout.source?.type === 'layer') p.layout.source.layer = id;
+    }, 'layout.source.layer');
+    this.engraveSel = id;
+  }
+
+  /** Générateur de la source guillochée : préréglage, tirage au hasard de
+   *  graine `value`, ou générateur `value` à ses réglages de départ, à
+   *  l'échelle des perforations. Une étape d'annulation. */
+  async applyPathGenerator(how: 'preset' | 'random' | 'kind', value: string) {
+    const g = await this.#pathGenerator(how, value);
+    if (!g) return;
+    this.editPathSource((s) => (s.generator = g));
+    if (how === 'random') this.engraveSeeds[0] = Number(value);
+    else delete this.engraveSeeds[0];
+    if (how === 'preset') this.toast(t('engrave.presetApplied', { name: t(`engrave.presetItems.${value}.name` as never) }));
+  }
+
+  /** Centre de la source guillochée : celui du masque, ou un point réglé
+   *  (parti du centre du masque). */
+  async setPathCenter(mode: 'mask' | 'point') {
+    const cur = this.pathSource;
+    if (cur?.type !== 'guilloche' || (mode === 'point') === !!cur.center) return;
+    if (mode === 'mask') {
+      this.editPathSource((s) => delete s.center);
+      return;
+    }
+    try {
+      const at = JSON.parse(await this.engine.engraveGenerator(this.#snapshot(), 0, 'center')) as Vec2;
+      this.editPathSource((s) => (s.center = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 }));
+    } catch (e) {
+      const code = e instanceof Error ? e.message : '';
+      this.toast(t(`errors.${code}` as never));
+    }
+  }
+
+  /** Masque de la source guillochée : zone utile, ou cadran centré sur la
+   *  plaque aux deux tiers de son plus petit côté. */
+  setPathMask(type: 'zone' | 'dial') {
+    const ext = this.plateExtent();
+    const c = { x: Math.round(ext.x * 5) / 10, y: Math.round(ext.y * 5) / 10 };
+    const r = Math.round(Math.min(ext.x, ext.y) / 3);
+    this.editPathSource((s) => {
+      if (s.mask.type === type) return;
+      s.mask = type === 'zone' ? { type: 'zone' } : { type: 'dial', center: c, outer: r, inner: 0 };
+    }, 'mask');
+  }
+
+  /** « Convertir en tracés » : les courbes de la source guillochée
+   *  deviennent des tracés dessinés, modifiables nœud par nœud (géométrie
+   *  des trous identique). Une étape d'annulation. */
+  async convertPaths() {
+    if (!this.project) return;
+    try {
+      const r = JSON.parse(await this.engine.pathCurves(this.#snapshot())) as { paths: Curve[]; nodes: number };
+      this.edit((p) => {
+        if (p.layout.mode !== 'path') return;
+        p.layout.paths = r.paths;
+        delete p.layout.source;
+      });
+      this.#checkTab();
+      this.toast(t('layout.source.converted', { n: r.paths.length, nodes: r.nodes }));
+    } catch (e) {
+      const key = `errors.${e instanceof Error ? e.message : ''}`;
+      const text = t(key as never);
+      this.toast(text === key ? t('layout.source.convertFailed') : text);
+    }
   }
 
   defaultInfluence(ch: Channel): Influence {
@@ -1287,6 +1466,20 @@ class Store {
       }
       if (l.mode === 'veins' && l.points) l.points = l.points.map((q) => ({ x: q.x * kx, y: q.y * ky }));
       if (l.mode === 'flow' && l.swirl) l.swirl.center = { x: l.swirl.center.x * kx, y: l.swirl.center.y * ky };
+      // Source guillochée du Chemin (R-036) : comme un masque de gravure.
+      if (l.mode === 'path' && l.source?.type === 'guilloche') {
+        const src = l.source;
+        const g = maskGeometry(src.mask);
+        const m = g && toMask(scaleGeometry(g, kx, ky, k, all));
+        if (m) src.mask = m;
+        if (src.center) src.center = { x: src.center.x * kx, y: src.center.y * ky };
+        if (all) {
+          const w = src.generator as unknown as Record<string, unknown>;
+          for (const key of ['spacing', 'amplitude', 'wavelength', 'radius', 'harmonic', 'pitch', 'shrink']) {
+            if (typeof w[key] === 'number') w[key] = r(w[key]);
+          }
+        }
+      }
       if (l.mode === 'path') {
         l.paths = l.paths.map((c) => {
           const g = scaleGeometry(curveGeometry(c), kx, ky, k, all) as Extract<CtrlGeometry, { type: 'curve' }>;

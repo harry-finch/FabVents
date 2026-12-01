@@ -9,6 +9,9 @@
   import ShapeGlyph from './ShapeGlyph.svelte';
   import LayoutPicker from './LayoutPicker.svelte';
   import EngravingSection from './EngravingSection.svelte';
+  import GeneratorPicker from './GeneratorPicker.svelte';
+  import GeneratorFields from './GeneratorFields.svelte';
+  import EngravePresets from './EngravePresets.svelte';
   import { Dices, PenTool, Spline, Upload, Ban, Triangle, Crosshair, Image } from '@lucide/svelte';
   import { pickImage, pickOutline } from '../lib/files';
   import { toCustom } from '../lib/shapes';
@@ -16,7 +19,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type TruchetTile, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type FlowLayout, type Vec2, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type TruchetTile, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type FlowLayout, type Vec2, type GridPattern, type MeshCell, type PathSourceType, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
@@ -188,6 +191,36 @@
       if (auto) delete c.start;
       else c.start = Math.round((c.pitch / 2) * 100) / 100;
     }, 'layout.start');
+  }
+
+  // ---- Source guillochée du Chemin (R-036)
+
+  function setSourceGen(field: string, v: number | string) {
+    store.editPathSource((s) => {
+      (s.generator as unknown as Record<string, unknown>)[field] = v;
+    }, field);
+  }
+  /** Option du générateur (absente quand elle est fausse, comme dans le fichier). */
+  function setSourceFlag(field: 'golden' | 'counter', on: boolean) {
+    store.editPathSource((s) => {
+      const g = s.generator as unknown as Record<string, unknown>;
+      if (on) g[field] = true;
+      else delete g[field];
+    });
+  }
+  function setSourceCenter(axis: 'x' | 'y', v: number) {
+    store.editPathSource((s) => {
+      if (s.center) s.center = { ...s.center, [axis]: v };
+    }, `center.${axis}`);
+  }
+  function setSourceDial(field: 'outer' | 'inner' | 'cx' | 'cy', v: number) {
+    store.editPathSource((s) => {
+      const m = s.mask;
+      if (m.type !== 'dial') return;
+      if (field === 'cx') m.center = { ...m.center, x: v };
+      else if (field === 'cy') m.center = { ...m.center, y: v };
+      else m[field] = v;
+    }, `mask.${field}`);
   }
 
   function drawPath() {
@@ -667,13 +700,97 @@
       <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
       <NumField label={t('layout.cross')} hint={t('layout.crossHint')} kind="angle" field="layout.cross" value={l.cross} onchange={(v) => setL('cross', v)} />
     {:else if l.mode === 'path'}
+      {@const src = l.source ?? { type: 'drawn' as const }}
+      <p class="sub" use:tip={t('layout.source.hint')}>{t('layout.source.title')}</p>
+      <Segmented
+        label={t('layout.source.title')}
+        value={src.type}
+        options={[
+          { id: 'drawn', label: t('layout.source.drawn'), hint: t('layout.source.drawnHint') },
+          { id: 'guilloche', label: t('layout.source.guilloche'), hint: t('layout.source.guillocheHint') },
+          { id: 'layer', label: t('layout.source.layer'), hint: t('layout.source.layerHint') },
+        ]}
+        onchange={(v: PathSourceType) => void store.setPathSourceType(v)}
+      />
+      {#if src.type === 'guilloche'}
+        <GeneratorPicker current={src.generator.type} onpick={(g) => void store.applyPathGenerator('kind', g)} />
+        <div class="draw">
+          <EngravePresets onpick={(id) => void store.applyPathGenerator('preset', id)} />
+          <button class="btn roll" type="button" aria-label={t('engrave.random')} use:tip={t('layout.source.randomHint')} onclick={() => void store.applyPathGenerator('random', String(Math.floor(Math.random() * 100000)))}><Dices size={14} /></button>
+        </div>
+        {#if store.engraveSeeds[0] != null}
+          <NumField label={t('engrave.seed')} hint={t('engrave.seedHint')} kind="count" min={0} max={4294967295} value={store.engraveSeeds[0]} onchange={(v) => void store.applyPathGenerator('random', String(Math.round(v)))} />
+        {/if}
+        <GeneratorFields g={src.generator} f={(n) => `layout.source.${n}`} set={setSourceGen} flag={setSourceFlag} />
+      {:else if src.type === 'layer'}
+        {@const layers = store.engraveLayers}
+        {#if layers.length}
+          {#if layers.length > 1}
+            <p class="sub">{t('layout.source.layerPick')}</p>
+            <Segmented
+              label={t('layout.source.layerPick')}
+              grid={layers.length > 3}
+              value={String(src.layer)}
+              options={layers.map((x, k) => ({ id: String(x.id), label: t('engrave.layerName', { n: k + 1 }), hint: t(`engrave.generators.${x.generator.type}`) }))}
+              onchange={(v: string) => store.setPathLayer(Number(v))}
+            />
+          {/if}
+          {@const linked = layers.find((x) => x.id === src.layer)}
+          <p class="note">{linked ? t('layout.source.layerNote', { n: layers.indexOf(linked) + 1, generator: t(`engrave.generators.${linked.generator.type}`) }) : t('layout.source.layerMissing')}</p>
+        {:else}
+          <p class="note">{t('layout.source.layerMissing')}</p>
+        {/if}
+      {/if}
       {@render pitchMode()}
       {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
       <NumField label={t('layout.rows')} kind="count" field="layout.rows" min={1} max={50} value={l.rows} onchange={(v) => setL('rows', Math.round(v))} />
       {#if l.rows > 1}
         {@render pitch(true, t('layout.rowGap'), undefined, 'row_gap', l.row_gap)}
       {/if}
-      <button class="btn" type="button" onclick={drawPath}><Spline size={14} /> {l.paths.length ? t('layout.drawAnother') : t('layout.drawPath')}</button>
+      {#if src.type === 'guilloche'}
+        <Disclosure id="layout.source.mask" label={t('layout.source.maskCenter')}>
+          <p class="sub" use:tip={t('engrave.maskHint')}>{t('engrave.mask')}</p>
+          {#if src.mask.type === 'curve'}
+            <p class="note">{t('layout.source.curveMask', { n: src.mask.points.length })}</p>
+          {:else}
+            <Segmented
+              label={t('engrave.mask')}
+              value={src.mask.type}
+              options={[
+                { id: 'zone', label: t('engrave.masks.zone'), hint: t('engrave.masks.zoneHint') },
+                { id: 'dial', label: t('engrave.masks.dial'), hint: t('engrave.masks.dialHint') },
+              ]}
+              onchange={(v: 'zone' | 'dial') => store.setPathMask(v)}
+            />
+          {/if}
+          {#if src.mask.type === 'dial'}
+            {@const m = src.mask}
+            <NumField label={t('engrave.outer')} hint={t('engrave.outerHint')} field="layout.source.mask.outer" min={0} value={m.outer} onchange={(v) => setSourceDial('outer', v)} />
+            <NumField label={t('engrave.inner')} hint={t('engrave.innerHint')} field="layout.source.mask.inner" min={0} value={m.inner} onchange={(v) => setSourceDial('inner', v)} />
+            <NumField label={t('layout.source.dialX')} value={m.center.x} onchange={(v) => setSourceDial('cx', v)} />
+            <NumField label={t('layout.source.dialY')} value={m.center.y} onchange={(v) => setSourceDial('cy', v)} />
+          {/if}
+          <p class="sub" use:tip={t('engrave.centerHint')}>{t('engrave.centerTitle')}</p>
+          <Segmented
+            label={t('engrave.centerTitle')}
+            value={src.center ? 'point' : 'mask'}
+            options={[
+              { id: 'mask', label: t('engrave.centerMask'), hint: t('engrave.centerMaskHint') },
+              { id: 'point', label: t('engrave.centerPoint'), hint: t('engrave.centerPointHint') },
+            ]}
+            onchange={(v: 'mask' | 'point') => void store.setPathCenter(v)}
+          />
+          {#if src.center}
+            <NumField label={t('ctrl.cx')} field="layout.source.center" value={src.center.x} onchange={(v) => setSourceCenter('x', v)} />
+            <NumField label={t('ctrl.cy')} field="layout.source.center" value={src.center.y} onchange={(v) => setSourceCenter('y', v)} />
+          {/if}
+        </Disclosure>
+      {/if}
+      {#if src.type === 'drawn'}
+        <button class="btn" type="button" onclick={drawPath}><Spline size={14} /> {l.paths.length ? t('layout.drawAnother') : t('layout.drawPath')}</button>
+      {:else}
+        <button class="btn" type="button" use:tip={t('layout.source.convertHint')} onclick={() => void store.convertPaths()}><Spline size={14} /> {t('layout.source.convert')}</button>
+      {/if}
     {:else if l.mode === 'contour'}
       {@render pitchMode()}
       {@render pitch(true, t('layout.contour.pitch'), t('layout.contour.pitchHint'), 'pitch', l.pitch)}
@@ -1118,6 +1235,19 @@
 
   .import {
     align-self: flex-start;
+  }
+
+  .draw {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s2);
+  }
+
+  .roll {
+    justify-content: center;
+    white-space: nowrap;
+    width: var(--control-h);
+    padding: 0;
   }
 
   .sub {

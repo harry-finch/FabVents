@@ -7,7 +7,7 @@ use crate::issue::Issue;
 use crate::noise::MAX_OCTAVES;
 use crate::project::{
     Curve, CustomShape, FeatureShape, Geometry, GridPattern, Influence, LayerRole, Layout, Outline,
-    PitchMode, Project, ShapeKind, SpiralKind, SpiralSpacing, Symmetry, Zone,
+    PathSource, PitchMode, Project, ShapeKind, SpiralKind, SpiralSpacing, Symmetry, Zone,
 };
 use crate::raster::Luma;
 
@@ -342,8 +342,13 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             if !(1..=MAX_PATH_ROWS).contains(&l.rows) {
                 out.push(Issue::error("value.out_of_range", "layout.rows").value(l.rows as f64));
             }
-            for (i, c) in l.paths.iter().enumerate() {
-                curve(c, &format!("layout.paths.{i}"), &mut out);
+            if l.source == PathSource::Drawn {
+                for (i, c) in l.paths.iter().enumerate() {
+                    curve(c, &format!("layout.paths.{i}"), &mut out);
+                }
+            } else {
+                // Source guillochée (R-036) : ses réglages, ou le calque lié.
+                out.extend(crate::engrave::source::validate(&l.source, &p.engraving));
             }
         }
     }
