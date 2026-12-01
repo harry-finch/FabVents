@@ -624,6 +624,16 @@ export interface Influence {
   cull?: Cull;
   /** Répétition (contrôleurs géométriques) : dégradé périodique. */
   repeat?: Repeat;
+  /** Image : niveau de noir (0 à 255, 0 par défaut). */
+  black?: number;
+  /** Image : niveau de blanc (0 à 255, 255 par défaut). */
+  white?: number;
+  /** Image : gamma (> 0, 1 par défaut) ; luminance^(1/gamma). */
+  gamma?: number;
+  /** Image : seuil (0 à 255, 0 = désactivé). */
+  threshold?: number;
+  /** Image : mode Contours, épaisseur de la bande d'un contour (mm). */
+  edges?: { width: number };
 }
 
 export type Wave = 'sine' | 'triangle' | 'square' | 'saw';

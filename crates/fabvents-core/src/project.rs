@@ -1847,6 +1847,46 @@ pub struct Influence {
     /// pour une image ou un bruit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeat: Option<Repeat>,
+    /// Image : niveau de noir de référence (0 à 255) ; les pixels plus
+    /// sombres deviennent noirs, la plage noir → blanc est étalée.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub black: f64,
+    /// Image : niveau de blanc de référence (0 à 255, plus grand que le noir).
+    #[serde(default = "two_fifty_five", skip_serializing_if = "is_two_fifty_five")]
+    pub white: f64,
+    /// Image : gamma (> 0, 1 = luminance telle quelle) ; la luminance
+    /// devient `l^(1/gamma)` : plus grand éclaircit les tons moyens.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub gamma: f64,
+    /// Image : seuil (0 à 255, 0 = désactivé) ; la luminance (ou la force
+    /// des contours) ne prend plus que deux valeurs, de part et d'autre.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub threshold: f64,
+    /// Image : mode Contours ; le poids vient de la force des contours de
+    /// l'image et non de sa luminance (voir `raster::Luma::edges`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edges: Option<Edges>,
+}
+
+/// Mode Contours d'une image : force des contours (gradient de Sobel après
+/// un léger flou), étendue de part et d'autre du contour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Edges {
+    /// Épaisseur de la bande d'influence d'un contour franc (mm, ≥ 0) :
+    /// le poids décroît jusqu'à 0 à `width / 2` de part et d'autre.
+    pub width: f64,
+}
+
+impl Influence {
+    /// Réglages de l'image (niveaux, gamma, seuil, contours) à leur valeur
+    /// neutre : la luminance telle quelle.
+    pub fn image_is_neutral(&self) -> bool {
+        self.black == 0.0
+            && self.white == 255.0
+            && self.gamma == 1.0
+            && self.threshold == 0.0
+            && self.edges.is_none()
+    }
 }
 
 /// Répétition d'une influence : le poids devient
@@ -1892,6 +1932,11 @@ impl Influence {
             step: 0.0,
             cull: None,
             repeat: None,
+            black: 0.0,
+            white: 255.0,
+            gamma: 1.0,
+            threshold: 0.0,
+            edges: None,
         }
     }
 }
@@ -1943,6 +1988,14 @@ fn is_one(v: &f64) -> bool {
 
 fn one() -> f64 {
     1.0
+}
+
+fn two_fifty_five() -> f64 {
+    255.0
+}
+
+fn is_two_fifty_five(v: &f64) -> bool {
+    *v == 255.0
 }
 
 fn ninety() -> f64 {
@@ -2355,6 +2408,34 @@ mod tests {
         );
         let g: Grid = serde_json::from_str(r#"{"alternate":{"mode":"checker"}}"#).unwrap();
         assert_eq!(g.alternate, Some(Alternate::default()));
+    }
+
+    /// Réglages de l'image (R-027) : absents d'un projet v5, lus à leur
+    /// valeur neutre, jamais écrits tant qu'ils y restent ; aller-retour.
+    #[test]
+    fn image_adjustments_default_and_roundtrip() {
+        let v5 = r#"{"format":"fabvents.project","version":5,"name":"","plate":{"outline":"rectangle","width":100.0,"height":80.0,"corner_radius":0.0,"thickness":3.0,"margin":4.0},"layout":{"mode":"grid","pattern":"hexagonal","pitch_x":8.0,"pitch_y":8.0,"angle":0.0,"offset_x":0.0,"offset_y":0.0,"row_twist":0.0,"col_twist":0.0},"shape":{"kind":{"type":"circle"},"size":5.0,"rotation":0.0},"edge":"whole","fabrication":{"min_size":0.5,"min_bridge":1.0},"controllers":[{"id":1,"geometry":{"type":"image","at":{"x":0.0,"y":0.0},"width":100.0,"height":80.0,"raster":{"width":2,"height":1,"luma":"AP8="}},"size":{"reach":1.0,"target":7.0,"hard_edge":false,"contrast":1.5}}]}"#;
+        let p = Project::from_json(v5).unwrap();
+        let i = p.controllers[0].size.as_ref().unwrap();
+        assert!(i.image_is_neutral());
+        assert_eq!(
+            (i.black, i.white, i.gamma, i.threshold),
+            (0.0, 255.0, 1.0, 0.0)
+        );
+        let json = p.to_json();
+        for k in ["black", "white", "gamma", "threshold", "edges"] {
+            assert!(!json.contains(k), "{k}");
+        }
+        let mut q = p.clone();
+        let i = q.controllers[0].size.as_mut().unwrap();
+        i.black = 20.0;
+        i.white = 230.0;
+        i.gamma = 1.8;
+        i.threshold = 128.0;
+        i.edges = Some(Edges { width: 2.5 });
+        let json = q.to_json();
+        assert!(json.contains(r#""edges":{"width":2.5}"#), "{json}");
+        assert_eq!(Project::from_json(&json).unwrap(), q);
     }
 
     #[test]

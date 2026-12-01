@@ -113,13 +113,16 @@
     colors = Object.fromEntries(TOKENS.map((k) => [k, cs.getPropertyValue(`--${k}`).trim()]));
   }
 
-  // ---- Aperçu du bruit sélectionné : niveaux calculés par le moteur,
-  // rendus entre deux jetons du thème (sans influence → valeur cible).
+  // ---- Aperçu du bruit ou de l'image sélectionnés : niveaux calculés par
+  // le moteur (image traitée : niveaux, gamma, seuil, contours), rendus
+  // entre deux jetons du thème (sans influence → valeur cible).
 
   /** Plus grand côté de l'aperçu (échantillons). */
   const PREVIEW_SIDE = 240;
-  let noiseView = $state.raw<{ id: number; key: string; img: HTMLCanvasElement } | null>(null);
-  let noiseSeq = 0;
+  /** Rectangle couvert par l'aperçu (mm, coin bas gauche). */
+  type Rect = { x: number; y: number; w: number; h: number };
+  let fieldView = $state.raw<{ id: number; key: string; img: HTMLCanvasElement; rect: Rect } | null>(null);
+  let fieldSeq = 0;
 
   /** Composantes RVB d'une couleur CSS (jeton), par un canevas d'un pixel. */
   function rgbOf(color: string): [number, number, number] {
@@ -137,21 +140,29 @@
     const c = store.selectedController;
     const ch = store.channel;
     const ext = store.plateExtent();
-    if (!c || c.geometry.type !== 'noise' || !ch || !c[ch] || !(ext.x > 0 && ext.y > 0)) {
-      noiseView = null;
+    const g = c?.geometry;
+    if (!c || !g || !isField(g) || !ch || !c[ch] || !(ext.x > 0 && ext.y > 0)) {
+      fieldView = null;
       return;
     }
     const snap = $state.snapshot(c) as Controller;
-    const key = JSON.stringify([snap.geometry, snap[ch], ch, ext, theme.applied]);
-    if (untrack(() => noiseView?.key) === key) return;
-    const k = PREVIEW_SIDE / Math.max(ext.x, ext.y);
-    const cols = Math.max(1, Math.round(ext.x * k));
-    const rows = Math.max(1, Math.round(ext.y * k));
-    const seq = ++noiseSeq;
+    const rect: Rect = g.type === 'image' ? { x: g.at.x, y: g.at.y, w: g.width, h: g.height } : { x: 0, y: 0, w: ext.x, h: ext.y };
+    if (!(rect.w > 0 && rect.h > 0)) {
+      fieldView = null;
+      return;
+    }
+    const key = JSON.stringify([snap.geometry, snap[ch], ch, rect, theme.applied]);
+    if (untrack(() => fieldView?.key) === key) return;
+    // Une image garde ses proportions et au plus un échantillon par pixel.
+    const side = g.type === 'image' ? Math.min(PREVIEW_SIDE, Math.max(g.raster.width, g.raster.height) * 2) : PREVIEW_SIDE;
+    const k = side / Math.max(rect.w, rect.h);
+    const cols = Math.max(1, Math.round(rect.w * k));
+    const rows = Math.max(1, Math.round(rect.h * k));
+    const seq = ++fieldSeq;
     store
-      .controllerPreview(snap, ch, cols, rows)
+      .controllerPreview(snap, ch, cols, rows, rect)
       .then((levels) => {
-        if (seq !== noiseSeq || levels.length !== cols * rows) return;
+        if (seq !== fieldSeq || levels.length !== cols * rows) return;
         const cs = getComputedStyle(document.documentElement);
         const lo = rgbOf(cs.getPropertyValue('--noise-low').trim());
         const hi = rgbOf(cs.getPropertyValue('--noise-high').trim());
@@ -161,12 +172,12 @@
         const ctx = img.getContext('2d')!;
         const data = ctx.createImageData(cols, rows);
         for (let i = 0; i < levels.length; i++) {
-          const w = levels[i];
+          const w = Number.isFinite(levels[i]) ? levels[i] : 0;
           for (let j = 0; j < 3; j++) data.data[4 * i + j] = lo[j] + (hi[j] - lo[j]) * w;
           data.data[4 * i + 3] = 255;
         }
         ctx.putImageData(data, 0, 0);
-        noiseView = { id: snap.id, key, img };
+        fieldView = { id: snap.id, key, img, rect };
       })
       .catch(() => {});
   });
@@ -218,8 +229,8 @@
     ruler: { a: Vec2; b: Vec2 } | null;
     units: 'mm' | 'in';
     extent: Vec2;
-    /** Aperçu du bruit sélectionné (le précédent reste affiché pendant le calcul du suivant). */
-    noise: HTMLCanvasElement | null;
+    /** Aperçu du bruit ou de l'image traitée du contrôleur sélectionné (le précédent reste affiché pendant le calcul du suivant). */
+    field: { id: number; img: HTMLCanvasElement; rect: { x: number; y: number; w: number; h: number } } | null;
     /** Crêtes de la répétition du contrôleur sélectionné (`x, y…`, polylignes séparées par NaN). */
     crests: Float64Array | null;
     /** Centre du tourbillon (lignes fluides autour d'un centre), toujours déplaçable. */
@@ -247,7 +258,7 @@
       ruler: ruler ? { a: { ...ruler.a }, b: { ...ruler.b } } : null,
       units: store.units,
       extent: store.plateExtent(),
-      noise: noiseView && store.selection?.kind === 'ctrl' && noiseView.id === store.selection.id ? noiseView.img : null,
+      field: fieldView && store.selection?.kind === 'ctrl' && fieldView.id === store.selection.id ? fieldView : null,
       crests: crestView && store.selection?.kind === 'ctrl' && crestView.id === store.selection.id ? crestView.pts : null,
       swirl: swirlCenter() ? { ...swirlCenter()! } : null,
       swirlActive: swirlHover || swirlDrag,
@@ -295,8 +306,10 @@
       ctx.stroke();
     }
 
-    // Bruit du contrôleur sélectionné, sur la plaque, sous les perforations.
-    if (f && scene.noise && f.outline.length >= 6) {
+    // Bruit ou image traitée du contrôleur sélectionné, sur la plaque,
+    // sous les perforations (à la place de l'image brute).
+    const fv = scene.field;
+    if (f && fv && f.outline.length >= 6) {
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(X(f.outline[0]), Y(f.outline[1]));
@@ -304,7 +317,7 @@
       ctx.closePath();
       ctx.clip();
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(scene.noise, X(0), Y(scene.extent.y), scene.extent.x * s, scene.extent.y * s);
+      ctx.drawImage(fv.img, X(fv.rect.x), Y(fv.rect.y + fv.rect.h), fv.rect.w * s, fv.rect.h * s);
       ctx.restore();
     }
 
@@ -312,6 +325,7 @@
     for (const it of scene.items) {
       const g = it.geometry;
       if (g.type !== 'image') continue;
+      if (fv && it.key.kind === 'ctrl' && it.key.id === fv.id) continue;
       const img = rasterCanvas(g.raster);
       if (!img) continue;
       const tl = toScreen({ x: g.at.x, y: g.at.y + g.height });

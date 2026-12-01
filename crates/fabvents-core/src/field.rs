@@ -2,7 +2,9 @@
 //!
 //! Chaque contrôleur donne un poids `w ∈ [0, 1]` : 1 sur le contrôleur, 0 à
 //! sa portée, transition *smoothstep* (ou seuil franc) ; pour une image, la
-//! luminance (sombre = 1, avec inversion et contraste) ; pour un bruit, sa
+//! luminance réglée (niveaux, gamma, seuil, voir `raster`), sombre = 1,
+//! ou en mode Contours la force des contours (contour le plus fort = 1,
+//! calculée une fois à la préparation), puis inversion et contraste ; pour un bruit, sa
 //! valeur (maxima = 1, avec inversion et contraste, voir `noise`). Les
 //! contrôleurs d'un canal se mélangent ainsi :
 //!
@@ -29,7 +31,7 @@ use crate::curve::{flatten, Polyline};
 use crate::geom::{Vec2, DEG};
 use crate::noise::Noise;
 use crate::project::{Channel, Controller, CullMode, Geometry, Influence, Repeat, Side, Wave};
-use crate::raster::Luma;
+use crate::raster::{threshold, Luma, Tone};
 use crate::rng::hash_unit;
 use std::f64::consts::TAU;
 
@@ -48,8 +50,27 @@ enum Form {
         width: f64,
         height: f64,
         luma: Option<Luma>,
+        /// Force des contours, une par réglage (niveaux, gamma, épaisseur)
+        /// des influences en mode Contours, calculée à la préparation.
+        edges: Vec<(EdgeKey, Luma)>,
     },
     Noise(Noise),
+}
+
+/// Réglages dont dépend la force des contours d'une image.
+#[derive(Clone, Copy, PartialEq)]
+struct EdgeKey {
+    tone: Tone,
+    spread: f64,
+}
+
+impl EdgeKey {
+    fn of(inf: &Influence) -> Option<Self> {
+        inf.edges.as_ref().map(|e| Self {
+            tone: Tone::of(inf),
+            spread: e.width,
+        })
+    }
 }
 
 /// Un contrôleur prêt à être évalué (tracés aplatis, image décodée).
@@ -107,12 +128,32 @@ impl<'a> Source<'a> {
                 width,
                 height,
                 raster,
-            } => Form::Image {
-                at: *at,
-                width: *width,
-                height: *height,
-                luma: Luma::decode(raster),
-            },
+            } => {
+                let luma = Luma::decode(raster);
+                let mut edges: Vec<(EdgeKey, Luma)> = Vec::new();
+                if let Some(l) = &luma {
+                    for ch in [
+                        Channel::Size,
+                        Channel::Spacing,
+                        Channel::Angle,
+                        Channel::Morph,
+                    ] {
+                        let Some(key) = ctrl.influence(ch).and_then(EdgeKey::of) else {
+                            continue;
+                        };
+                        if !edges.iter().any(|(k, _)| *k == key) {
+                            edges.push((key, l.edges(&key.tone, *width, *height, key.spread)));
+                        }
+                    }
+                }
+                Form::Image {
+                    at: *at,
+                    width: *width,
+                    height: *height,
+                    luma,
+                    edges,
+                }
+            }
             Geometry::Noise {
                 scale,
                 octaves,
@@ -165,15 +206,43 @@ impl<'a> Source<'a> {
             width,
             height,
             luma,
+            edges,
         } = &self.form
         {
-            let Some(l) = luma
-                .as_ref()
-                .and_then(|l| l.sample(*at, *width, *height, p))
-            else {
+            let Some(img) = luma else {
                 return (0.0, 1.0);
             };
-            let dark = if inf.invert { l } else { 1.0 - l };
+            let tone = if let Some(key) = EdgeKey::of(inf) {
+                // Mode Contours : force des contours (1 = le plus fort).
+                let computed;
+                let map = match edges.iter().find(|(k, _)| *k == key) {
+                    Some((_, m)) => m,
+                    None => {
+                        computed = img.edges(&key.tone, *width, *height, key.spread);
+                        &computed
+                    }
+                };
+                let Some(e) = map.sample(*at, *width, *height, p) else {
+                    return (0.0, 1.0);
+                };
+                let e = threshold(e, inf.threshold);
+                if inf.invert {
+                    1.0 - e
+                } else {
+                    e
+                }
+            } else {
+                let Some(l) = img.sample(*at, *width, *height, p) else {
+                    return (0.0, 1.0);
+                };
+                let l = threshold(Tone::of(inf).adjust(l), inf.threshold);
+                if inf.invert {
+                    l
+                } else {
+                    1.0 - l
+                }
+            };
+            let dark = tone;
             let w = ((dark - 0.5) * inf.contrast + 0.5).clamp(0.0, 1.0);
             let w = if inf.hard_edge {
                 f64::from(u8::from(w >= 0.5))
@@ -740,6 +809,172 @@ mod tests {
         let mut inv = c;
         inv.size.as_mut().unwrap().invert = true;
         assert!((value(&[inv], Channel::Size, 4.0, Vec2::new(18.0, 5.0)) - 8.0).abs() < 1e-9);
+    }
+
+    /// Image `n × n` px posée sur `n × n` mm, de luminance `f(x, y)` (mm,
+    /// centre du pixel, y vers le haut) sur un canal Taille 4 → 8.
+    fn image_of(n: usize, f: impl Fn(f64, f64) -> f64, inf: Influence) -> Controller {
+        let mut px = Vec::with_capacity(n * n);
+        for row in 0..n {
+            for col in 0..n {
+                let (x, y) = (col as f64 + 0.5, n as f64 - row as f64 - 0.5);
+                px.push((f(x, y).clamp(0.0, 1.0) * 255.0).round() as u8);
+            }
+        }
+        Controller {
+            size: Some(inf),
+            ..Controller::new(
+                1,
+                Geometry::Image {
+                    at: Vec2::ZERO,
+                    width: n as f64,
+                    height: n as f64,
+                    raster: Raster {
+                        width: n as u32,
+                        height: n as u32,
+                        luma: crate::raster::base64_encode(&px),
+                    },
+                },
+            )
+        }
+    }
+
+    #[test]
+    fn levels_and_gamma_reshape_the_luminance() {
+        // Dégradé horizontal 0 → 1 sur 64 mm.
+        let ramp = |x: f64, _| x / 64.0;
+        let base = Influence::new(1.0, 8.0);
+        let w = |inf: Influence, x: f64| {
+            let c = image_of(64, ramp, inf);
+            let src = Source::new(&c);
+            src.weight(c.size.as_ref().unwrap(), Vec2::new(x, 10.0)).0
+        };
+        // Niveaux 64 → 192 : tout ce qui est plus sombre que 64 atteint la
+        // cible, plus clair que 192 garde la base, le milieu reste au milieu.
+        let lv = Influence {
+            black: 64.0,
+            white: 192.0,
+            ..base.clone()
+        };
+        assert_eq!(w(lv.clone(), 8.0), 1.0);
+        assert_eq!(w(lv.clone(), 56.0), 0.0);
+        assert!((w(lv.clone(), 32.0) - 0.5).abs() < 0.02);
+        assert!((w(base.clone(), 16.0) - 0.75).abs() < 0.02);
+        // Gamma 2 : l^(1/2), les tons moyens s'éclaircissent.
+        let g = Influence {
+            gamma: 2.0,
+            ..base.clone()
+        };
+        assert!((w(g, 16.0) - 0.5).abs() < 0.02);
+    }
+
+    /// Seuil 128 : deux valeurs seulement, de part et d'autre du gris moyen.
+    #[test]
+    fn threshold_gives_two_values() {
+        let inf = Influence {
+            threshold: 128.0,
+            ..Influence::new(1.0, 8.0)
+        };
+        let c = image_of(64, |x, y| (x + y) / 128.0, inf);
+        let cs = [c];
+        let mut seen: Vec<f64> = Vec::new();
+        for i in 0..80 {
+            for j in 0..80 {
+                let v = value(
+                    &cs,
+                    Channel::Size,
+                    4.0,
+                    Vec2::new(i as f64 - 8.0, j as f64 - 8.0),
+                );
+                if !seen.contains(&v) {
+                    seen.push(v);
+                }
+            }
+        }
+        seen.sort_by(f64::total_cmp);
+        assert_eq!(seen, [4.0, 8.0]);
+        // Sombre (bas gauche) : la cible ; clair (haut droit) : la base.
+        assert_eq!(value(&cs, Channel::Size, 4.0, Vec2::new(5.0, 5.0)), 8.0);
+        assert_eq!(value(&cs, Channel::Size, 4.0, Vec2::new(60.0, 60.0)), 4.0);
+    }
+
+    /// Mode Contours sur un disque noir (rayon 20 mm) sur fond blanc : poids
+    /// maximal sur le cercle, nul au centre et loin du disque.
+    #[test]
+    fn edges_peak_on_the_outline_of_a_disk() {
+        let (c0, r0) = (Vec2::new(32.0, 32.0), 20.0);
+        let disk = |x: f64, y: f64| (Vec2::new(x, y).distance(c0) - r0 + 0.5).clamp(0.0, 1.0);
+        for width in [0.0, 2.0, 6.0] {
+            let inf = Influence {
+                edges: Some(crate::project::Edges { width }),
+                ..Influence::new(1.0, 8.0)
+            };
+            let c = image_of(64, disk, inf.clone());
+            let src = Source::new(&c);
+            let w = |p: Vec2| src.weight(&inf, p).0;
+            assert_eq!(w(c0), 0.0, "{width}");
+            assert_eq!(w(Vec2::new(2.0, 2.0)), 0.0, "{width}");
+            assert_eq!(
+                w(c0 + Vec2::new(20.0 + width / 2.0 + 4.0, 0.0)),
+                0.0,
+                "{width}"
+            );
+            assert_eq!(
+                w(c0 + Vec2::new(0.0, -(20.0 - width / 2.0 - 4.0))),
+                0.0,
+                "{width}"
+            );
+            // Le long de chaque rayon, le plus fort poids est sur le cercle.
+            let mut top = 0.0f64;
+            for k in 0..16 {
+                let dir = Vec2::from_angle(TAU * k as f64 / 16.0);
+                let (mut best, mut at) = (0.0, 0.0);
+                for s in 0..=300 {
+                    let r = s as f64 * 0.1;
+                    let v = w(c0 + dir * r);
+                    if v > best {
+                        (best, at) = (v, r);
+                    }
+                }
+                assert!((at - r0).abs() <= 1.0, "{width} {k} : {at}");
+                assert!(best > 0.75, "{width} {k} : {best}");
+                top = top.max(best);
+            }
+            assert!(top > 0.95, "{width} : {top}");
+            // L'épaisseur élargit la bande : à 2 mm du cercle, presque rien
+            // sans épaisseur (flou et Sobel seuls), bien plus avec 6 mm.
+            let off = w(c0 + Vec2::new(r0 + 2.0, 0.0));
+            if width == 0.0 {
+                assert!(off < 0.2, "{off}");
+            }
+            if width == 6.0 {
+                assert!(off > 0.4, "{off}");
+            }
+        }
+    }
+
+    /// Contours inversés : le fond et l'intérieur atteignent la cible, le
+    /// contour garde la base ; le seuil s'applique à la force des contours.
+    #[test]
+    fn edges_can_be_inverted_and_thresholded() {
+        let c0 = Vec2::new(32.0, 32.0);
+        let disk = |x: f64, y: f64| (Vec2::new(x, y).distance(c0) - 20.0 + 0.5).clamp(0.0, 1.0);
+        let inf = Influence {
+            edges: Some(crate::project::Edges { width: 3.0 }),
+            invert: true,
+            threshold: 128.0,
+            ..Influence::new(1.0, 8.0)
+        };
+        let cs = [image_of(64, disk, inf)];
+        assert_eq!(value(&cs, Channel::Size, 4.0, c0), 8.0);
+        assert_eq!(
+            value(&cs, Channel::Size, 4.0, c0 + Vec2::new(20.0, 0.0)),
+            4.0
+        );
+        for i in 0..64 {
+            let v = value(&cs, Channel::Size, 4.0, Vec2::new(i as f64 + 0.3, 30.7));
+            assert!(v == 4.0 || v == 8.0, "{v}");
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@
   import NumField from './NumField.svelte';
   import Field from './Field.svelte';
   import Segmented from './Segmented.svelte';
+  import Disclosure from './Disclosure.svelte';
   import GeometryIcon from './GeometryIcon.svelte';
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
@@ -356,6 +357,35 @@
               />
               <button class="btn quiet icon" type="button" aria-label={t('ctrl.unifyTarget')} use:tip={t('ctrl.unifyTarget')} onclick={() => store.unify(ch, 'target', inf.target)}><Equal size={14} /></button>
             </div>
+            {#if image && !noise}
+              <p class="sub" use:tip={t('ctrl.image.sourceHint')}>{t('ctrl.image.source')}</p>
+              <Segmented
+                label={t('ctrl.image.source')}
+                value={inf.edges ? 'edges' : 'luma'}
+                options={[
+                  { id: 'luma', label: t('ctrl.image.luma'), hint: t('ctrl.image.lumaHint') },
+                  { id: 'edges', label: t('ctrl.image.edges'), hint: t('ctrl.image.edgesHint') },
+                ]}
+                onchange={(v: 'luma' | 'edges') => editInf(ch, (i) => (i.edges = v === 'edges' ? { width: 2 } : undefined), 'edges')}
+              />
+              {#if inf.edges}
+                <NumField
+                  label={t('ctrl.image.width')}
+                  hint={t('ctrl.image.widthHint')}
+                  min={0}
+                  field={`controllers.${ctrl.id}.${ch}.edges.width`}
+                  value={inf.edges.width}
+                  onchange={(v) =>
+                    editInf(
+                      ch,
+                      (i) => {
+                        if (i.edges) i.edges.width = v;
+                      },
+                      'edgesWidth',
+                    )}
+                />
+              {/if}
+            {/if}
             {#if image}
               <NumField
                 label={t('ctrl.contrast')}
@@ -390,8 +420,57 @@
                     editInf(ch, (i) => (i.hard_edge = on), 'hard');
                   }}
                 />
-                {image ? t('ctrl.threshold') : t('ctrl.hardEdge')}
+                {noise ? t('ctrl.threshold') : image ? t('ctrl.image.allOrNothing') : t('ctrl.hardEdge')}
               </label>
+            {/if}
+            {#if image && !noise}
+              {@const tuned = (inf.black ?? 0) !== 0 || (inf.white ?? 255) !== 255 || (inf.gamma ?? 1) !== 1 || (inf.threshold ?? 0) !== 0}
+              <Disclosure id="ctrl.image.adjust" label={tuned ? `${t('ctrl.image.adjust')} · ${t('ctrl.image.tuned')}` : t('ctrl.image.adjust')}>
+                <NumField
+                  label={t('ctrl.image.black')}
+                  hint={t('ctrl.image.levelsHint')}
+                  kind="plain"
+                  decimals={0}
+                  min={0}
+                  max={255}
+                  field={`controllers.${ctrl.id}.${ch}.black`}
+                  value={inf.black ?? 0}
+                  onchange={(v) => editInf(ch, (i) => (i.black = v || undefined), 'black')}
+                />
+                <NumField
+                  label={t('ctrl.image.white')}
+                  hint={t('ctrl.image.levelsHint')}
+                  kind="plain"
+                  decimals={0}
+                  min={0}
+                  max={255}
+                  field={`controllers.${ctrl.id}.${ch}.white`}
+                  value={inf.white ?? 255}
+                  onchange={(v) => editInf(ch, (i) => (i.white = v === 255 ? undefined : v), 'white')}
+                />
+                <NumField
+                  label={t('ctrl.image.gamma')}
+                  hint={t('ctrl.image.gammaHint')}
+                  kind="plain"
+                  step={0.1}
+                  decimals={2}
+                  min={0}
+                  field={`controllers.${ctrl.id}.${ch}.gamma`}
+                  value={inf.gamma ?? 1}
+                  onchange={(v) => editInf(ch, (i) => (i.gamma = v === 1 ? undefined : v), 'gamma')}
+                />
+                <NumField
+                  label={t('ctrl.image.threshold')}
+                  hint={inf.edges ? t('ctrl.image.thresholdEdgesHint') : t('ctrl.image.thresholdHint')}
+                  kind="plain"
+                  decimals={0}
+                  min={0}
+                  max={255}
+                  field={`controllers.${ctrl.id}.${ch}.threshold`}
+                  value={inf.threshold ?? 0}
+                  onchange={(v) => editInf(ch, (i) => (i.threshold = v || undefined), 'threshold')}
+                />
+              </Disclosure>
             {/if}
             {#if !image}
               <label class="check" use:tip={t('ctrl.repeat.hint')}>

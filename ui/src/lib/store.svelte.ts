@@ -616,10 +616,11 @@ class Store {
     this.addItem({ type: 'noise', scale, octaves: 3, seed });
   }
 
-  /** Aperçu d'un contrôleur sans portée (bruit) sur un canal, sur toute la plaque. */
-  controllerPreview(c: Controller, ch: Channel, cols: number, rows: number): Promise<Float32Array> {
+  /** Aperçu d’un contrôleur sans portée (bruit, image traitée) sur un canal : sur toute la plaque, ou sur le rectangle `rect` (mm). */
+  controllerPreview(c: Controller, ch: Channel, cols: number, rows: number, rect?: { x: number; y: number; w: number; h: number }): Promise<Float32Array> {
     const ext = this.plateExtent();
-    return this.engine.controllerPreview(JSON.stringify(c), ch, ext.x, ext.y, cols, rows);
+    const r = rect ?? { x: 0, y: 0, w: ext.x, h: ext.y };
+    return this.engine.controllerPreview(JSON.stringify(c), ch, r.x, r.y, r.w, r.h, cols, rows);
   }
 
   /** Crêtes de la répétition d'un contrôleur sur un canal, sur toute la plaque (`x, y…`, polylignes séparées par NaN). */

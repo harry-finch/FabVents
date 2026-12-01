@@ -12,7 +12,7 @@ type Request =
   | { kind: 'template'; id: number; size: number }
   | { kind: 'import-shape'; id: number; text: string }
   | { kind: 'preview'; id: number; shape: string }
-  | { kind: 'controller-preview'; id: number; controller: string; channel: string; width: number; height: number; cols: number; rows: number }
+  | { kind: 'controller-preview'; id: number; controller: string; channel: string; x: number; y: number; width: number; height: number; cols: number; rows: number }
   | { kind: 'controller-crests'; id: number; controller: string; channel: string; width: number; height: number; cols: number; rows: number }
   | { kind: 'solve'; id: number; project: string; target: number; param: string };
 
@@ -81,7 +81,7 @@ onmessage = async (ev: MessageEvent<Request>) => {
     } else if (req.kind === 'preview') {
       post({ kind: 'result', id: req.id, ok: true, value: shape_preview(req.shape) });
     } else if (req.kind === 'controller-preview') {
-      const levels = controller_preview(req.controller, req.channel, 0, 0, req.width, req.height, req.cols, req.rows);
+      const levels = controller_preview(req.controller, req.channel, req.x, req.y, req.width, req.height, req.cols, req.rows);
       post({ kind: 'result', id: req.id, ok: true, value: levels }, [levels.buffer as ArrayBuffer]);
     } else if (req.kind === 'controller-crests') {
       const pts = controller_crests(req.controller, req.channel, 0, 0, req.width, req.height, req.cols, req.rows);

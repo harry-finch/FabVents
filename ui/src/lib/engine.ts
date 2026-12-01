@@ -109,8 +109,8 @@ export class EngineClient {
   }
 
   /** Aperçu d'un contrôleur sans portée (niveaux 0 à 1, ligne du haut d'abord) sur la plaque. */
-  controllerPreview(controller: string, channel: string, width: number, height: number, cols: number, rows: number): Promise<Float32Array> {
-    return this.#call<Float32Array>({ kind: 'controller-preview', controller, channel, width, height, cols, rows });
+  controllerPreview(controller: string, channel: string, x: number, y: number, width: number, height: number, cols: number, rows: number): Promise<Float32Array> {
+    return this.#call<Float32Array>({ kind: 'controller-preview', controller, channel, x, y, width, height, cols, rows });
   }
 
   /** Crêtes de la répétition d'un contrôleur sur la plaque (`x, y…`, polylignes séparées par NaN). */

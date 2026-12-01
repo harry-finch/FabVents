@@ -48,7 +48,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Turbulence, ondulation et direction autour d'un centre pour les lignes fluides, avec un semis qui comble les zones vides.
 16. **[R-026 Voronoï étiré](roadmap/items/R-026-voronoi-etire.md)** · En cours · jalon v1.3
    Cellules de Voronoï allongées dans une direction (bois, écorce), nervure exacte conservée.
-17. **[R-027 Image : gamma, seuil, niveaux et contours](roadmap/items/R-027-image-gamma-seuil-niveaux-et-contours.md)** · Spécifiée · jalon v1.3
+17. **[R-027 Image : gamma, seuil, niveaux et contours](roadmap/items/R-027-image-gamma-seuil-niveaux-et-contours.md)** · En cours · jalon v1.3
    Réglages de l'image pour des logos lisibles, et mode Contours où la force des bords pilote un canal.
 18. **[R-032 Aperçu en situation sur photo](roadmap/items/R-032-apercu-en-situation-sur-photo.md)** · Spécifiée · jalon v1.3
    Poser la plaque en perspective sur la photo d'un mur ou d'un meuble, avec la matière, le fond ou un rétroéclairage, et exporter l'image.

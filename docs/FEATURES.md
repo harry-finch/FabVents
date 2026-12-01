@@ -44,7 +44,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | FLD-07 | Canal Espacement (densité) | v0.2 | fait |
 | FLD-08 | Courbe / polyligne ouverte ou fermée, congés aux nœuds | v0.2 | fait |
 | FLD-09 | Conversion d'un tracé fermé en cercle, ellipse, polygone régulier ; saisie aux cotes (inspecteur) | v0.2 | fait |
-| FLD-10 | Image (halftone) sur n'importe quel canal, inverser, contraste | v0.2 | fait |
+| FLD-10 | Image (halftone) sur n'importe quel canal, inverser, contraste. v1.3 : **niveaux** (noir et blanc de référence, 0 à 255), **gamma**, **seuil** (0 : désactivé, sinon deux valeurs du canal seulement), appliqués dans cet ordre avant l'inversion et le contraste ; mode **Contours** (force des contours : flou léger, gradient de Sobel, normalisée, étendue sur une épaisseur en mm ; calculée une fois par calcul) sur n'importe quel canal, par exemple le canal Forme pour changer la forme des trous le long du contour d'un logo ([exemple](exemples/logo-contour.md)) ; aperçu de l'image traitée quand le contrôleur est sélectionné ; réglages au neutre : géométrie identique au micron ; valeurs hors domaine → erreur, réglages sur un autre contrôleur → avertissement (ADR-0006) | v0.2, v1.3 | fait |
 | FLD-11 | Unifier la portée / la valeur cible d'un canal | v0.2 | fait |
 | FLD-12 | Remplir l'intérieur d'une courbe fermée | v0.2 | fait |
 | FLD-13 | Côté unique, extension infinie des extrémités | v0.2 | fait |

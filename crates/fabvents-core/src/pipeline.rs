@@ -2381,6 +2381,213 @@ mod reference_set {
         }
     }
 
+    /// Image de référence 48 × 32 px : dégradé de gauche à droite, disque
+    /// sombre, barre claire.
+    pub fn reference_raster() -> Raster {
+        let (w, h) = (48usize, 32usize);
+        let mut px = Vec::with_capacity(w * h);
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = (x as f64 - 30.0, y as f64 - 16.0);
+                let v = if dx * dx + dy * dy <= 81.0 {
+                    20
+                } else if (4..8).contains(&y) && (6..20).contains(&x) {
+                    245
+                } else {
+                    40 + (x * 190 / (w - 1)) as u8
+                };
+                px.push(v);
+            }
+        }
+        Raster {
+            width: w as u32,
+            height: h as u32,
+            luma: crate::raster::base64_encode(&px),
+        }
+    }
+
+    /// Contrôleurs Image tels qu'avant R-027 (luminance, contraste,
+    /// inversion, seuil franc) sur une grille et un semis aléatoire.
+    pub fn image_projects() -> Vec<(&'static str, Project)> {
+        let image = Geometry::Image {
+            at: Vec2::new(8.0, 6.0),
+            width: 104.0,
+            height: 69.0,
+            raster: reference_raster(),
+        };
+        let layouts = [
+            ("image_grid", Layout::Grid(Grid::default())),
+            ("image_random", Layout::Random(Random::default())),
+        ];
+        layouts
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, l))| {
+                let mut p = Project {
+                    layout: l,
+                    plate: Plate {
+                        width: 120.0,
+                        height: 80.0,
+                        margin: 4.0,
+                        ..Plate::default()
+                    },
+                    ..Project::default()
+                };
+                p.shape.size = 3.0;
+                p.shape.kind = ShapeKind::Slot { aspect: 0.5 };
+                let mut c = Controller::new(1, image.clone());
+                c.size = Some(Influence {
+                    contrast: 1.3,
+                    ..Influence::new(1.0, 5.0)
+                });
+                c.angle = Some(Influence {
+                    invert: true,
+                    hard_edge: i == 1,
+                    ..Influence::new(1.0, 45.0)
+                });
+                if i == 1 {
+                    c.spacing = Some(Influence::new(1.0, 7.0));
+                }
+                p.controllers.push(c);
+                (name, p)
+            })
+            .collect()
+    }
+
+    /// Empreintes calculées avant R-027 (code de l'image de la v1.0).
+    const IMAGE: [(&str, &str, usize); 2] = [
+        ("image_grid", "ab17e05a7e2eb693", 141),
+        ("image_random", "6be82b718c9b723e", 87),
+    ];
+
+    #[test]
+    fn image_geometry_is_unchanged() {
+        for ((name, p), (n, fp, holes)) in image_projects().into_iter().zip(IMAGE) {
+            assert_eq!(name, n);
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            assert!(!f.has_errors(), "{name} {:?}", f.issues);
+            assert_eq!(f.holes.len(), holes, "{name}");
+            assert_eq!(f.fingerprint(), fp, "{name}");
+        }
+    }
+
+    /// Réglages de l'image écrits à leur valeur neutre (gamma 1, seuil 0,
+    /// niveaux 0 et 255) : géométrie identique au micron.
+    #[test]
+    fn neutral_image_adjustments_keep_the_geometry() {
+        for ((name, p), (_, fp, holes)) in image_projects().into_iter().zip(IMAGE) {
+            let mut v: serde_json::Value = serde_json::from_str(&p.to_json()).unwrap();
+            for ch in ["size", "spacing", "angle"] {
+                if let Some(i) = v["controllers"][0][ch].as_object_mut() {
+                    i.insert("gamma".into(), 1.0.into());
+                    i.insert("threshold".into(), 0.0.into());
+                    i.insert("black".into(), 0.0.into());
+                    i.insert("white".into(), 255.0.into());
+                }
+            }
+            let q = Project::from_json(&v.to_string()).unwrap();
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&q);
+            assert_eq!(f.holes.len(), holes, "{name}");
+            assert_eq!(f.fingerprint(), fp, "{name}");
+        }
+    }
+
+    /// Seuil 128 sur le canal Taille : deux tailles seulement sur la plaque
+    /// (la base et la cible) ; les contrôles du projet passent.
+    #[test]
+    fn image_threshold_gives_two_sizes_on_the_plate() {
+        let (_, mut p) = image_projects().remove(0);
+        // L'image couvre toute la plaque.
+        if let Geometry::Image {
+            at, width, height, ..
+        } = &mut p.controllers[0].geometry
+        {
+            *at = Vec2::ZERO;
+            *width = 120.0;
+            *height = 80.0;
+        }
+        p.controllers[0].angle = None;
+        p.controllers[0].size.as_mut().unwrap().threshold = 128.0;
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(
+            f.issues
+                .iter()
+                .all(|i| i.severity != crate::issue::Severity::Error),
+            "{:?}",
+            f.issues
+        );
+        let mut sizes: Vec<f64> = f.holes.iter().map(|h| h.size).collect();
+        sizes.sort_by(f64::total_cmp);
+        sizes.dedup();
+        assert_eq!(sizes, [3.0, 5.0]);
+    }
+
+    /// Mode Contours sur le canal Forme d'une grille : les perforations
+    /// changent de forme le long du contour du disque de l'image seulement.
+    #[test]
+    fn image_edges_drive_the_morph_channel() {
+        let (_, mut p) = image_projects().remove(0);
+        p.shape.kind = ShapeKind::Circle;
+        p.shape.morph = Some(Box::new(ShapeKind::Rectangle {
+            aspect: 1.0,
+            corner: 0.0,
+        }));
+        let c = &mut p.controllers[0];
+        c.size = None;
+        c.angle = None;
+        c.morph = Some(Influence {
+            edges: Some(Edges { width: 4.0 }),
+            ..Influence::new(1.0, 1.0)
+        });
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(!f.has_errors(), "{:?}", f.issues);
+        // Image : 104 × 69 mm en (8, 6), 48 × 32 px ; disque de 9 px de rayon
+        // centré au pixel (30, 16).
+        let (sx, sy) = (104.0 / 48.0, 69.0 / 32.0);
+        let centre = Vec2::new(8.0 + 30.5 * sx, 6.0 + 69.0 - 16.5 * sy);
+        let rim = 9.0 * (sx + sy) / 2.0;
+        let mut on_rim = 0;
+        for h in f.holes {
+            let d = h.center.distance(centre);
+            let circle = (h.geom.area - std::f64::consts::PI * h.size * h.size / 4.0).abs() < 1e-6;
+            if d < rim - 8.0 {
+                assert!(circle, "intérieur {d}");
+            }
+            if (d - rim).abs() < 1.0 {
+                on_rim += usize::from(!circle);
+            }
+        }
+        assert!(on_rim > 0);
+    }
+
+    /// Exemple documenté (docs/exemples/logo-contour.md) : lu et calculé
+    /// sans message, deux tailles (seuil), des trous ronds et d'autres
+    /// changés en étoiles (contours sur le canal Forme).
+    #[test]
+    fn documented_logo_example_computes() {
+        let p = Project::from_json(include_str!(
+            "../../../docs/exemples/logo-contour.fabvents.json"
+        ))
+        .unwrap();
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(f.issues.is_empty(), "{:?}", f.issues);
+        let mut sizes: Vec<f64> = f.holes.iter().map(|h| h.size).collect();
+        sizes.sort_by(f64::total_cmp);
+        sizes.dedup();
+        assert_eq!(sizes, [3.4, 4.6]);
+        let round = f
+            .holes
+            .iter()
+            .filter(|h| (h.geom.area - std::f64::consts::PI * h.size * h.size / 4.0).abs() < 1e-6)
+            .count();
+        assert!(round > 0 && round < f.holes.len());
+    }
+
     /// Bruit à 4 octaves sur la taille et l'angle, dispersion de taille,
     /// d'angle et de position : empreinte figée, identique à celle que
     /// calcule le moteur WebAssembly de l'interface (vérifiée avec Node sur

@@ -301,10 +301,10 @@ pub fn shape_preview(shape_json: &str) -> Result<String, JsError> {
     )
 }
 
-/// Aperçu d'un contrôleur sans portée (bruit) sur un canal : `cols × rows`
-/// niveaux de 0 à 1 (ligne du haut d'abord) sur le rectangle de coin bas
-/// gauche (`x`, `y`) et de `width` × `height` mm. Vide si le contrôleur
-/// n'agit pas sur le canal.
+/// Aperçu d'un contrôleur sans portée (bruit, image traitée : niveaux,
+/// gamma, seuil ou contours) sur un canal : `cols × rows` niveaux de 0 à 1
+/// (ligne du haut d'abord) sur le rectangle de coin bas gauche (`x`, `y`)
+/// et de `width` × `height` mm. Vide si le contrôleur n'agit pas sur le canal.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn controller_preview(
@@ -505,6 +505,20 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn processed_image_preview_is_exposed() {
+        // 4 × 1 px : 0, 85, 170, 255 ; seuil 128 : deux niveaux seulement.
+        let c = r#"{"id":1,"geometry":{"type":"image","at":{"x":10,"y":0},"width":40,"height":10,"raster":{"width":4,"height":1,"luma":"AFWq/w=="}},"size":{"reach":1,"target":7,"hard_edge":false,"threshold":128}}"#;
+        let v = controller_preview(c, "size", 10.0, 0.0, 40.0, 10.0, 40, 2).unwrap();
+        assert_eq!(v.len(), 80);
+        assert!(v.iter().all(|x| *x == 0.0 || *x == 1.0));
+        assert_eq!((v[0], v[39]), (1.0, 0.0));
+        // Contours : le saut central ressort, les bords plats restent à 0.
+        let e = c.replace(r#""threshold":128"#, r#""edges":{"width":0}"#);
+        let v = controller_preview(&e, "size", 10.0, 0.0, 40.0, 10.0, 40, 1).unwrap();
+        assert!(v.iter().any(|x| *x > 0.9));
     }
 
     #[test]

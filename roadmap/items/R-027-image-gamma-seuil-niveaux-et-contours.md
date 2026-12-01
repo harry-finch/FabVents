@@ -2,10 +2,10 @@
 id: R-027
 titre: "Image : gamma, seuil, niveaux et contours"
 resume: "Réglages de l'image pour des logos lisibles, et mode Contours où la force des bords pilote un canal."
-statut: specifiee
+statut: en-cours
 jalon: v1.3
 cree: 2026-11-30
-maj: 2026-11-30
+maj: 2026-12-01
 livree:
 ---
 ## But

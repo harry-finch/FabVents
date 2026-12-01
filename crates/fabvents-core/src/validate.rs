@@ -434,6 +434,7 @@ pub fn validate(p: &Project) -> Vec<Issue> {
         let g = format!("{base}.geometry");
         // Image et bruit couvrent une surface : pas de portée.
         let image = c.geometry.is_field();
+        let picture = matches!(c.geometry, Geometry::Image { .. });
         match &c.geometry {
             Geometry::Point { at } => point(*at, &g, &mut out),
             Geometry::Line { a, b } => {
@@ -502,7 +503,7 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             }
         }
         if let Some(i) = &c.size {
-            influence(i, &format!("{base}.size"), image, &mut out);
+            influence(i, &format!("{base}.size"), image, picture, &mut out);
             non_negative(i.target, &format!("{base}.size.target"), &mut out);
             if let Some(cull) = &i.cull {
                 if !(cull.amount.is_finite() && (0.0..=1.0).contains(&cull.amount)) {
@@ -514,16 +515,16 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             }
         }
         if let Some(i) = &c.spacing {
-            influence(i, &format!("{base}.spacing"), image, &mut out);
+            influence(i, &format!("{base}.spacing"), image, picture, &mut out);
             positive(i.target, &format!("{base}.spacing.target"), &mut out);
         }
         if let Some(i) = &c.angle {
-            influence(i, &format!("{base}.angle"), image, &mut out);
+            influence(i, &format!("{base}.angle"), image, picture, &mut out);
             finite(i.target, &format!("{base}.angle.target"), &mut out);
             non_negative(i.step, &format!("{base}.angle.step"), &mut out);
         }
         if let Some(i) = &c.morph {
-            influence(i, &format!("{base}.morph"), image, &mut out);
+            influence(i, &format!("{base}.morph"), image, picture, &mut out);
             if !(i.target.is_finite() && (0.0..=1.0).contains(&i.target)) {
                 out.push(
                     Issue::error("value.out_of_range", format!("{base}.morph.target"))
@@ -542,7 +543,14 @@ pub fn validate(p: &Project) -> Vec<Issue> {
     out
 }
 
-fn influence(i: &Influence, base: &str, image: bool, out: &mut Vec<Issue>) {
+/// `image` : contrôleur sans portée (image, bruit) ; `picture` : image
+/// (réglages de niveaux, gamma, seuil et contours).
+fn influence(i: &Influence, base: &str, image: bool, picture: bool, out: &mut Vec<Issue>) {
+    if picture {
+        image_adjustments(i, base, out);
+    } else if !i.image_is_neutral() {
+        out.push(Issue::warning("controller.image_options_ignored").field(base.to_string()));
+    }
     let everywhere = i.repeat.as_ref().is_some_and(|r| r.everywhere);
     if !image && !everywhere {
         positive(i.reach, &format!("{base}.reach"), out);
@@ -556,6 +564,29 @@ fn influence(i: &Influence, base: &str, image: bool, out: &mut Vec<Issue>) {
             positive(r.period, &format!("{base}.repeat.period"), out);
             finite(r.phase, &format!("{base}.repeat.phase"), out);
         }
+    }
+}
+
+/// Réglages d'une image : niveaux 0 ≤ noir < blanc ≤ 255, gamma > 0,
+/// seuil 0 à 255, épaisseur des contours ≥ 0.
+fn image_adjustments(i: &Influence, base: &str, out: &mut Vec<Issue>) {
+    for (v, name) in [
+        (i.black, "black"),
+        (i.white, "white"),
+        (i.threshold, "threshold"),
+    ] {
+        if !(v.is_finite() && (0.0..=255.0).contains(&v)) {
+            out.push(Issue::error("value.out_of_range", format!("{base}.{name}")).value(v));
+        }
+    }
+    if i.black.is_finite() && i.white.is_finite() && i.black >= i.white {
+        out.push(
+            Issue::error("controller.levels_inverted", format!("{base}.white")).value(i.black),
+        );
+    }
+    positive(i.gamma, &format!("{base}.gamma"), out);
+    if let Some(e) = &i.edges {
+        non_negative(e.width, &format!("{base}.edges.width"), out);
     }
 }
 
@@ -879,6 +910,88 @@ mod tests {
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].severity, Severity::Error);
         assert_eq!(issues[0].field.as_deref(), Some("layout.pitch_x"));
+    }
+
+    /// Réglages de l'image (R-027) : hors domaine = erreur, jamais bornés ;
+    /// sur un contrôleur qui n'est pas une image, ignorés et signalés.
+    #[test]
+    fn image_adjustments_are_checked() {
+        use crate::project::{Controller, Edges, Raster};
+        let image = Geometry::Image {
+            at: Vec2::ZERO,
+            width: 10.0,
+            height: 10.0,
+            raster: Raster {
+                width: 2,
+                height: 1,
+                luma: "AP8=".into(),
+            },
+        };
+        let check = |geometry: Geometry, inf: Influence| -> Vec<(&'static str, String)> {
+            let mut p = Project::example();
+            p.controllers = vec![Controller {
+                size: Some(inf),
+                ..Controller::new(1, geometry)
+            }];
+            validate(&p)
+                .into_iter()
+                .map(|i| (i.code, i.field.unwrap_or_default()))
+                .collect()
+        };
+        let ok = Influence {
+            black: 10.0,
+            white: 240.0,
+            gamma: 2.2,
+            threshold: 128.0,
+            edges: Some(Edges { width: 2.0 }),
+            ..Influence::new(1.0, 5.0)
+        };
+        assert!(check(image.clone(), ok.clone()).is_empty());
+        let bad = Influence {
+            black: 200.0,
+            white: 300.0,
+            gamma: 0.0,
+            threshold: -1.0,
+            edges: Some(Edges { width: -1.0 }),
+            ..Influence::new(1.0, 5.0)
+        };
+        let codes = check(image.clone(), bad);
+        for (code, field) in [
+            ("value.out_of_range", "controllers.1.size.white"),
+            ("value.out_of_range", "controllers.1.size.threshold"),
+            ("value.must_be_positive", "controllers.1.size.gamma"),
+            (
+                "value.must_be_non_negative",
+                "controllers.1.size.edges.width",
+            ),
+        ] {
+            assert!(codes.contains(&(code, field.into())), "{code} {codes:?}");
+        }
+        let inverted = Influence {
+            black: 180.0,
+            white: 90.0,
+            ..Influence::new(1.0, 5.0)
+        };
+        assert_eq!(
+            check(image, inverted),
+            [(
+                "controller.levels_inverted",
+                "controllers.1.size.white".into()
+            )]
+        );
+        let noise = Geometry::Noise {
+            scale: 20.0,
+            octaves: 1,
+            seed: 0,
+            offset: Vec2::ZERO,
+        };
+        assert_eq!(
+            check(noise, ok),
+            [(
+                "controller.image_options_ignored",
+                "controllers.1.size".into()
+            )]
+        );
     }
 
     #[test]
