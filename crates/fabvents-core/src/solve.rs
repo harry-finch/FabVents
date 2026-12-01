@@ -177,6 +177,17 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
                 l.spacing = v;
                 l.pitch = v * k;
             }
+            Layout::Contour(l) => {
+                // Le pas entre rangées suit dans la même proportion (un
+                // retrait réglé reste tel quel).
+                let k = if l.spacing > 0.0 {
+                    l.pitch / l.spacing
+                } else {
+                    1.0
+                };
+                l.spacing = v;
+                l.pitch = v * k;
+            }
             Layout::Fibonacci(l) => l.spacing = v,
             Layout::Path(l) => l.spacing = v,
             Layout::Voronoi(l) => l.spacing = v,
@@ -501,6 +512,24 @@ mod tests {
         };
         let w = g.wave.as_ref().unwrap();
         assert!((w.amplitude - 2.25).abs() < 1e-12 && (w.wavelength - 45.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn contour_rows_follow_the_solved_spacing() {
+        let mut p = grid();
+        p.layout = Layout::Contour(crate::project::ContourLayout {
+            pitch: 6.0,
+            spacing: 5.0,
+            ..Default::default()
+        });
+        assert_eq!(get(&p, SolveParam::Spacing), Some(5.0));
+        set(&mut p, SolveParam::Spacing, 7.5);
+        let Layout::Contour(c) = &p.layout else {
+            unreachable!()
+        };
+        assert_eq!((c.spacing, c.pitch), (7.5, 9.0));
+        let (_, s) = solve_open_ratio(&p, 12.0, SolveParam::Size).unwrap();
+        assert!(s.reached, "{s:?}");
     }
 
     #[test]

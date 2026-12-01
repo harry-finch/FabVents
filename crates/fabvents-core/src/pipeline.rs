@@ -151,7 +151,8 @@ struct SeedsKey {
     /// dispositions qui le suivent, tous pour les lignes fluides ; canaux
     /// Taille et Forme quand l'espacement est lié à la taille locale.
     spacing: Vec<Controller>,
-    /// Trous de fixation que contournent les lignes fluides.
+    /// Éléments de plaque que contournent les lignes fluides, le
+    /// labyrinthe, les nervures et les rangées le long du contour.
     features: Vec<Feature>,
     /// Forme des perforations, quand le pas est lié à la taille.
     shape: Option<Shape>,
@@ -354,7 +355,11 @@ impl Pipeline {
             layout: p.layout.clone(),
             plate: p.plate.clone(),
             spacing,
-            features: if is_flow || turing.is_some() || veins.is_some() {
+            features: if is_flow
+                || turing.is_some()
+                || veins.is_some()
+                || matches!(&p.layout, Layout::Contour(c) if c.around_features)
+            {
                 p.features.clone()
             } else {
                 Vec::new()
@@ -3491,6 +3496,10 @@ mod pitch_link {
                 pitch_link: l.clone(),
                 ..Polar::default()
             }),
+            Layout::Contour(crate::project::ContourLayout {
+                pitch_link: l.clone(),
+                ..Default::default()
+            }),
         ]
     }
 
@@ -3558,5 +3567,345 @@ mod pitch_link {
             .find(|i| i.code == "layout.too_many_holes")
             .unwrap();
         assert_eq!(e.field.as_deref(), Some("layout.pitch_link.factor"));
+    }
+}
+
+#[cfg(test)]
+mod along_contour {
+    //! Disposition Le long du contour (R-024).
+    use super::*;
+    use crate::layout::layout_seeds;
+    use crate::project::{ContourLayout, Outline, PitchLink, PitchMode};
+
+    fn project(c: ContourLayout) -> Project {
+        let mut p = Project {
+            layout: Layout::Contour(c),
+            ..Project::default()
+        };
+        p.shape.size = 4.0;
+        p
+    }
+
+    fn seeds(p: &Project) -> Vec<crate::layout::Seed> {
+        let field = Field::new(&[]);
+        layout_seeds(
+            &p.layout,
+            &p.plate,
+            &p.features,
+            &field.channel(Channel::Spacing),
+            &field,
+            None,
+        )
+        .unwrap()
+        .seeds
+    }
+
+    /// Rang de rangée d'une distance au contour de la zone utile, et écart
+    /// à la distance exacte de ce rang.
+    fn row_of(d: f64, first: f64, pitch: f64) -> (i64, f64) {
+        let k = ((d - first) / pitch).round();
+        (k as i64, (d - first - k * pitch).abs())
+    }
+
+    /// Contour libre du jeu de tests : un haricot à deux creux (courbes de
+    /// Bézier), dont les rangées se scindent au col.
+    const BEAN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="120mm" viewBox="0 0 180 120">
+        <path d="M 20 60 C 20 10, 80 0, 100 30 C 120 0, 170 10, 165 60 C 160 110, 110 120, 90 90 C 70 120, 20 110, 20 60 Z"/>
+    </svg>"#;
+
+    fn bean() -> Plate {
+        let r = crate::import::import_outline(BEAN).unwrap();
+        Plate {
+            outline: Outline::Custom,
+            width: r.width,
+            height: r.height,
+            custom: r.outer,
+            margin: 5.0,
+            ..Plate::default()
+        }
+    }
+
+    #[test]
+    fn rows_are_margin_plus_k_pitches_from_the_edge() {
+        // Plaque 200 × 150, marge 6, pas 8, première rangée sur le contour.
+        let p = project(ContourLayout {
+            pitch: 8.0,
+            start: Some(0.0),
+            ..ContourLayout::default()
+        });
+        assert_eq!(
+            (p.plate.width, p.plate.height, p.plate.margin),
+            (200.0, 150.0, 6.0)
+        );
+        let s = seeds(&p);
+        assert!(s.len() > 300, "{}", s.len());
+        let mut rows = std::collections::BTreeSet::new();
+        for q in &s {
+            let d = -p.plate.sdf(q.pos);
+            let (k, err) = row_of(d, 6.0, 8.0);
+            assert!(err <= 0.01, "{:?} à {d} mm du bord", q.pos);
+            rows.insert(k);
+        }
+        // 150 mm de haut : rangées 0 à 8 (la 9ᵉ serait à 78 mm du bord).
+        assert_eq!(
+            rows.into_iter().collect::<Vec<_>>(),
+            (0..=8).collect::<Vec<_>>()
+        );
+        // Coins arrondis de la plaque (6 mm) : même résultat.
+        let mut q = p.clone();
+        q.plate.corner_radius = 0.0;
+        for s in seeds(&q) {
+            assert!(row_of(-q.plate.sdf(s.pos), 6.0, 8.0).1 <= 0.01);
+        }
+    }
+
+    #[test]
+    fn the_first_row_sits_half_a_pitch_inside_and_holes_stay_whole() {
+        let p = project(ContourLayout::default());
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(!f.has_errors(), "{:?}", f.issues);
+        assert_eq!(f.stats.removed_edge, 0);
+        // Le fond de la zone (rangée de 2 mm de large) : une perforation sur
+        // deux côtés opposés n'est pas posée, rien ne se chevauche.
+        assert_eq!(f.metrics.overlaps, 0);
+        let crowded = f
+            .issues
+            .iter()
+            .find(|i| i.code == "layout.rows_crowded")
+            .unwrap();
+        assert!(crowded.count.unwrap() > 0);
+        let near = f
+            .holes
+            .iter()
+            .map(|h| -p.plate.sdf(h.center))
+            .fold(f64::INFINITY, f64::min);
+        assert!((near - 10.0).abs() < 0.01, "{near}");
+        // Nombre maximal de rangées.
+        let mut q = p.clone();
+        if let Layout::Contour(c) = &mut q.layout {
+            c.rows = 2;
+        }
+        let s = seeds(&q);
+        assert!(s
+            .iter()
+            .all(|s| -q.plate.sdf(s.pos) < 6.0 + 4.0 + 8.0 + 0.01));
+        assert!(s
+            .iter()
+            .any(|s| -q.plate.sdf(s.pos) > 6.0 + 4.0 + 8.0 - 0.01));
+    }
+
+    #[test]
+    fn closed_rows_are_evenly_filled() {
+        // Disque : chaque rangée est un cercle, perforations à égale distance.
+        let mut p = project(ContourLayout::default());
+        p.plate.outline = Outline::Circle;
+        p.plate.width = 120.0;
+        let s = seeds(&p);
+        let c = p.plate.center();
+        let mut rows: std::collections::BTreeMap<i64, Vec<Vec2>> = Default::default();
+        for q in &s {
+            rows.entry((q.pos.distance(c) * 10.0).round() as i64)
+                .or_default()
+                .push(q.pos);
+        }
+        assert!(rows.len() >= 5);
+        for pts in rows.values() {
+            let n = pts.len();
+            let gaps: Vec<f64> = (0..n).map(|i| pts[i].distance(pts[(i + 1) % n])).collect();
+            let (lo, hi) = gaps
+                .iter()
+                .fold((f64::INFINITY, 0f64), |(a, b), &g| (a.min(g), b.max(g)));
+            assert!(hi - lo < 0.02, "{lo} … {hi}");
+            assert!((hi - 8.0).abs() < 8.0 / n as f64 + 0.3, "{hi}");
+        }
+    }
+
+    #[test]
+    fn stagger_shifts_every_other_row_by_half_a_spacing() {
+        let mut p = project(ContourLayout::default());
+        p.plate.outline = Outline::Circle;
+        p.plate.width = 120.0;
+        let plain = seeds(&p);
+        if let Layout::Contour(c) = &mut p.layout {
+            c.stagger = true;
+        }
+        let staggered = seeds(&p);
+        assert_eq!(plain.len(), staggered.len());
+        // Premier point de chaque rangée : en bas (rangées paires), à un
+        // demi-espacement plus loin (impaires).
+        let c = p.plate.center();
+        let first = |s: &[crate::layout::Seed], r: f64| {
+            *s.iter()
+                .find(|q| (q.pos.distance(c) - r).abs() < 0.01)
+                .unwrap()
+        };
+        let r0 = 60.0 - 6.0 - 4.0;
+        let a = first(&staggered, r0);
+        assert!((a.pos.x - c.x).abs() < 1e-6 && a.pos.y < c.y);
+        let r1 = r0 - 8.0;
+        let b = first(&staggered, r1);
+        let n = plain
+            .iter()
+            .filter(|q| (q.pos.distance(c) - r1).abs() < 0.01)
+            .count();
+        let arc = (b.pos - c).angle() - (-std::f64::consts::FRAC_PI_2);
+        assert!((arc * r1 - std::f64::consts::TAU * r1 / n as f64 / 2.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn imported_outline_rows_stay_inside_at_constant_distance() {
+        let plate = bean();
+        let mut p = project(ContourLayout {
+            pitch: 7.0,
+            spacing: 6.0,
+            ..ContourLayout::default()
+        });
+        p.plate = plate;
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(!f.has_errors(), "{:?}", f.issues);
+        assert!(f.holes.len() > 100, "{}", f.holes.len());
+        assert_eq!(f.stats.removed_edge, 0);
+        let region = p.plate.region();
+        let mut rows = std::collections::BTreeSet::new();
+        for h in f.holes {
+            // Aucune perforation hors de la zone utile.
+            assert!(region.fits(&h.geom.core, h.geom.round, p.plate.margin - 1e-6));
+            // Rangées à distance constante du contour de la zone utile.
+            let d = -p.plate.sdf(h.center) - p.plate.margin;
+            let (k, err) = row_of(d, 3.5, 7.0);
+            assert!(err < 0.02, "{:?} : {d}", h.center);
+            rows.insert(k);
+        }
+        assert!(rows.len() >= 4, "{rows:?}");
+        // Le col scinde les rangées profondes : deux boucles distinctes.
+        let region = crate::boolean::region(&p.plate.perforable(), &[]);
+        assert_eq!(region.len(), 1);
+        let mut loops = Vec::new();
+        let mut r = crate::boolean::inset(&region, 3.5);
+        while !r.is_empty() {
+            loops.push(r.len());
+            r = crate::boolean::inset(&r, 7.0);
+        }
+        assert!(loops.contains(&2), "{loops:?}");
+    }
+
+    #[test]
+    fn rows_can_go_around_plate_features() {
+        let feature = Feature {
+            id: 1,
+            shape: FeatureShape::Circle {
+                center: Vec2::new(100.0, 75.0),
+                diameter: 10.0,
+            },
+            cut: true,
+            clearance: 3.0,
+        };
+        let mut p = project(ContourLayout {
+            around_features: true,
+            ..ContourLayout::default()
+        });
+        p.features = vec![feature.clone()];
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(!f.has_errors(), "{:?}", f.issues);
+        let r = feature_region(&feature);
+        // Aucune perforation dans la garde ; une rangée fait le tour du trou.
+        let gaps: Vec<f64> = f
+            .holes
+            .iter()
+            .map(|h| r.gap(&h.geom.core, h.geom.round))
+            .collect();
+        assert!(
+            gaps.iter().all(|g| *g >= 3.0 - 1e-6),
+            "{:?}",
+            gaps.iter().cloned().fold(f64::INFINITY, f64::min)
+        );
+        assert_eq!(f.stats.removed_feature, 0);
+        let around = f
+            .holes
+            .iter()
+            .filter(|h| {
+                (h.center.distance(Vec2::new(100.0, 75.0)) - (5.0 + 3.0 + 4.0)).abs() < 0.02
+            })
+            .count();
+        assert!(around >= 6, "{around}");
+        // Sans l'option, les rangées ignorent le trou : les perforations
+        // dans la garde sont retirées par le pipeline, comme ailleurs.
+        if let Layout::Contour(c) = &mut p.layout {
+            c.around_features = false;
+        }
+        let f = pl.compute(&p);
+        assert!(f.stats.removed_feature > 0);
+        assert!(f
+            .holes
+            .iter()
+            .all(|h| r.gap(&h.geom.core, h.geom.round) >= 3.0 - 1e-6));
+    }
+
+    #[test]
+    fn a_large_imported_outline_is_handled() {
+        // Contour libre de 5 000 sommets (fleur ondulée).
+        let n = 5000;
+        let c = Vec2::new(100.0, 100.0);
+        let custom: Vec<Vec2> = (0..n)
+            .map(|i| {
+                let t = std::f64::consts::TAU * i as f64 / n as f64;
+                let r = 80.0 + 12.0 * (7.0 * t).sin() + 3.0 * (31.0 * t).cos();
+                c + Vec2::from_angle(t) * r
+            })
+            .collect();
+        let mut p = project(ContourLayout::default());
+        p.plate = Plate {
+            outline: Outline::Custom,
+            width: 200.0,
+            height: 200.0,
+            custom,
+            ..Plate::default()
+        };
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(!f.has_errors(), "{:?}", f.issues);
+        assert!(f.holes.len() > 200, "{}", f.holes.len());
+        assert_eq!(f.stats.removed_edge, 0);
+        for h in f.holes {
+            let d = -p.plate.sdf(h.center) - p.plate.margin;
+            assert!(row_of(d, 4.0, 8.0).1 < 0.02, "{d}");
+        }
+    }
+
+    #[test]
+    fn linked_pitch_and_errors() {
+        // Pas lié : rangées à taille + écart.
+        let mut p = project(ContourLayout {
+            start: Some(0.0),
+            pitch_link: PitchLink {
+                mode: PitchMode::Gap,
+                gap: 2.0,
+                gap_across: 3.0,
+                ..PitchLink::default()
+            },
+            ..ContourLayout::default()
+        });
+        p.edge = EdgeMode::Center;
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(!f.has_errors(), "{:?}", f.issues);
+        for h in f.holes {
+            assert!(row_of(-p.plate.sdf(h.center), 6.0, 7.0).1 < 0.01);
+        }
+        // Pas trop fin : trop de perforations, rapporté au pas.
+        let p = project(ContourLayout {
+            pitch: 0.01,
+            ..ContourLayout::default()
+        });
+        let f = pl.compute(&p);
+        let e = f
+            .issues
+            .iter()
+            .find(|i| i.code == "layout.too_many_holes")
+            .unwrap();
+        assert_eq!(e.field.as_deref(), Some("layout.pitch"));
     }
 }

@@ -59,7 +59,7 @@
   /** Nom de l'axe d'une valeur liée, selon la disposition (aucun : pas seul). */
   const alongAxis = $derived(l.mode === 'grid' && l.pattern !== 'hexagonal' ? 'x' : null);
   const acrossAxis = $derived(
-    l.mode === 'grid' ? 'y' : l.mode === 'spiral' ? 'turns' : l.mode === 'concentric' ? 'rings' : l.mode === 'cross_hatch' || l.mode === 'path' ? 'rows' : null,
+    l.mode === 'grid' ? 'y' : l.mode === 'spiral' ? 'turns' : l.mode === 'concentric' ? 'rings' : l.mode === 'cross_hatch' || l.mode === 'path' || l.mode === 'contour' ? 'rows' : null,
   );
   /** Les distances « le long » suivent-elles la taille locale (dispositions
    *  qui suivent le canal Espacement) ou la taille de base ? */
@@ -176,6 +176,17 @@
         z.center = field === 'cx' ? { ...c, x: v } : { ...c, y: v };
       } else z[field] = v;
     }, `zone.${field}`);
+  }
+
+  /** Le long du contour : retrait automatique (un demi-pas) ou réglé ; le
+   *  retrait réglé part du demi-pas courant. */
+  function setAutoStart(auto: boolean) {
+    store.edit((q) => {
+      const c = q.layout;
+      if (c.mode !== 'contour') return;
+      if (auto) delete c.start;
+      else c.start = Math.round((c.pitch / 2) * 100) / 100;
+    }, 'layout.start');
   }
 
   function drawPath() {
@@ -568,6 +579,30 @@
         {@render pitch(true, t('layout.rowGap'), undefined, 'row_gap', l.row_gap)}
       {/if}
       <button class="btn" type="button" onclick={drawPath}><Spline size={14} /> {l.paths.length ? t('layout.drawAnother') : t('layout.drawPath')}</button>
+    {:else if l.mode === 'contour'}
+      {@render pitchMode()}
+      {@render pitch(true, t('layout.contour.pitch'), t('layout.contour.pitchHint'), 'pitch', l.pitch)}
+      {@render pitch(false, t('layout.spacingAlong'), t('layout.contour.spacingHint'), 'spacing', l.spacing)}
+      <label class="check" use:tip={t('layout.contour.autoStartHint')}>
+        <input type="checkbox" checked={l.start == null} onchange={(e) => setAutoStart((e.currentTarget as HTMLInputElement).checked)} />
+        {t('layout.contour.autoStart')}
+      </label>
+      {#if l.start != null}
+        <NumField label={t('layout.contour.start')} hint={t('layout.contour.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
+      {/if}
+      <NumField label={t('layout.contour.rows')} hint={t('layout.contour.rowsHint')} kind="count" field="layout.rows" min={0} max={500} value={l.rows} onchange={(v) => setL('rows', Math.round(v))} />
+      <label class="check" use:tip={t('layout.contour.staggerHint')}>
+        <input type="checkbox" checked={l.stagger} onchange={(e) => setL('stagger', (e.currentTarget as HTMLInputElement).checked)} />
+        {t('layout.contour.stagger')}
+      </label>
+      <label class="check" use:tip={t('layout.contour.aroundHint')}>
+        <input type="checkbox" checked={l.around_features} onchange={(e) => setL('around_features', (e.currentTarget as HTMLInputElement).checked)} />
+        {t('layout.contour.around')}
+      </label>
+      <label class="check" use:tip={t('layout.contour.orientHint')}>
+        <input type="checkbox" checked={l.orient} onchange={(e) => setL('orient', (e.currentTarget as HTMLInputElement).checked)} />
+        {t('layout.contour.orient')}
+      </label>
     {:else if l.mode === 'voronoi'}
       <NumField label={t('layout.cellSize')} hint={t('layout.cellSizeHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
       <NumField label={t('layout.rib')} hint={t('layout.ribHint')} field="layout.rib" min={0} value={l.rib} onchange={(v) => setL('rib', v)} />

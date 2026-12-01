@@ -37,6 +37,70 @@ pub fn offset(contours: &[Vec<Vec2>], d: f64) -> Vec<Vec<Vec2>> {
         .collect()
 }
 
+/// Pas angulaire le plus fin des jonctions arrondies d'`i_overlay` (rad) :
+/// flèche de `r · 1,2·10⁻⁴` sur un arc de rayon `r`.
+const FINE_JOIN: f64 = 0.01 * std::f64::consts::PI;
+
+/// Écart toléré (mm) en retirant les sommets presque alignés d'un contour
+/// avant une érosion.
+const SIMPLIFY: f64 = 0.002;
+
+/// Région `area` (contours, règle non nulle) privée de `keepouts`, en
+/// formes orientées : contour extérieur dans le sens trigonométrique, trous
+/// dans le sens horaire.
+pub fn region(area: &[Vec<Vec2>], keepouts: &[Vec<Vec2>]) -> Shapes {
+    let subj: Vec<Vec<P>> = area.iter().map(|c| to_p(c)).collect();
+    let clip: Vec<Vec<P>> = keepouts.iter().map(|c| to_p(c)).collect();
+    FloatOverlay::with_subj_and_clip(&subj, &clip)
+        .overlay(OverlayRule::Difference, FillRule::NonZero)
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.into_iter().map(|c| from_p(&c)).collect())
+        .collect()
+}
+
+/// Région `shapes` (formes orientées, voir [`region`]) érodée de `d` mm
+/// (`d` ≥ 0) : son bord est à exactement `d` du bord de départ, coins
+/// rentrants arrondis (pas angulaire le plus fin). Mêmes orientations que
+/// [`region`] : la région est à gauche de chaque contour. Vide quand la
+/// région disparaît.
+///
+/// Le coût croît vite avec `d` rapporté à la longueur des arêtes (les
+/// bandes de décalage des arêtes voisines se recouvrent) : une érosion
+/// profonde se fait par pas successifs ; l'érosion par des disques se
+/// compose exactement (`R ⊖ B(a) ⊖ B(b) = R ⊖ B(a + b)`).
+pub fn inset(shapes: &Shapes, d: f64) -> Shapes {
+    if d <= 0.0 {
+        return shapes.clone();
+    }
+    // Sommets superflus retirés (alignés à `SIMPLIFY` près) : les jonctions
+    // arrondies d'une érosion en ajoutent à chaque pas.
+    let subj: Vec<Vec<Vec<P>>> = shapes
+        .iter()
+        .map(|s| {
+            s.iter()
+                .map(|c| {
+                    let mut closed = c.clone();
+                    closed.push(c[0]);
+                    let simple = crate::fit::simplify(&closed, SIMPLIFY);
+                    to_p(if simple.len() >= 3 { &simple } else { c })
+                })
+                .collect()
+        })
+        .collect();
+    let style = OutlineStyle::new(-d).line_join(LineJoin::Round(FINE_JOIN));
+    subj.outline(&style)
+        .into_iter()
+        .map(|s| {
+            s.into_iter()
+                .filter(|c| c.len() >= 3)
+                .map(|c| from_p(&c))
+                .collect::<Vec<_>>()
+        })
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
 /// Une découpe : contour extérieur et îlots de matière qu'il entoure.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cut {
@@ -171,6 +235,47 @@ mod tests {
         let c = combine(&b, &[square(1.0, 1.0, 2.0)], false);
         let area: f64 = c[0].iter().map(|r| signed_area(r)).sum::<f64>();
         assert!((area.abs() - 20.0).abs() < 1e-6, "{area}");
+    }
+
+    #[test]
+    fn insets_keep_holes_and_split() {
+        // Carré 20 × 20 percé d'un carré 4 × 4 : la boucle du trou grandit.
+        let r = region(&[square(0.0, 0.0, 20.0)], &[square(8.0, 8.0, 4.0)]);
+        let loops: Vec<Vec<Vec2>> = inset(&r, 2.0).into_iter().flatten().collect();
+        assert_eq!(loops.len(), 2);
+        let outer = loops.iter().find(|c| signed_area(c) > 0.0).unwrap();
+        assert!((signed_area(outer) - 256.0).abs() < 1e-3);
+        let hole = loops.iter().find(|c| signed_area(c) < 0.0).unwrap();
+        // Carré 8 × 8 aux coins arrondis de rayon 2.
+        let a = 64.0 - (4.0 - std::f64::consts::PI) * 4.0;
+        assert!(
+            (signed_area(hole).abs() - a).abs() < 0.01,
+            "{}",
+            signed_area(hole)
+        );
+        // Haltère : deux carrés reliés par un col de 2 mm, scindée.
+        let mut dumbbell = square(0.0, 0.0, 10.0);
+        dumbbell.splice(
+            2..2,
+            [
+                Vec2::new(10.0, 4.0),
+                Vec2::new(20.0, 4.0),
+                Vec2::new(20.0, 0.0),
+                Vec2::new(30.0, 0.0),
+                Vec2::new(30.0, 10.0),
+                Vec2::new(20.0, 10.0),
+                Vec2::new(20.0, 6.0),
+                Vec2::new(10.0, 6.0),
+            ],
+        );
+        let r = region(&[dumbbell], &[]);
+        assert_eq!(r.len(), 1);
+        assert_eq!(inset(&r, 2.0).len(), 2);
+        assert!(inset(&r, 6.0).is_empty());
+        // Par pas successifs : même résultat.
+        let area = |s: Shapes| s.iter().flatten().map(|c| signed_area(c)).sum::<f64>();
+        let (a, b) = (area(inset(&inset(&r, 0.5), 1.5)), area(inset(&r, 2.0)));
+        assert!((a - b).abs() < 1e-2, "{a} {b}");
     }
 
     #[test]

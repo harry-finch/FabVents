@@ -298,6 +298,13 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                 );
             }
         }
+        Layout::Contour(l) => {
+            positive(l.pitch, "layout.pitch", &mut out);
+            positive(l.spacing, "layout.spacing", &mut out);
+            if let Some(start) = l.start {
+                non_negative(start, "layout.start", &mut out);
+            }
+        }
         Layout::Path(l) => {
             positive(l.spacing, "layout.spacing", &mut out);
             non_negative(l.row_gap, "layout.row_gap", &mut out);
@@ -316,7 +323,10 @@ pub fn validate(p: &Project) -> Vec<Issue> {
         let across = match &p.layout {
             Layout::Grid(g) => g.pattern != GridPattern::Hexagonal,
             Layout::Spiral(l) => l.kind == SpiralKind::Archimedean,
-            Layout::CrossHatch(_) | Layout::Concentric(_) | Layout::Path(_) => true,
+            Layout::CrossHatch(_)
+            | Layout::Concentric(_)
+            | Layout::Path(_)
+            | Layout::Contour(_) => true,
             _ => false,
         };
         match link.mode {
@@ -928,6 +938,28 @@ mod tests {
             .into_iter()
             .map(|i| (i.code, i.field))
             .collect()
+    }
+
+    #[test]
+    fn contour_layout_values_are_checked() {
+        use crate::project::ContourLayout;
+        assert!(layout_errors(Layout::Contour(ContourLayout::default())).is_empty());
+        let e = layout_errors(Layout::Contour(ContourLayout {
+            pitch: 0.0,
+            spacing: -1.0,
+            start: Some(-2.0),
+            ..ContourLayout::default()
+        }));
+        for f in ["layout.pitch", "layout.spacing"] {
+            assert!(
+                e.contains(&("value.must_be_positive", Some(f.into()))),
+                "{e:?}"
+            );
+        }
+        assert!(
+            e.contains(&("value.must_be_non_negative", Some("layout.start".into()))),
+            "{e:?}"
+        );
     }
 
     #[test]

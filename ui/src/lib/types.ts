@@ -157,6 +157,27 @@ export interface ConcentricLayout {
   pitch_link?: PitchLink;
 }
 
+/** Le long du contour (R-024) : rangées parallèles au contour de la zone
+ *  utile, de plus en plus petites vers l'intérieur. */
+export interface ContourLayout {
+  mode: 'contour';
+  /** Pas entre deux rangées (mm). */
+  pitch: number;
+  /** Espacement le long d'une rangée (mm), base du canal Espacement. */
+  spacing: number;
+  /** Retrait de la première rangée depuis le contour (mm) ; absent : un demi-pas. */
+  start?: number | null;
+  /** Nombre maximal de rangées ; 0 : jusqu'au remplissage. */
+  rows: number;
+  /** Une rangée sur deux décalée d'un demi-espacement. */
+  stagger: boolean;
+  orient: boolean;
+  /** Les rangées font aussi le tour des éléments de plaque (avec leur garde). */
+  around_features: boolean;
+  /** Pas lié à la taille (absent : libre). */
+  pitch_link?: PitchLink;
+}
+
 /** Anneau polygonal régulier : départ et pas mesurés entre côtés parallèles. */
 export interface RingPolygon {
   /** 3 à 12. */
@@ -366,6 +387,7 @@ export type Layout =
   | FibonacciLayout
   | CrossHatchLayout
   | PathLayout
+  | ContourLayout
   | VoronoiLayout
   | FlowLayout
   | TuringLayout
@@ -373,7 +395,7 @@ export type Layout =
   | TruchetLayout
   | ScriptLayout;
 export type LayoutMode = Layout['mode'];
-export const LAYOUT_MODES: LayoutMode[] = ['grid', 'mesh', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path', 'voronoi', 'flow', 'turing', 'veins', 'truchet', 'script'];
+export const LAYOUT_MODES: LayoutMode[] = ['grid', 'mesh', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path', 'contour', 'voronoi', 'flow', 'turing', 'veins', 'truchet', 'script'];
 
 /** La disposition donne-t-elle la forme des perforations (cellules, rubans, labyrinthe) ? */
 export const shapesHoles = (l: Layout) => l.mode === 'voronoi' || l.mode === 'flow' || l.mode === 'mesh' || l.mode === 'turing' || l.mode === 'veins' || l.mode === 'truchet';
@@ -407,8 +429,8 @@ export function baseAngleField(l: Layout): string {
 }
 
 /** Dispositions qui posent des formes et ont un mode de pas. */
-export type LinkableLayout = GridLayout | RandomLayout | SpiralLayout | ConcentricLayout | PolarLayout | FibonacciLayout | CrossHatchLayout | PathLayout;
-const LINKABLE: LayoutMode[] = ['grid', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path'];
+export type LinkableLayout = GridLayout | RandomLayout | SpiralLayout | ConcentricLayout | PolarLayout | FibonacciLayout | CrossHatchLayout | PathLayout | ContourLayout;
+const LINKABLE: LayoutMode[] = ['grid', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path', 'contour'];
 export const isLinkable = (l: Layout): l is LinkableLayout => LINKABLE.includes(l.mode);
 
 /** Mode de pas de la disposition (null : elle n'en a pas). */
@@ -421,7 +443,7 @@ export const pitchLinked = (l: Layout) => (pitchLink(l)?.mode ?? 'free') !== 'fr
 
 /** La disposition a-t-elle une distance « entre les lignes » (pas Y de la
  *  grille carrée ou décalée, rangées des hachures, spires d'Archimède,
- *  anneaux, rangées d'un chemin) ? */
+ *  anneaux, rangées d'un chemin ou le long du contour) ? */
 export function hasAcross(l: Layout): boolean {
   switch (l.mode) {
     case 'grid':
@@ -431,6 +453,7 @@ export function hasAcross(l: Layout): boolean {
     case 'cross_hatch':
     case 'concentric':
     case 'path':
+    case 'contour':
       return true;
     default:
       return false;

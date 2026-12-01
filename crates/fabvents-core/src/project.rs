@@ -13,8 +13,8 @@
 //! fluides, formes dessinées, disposition scriptée) ; 6 (v1.1, contrôleur
 //! Bruit, dispersion des formes, dispositions Maillage et Rayons, six
 //! formes de plus, pas lié à la taille ; v1.2 : dispositions Labyrinthe de
-//! Turing, Nervures et Truchet, sans changement de version). Les versions
-//! précédentes se lisent telles quelles.
+//! Turing, Nervures, Truchet et Le long du contour, sans changement de
+//! version). Les versions précédentes se lisent telles quelles.
 
 use crate::geom::Vec2;
 use serde::{Deserialize, Serialize};
@@ -276,6 +276,7 @@ pub enum Layout {
     Turing(Turing),
     Veins(Veins),
     Truchet(Truchet),
+    Contour(ContourLayout),
 }
 
 impl Layout {
@@ -293,6 +294,7 @@ impl Layout {
             Layout::CrossHatch(l) => Some(&l.pitch_link),
             Layout::Path(l) => Some(&l.pitch_link),
             Layout::Polar(l) => Some(&l.pitch_link),
+            Layout::Contour(l) => Some(&l.pitch_link),
             Layout::Voronoi(_)
             | Layout::Flow(_)
             | Layout::Script(_)
@@ -313,6 +315,7 @@ impl Layout {
             Layout::CrossHatch(l) => Some(&mut l.pitch_link),
             Layout::Path(l) => Some(&mut l.pitch_link),
             Layout::Polar(l) => Some(&mut l.pitch_link),
+            Layout::Contour(l) => Some(&mut l.pitch_link),
             Layout::Voronoi(_)
             | Layout::Flow(_)
             | Layout::Script(_)
@@ -329,7 +332,8 @@ impl Layout {
     }
 
     /// Valeur de base du canal Espacement, pour les dispositions qui le
-    /// suivent (aléatoire, spirale, concentrique, Fibonacci, chemin).
+    /// suivent (aléatoire, spirale, concentrique, Fibonacci, chemin, le
+    /// long du contour).
     pub fn base_spacing(&self) -> Option<f64> {
         match self {
             Layout::Grid(_) | Layout::CrossHatch(_) => None,
@@ -338,6 +342,7 @@ impl Layout {
             Layout::Concentric(l) => Some(l.spacing),
             Layout::Fibonacci(l) => Some(l.spacing),
             Layout::Path(l) => Some(l.spacing),
+            Layout::Contour(l) => Some(l.spacing),
             Layout::Voronoi(l) => Some(l.spacing),
             Layout::Flow(l) => Some(l.spacing),
             Layout::Polar(l) => Some(l.pitch),
@@ -853,6 +858,60 @@ pub struct PathLayout {
     /// Pas lié à la taille des perforations (libre par défaut).
     #[serde(skip_serializing_if = "is_default")]
     pub pitch_link: PitchLink,
+}
+
+/// Le long du contour (R-024) : rangées parallèles au contour de la zone
+/// utile (plaque réduite de la marge, ∩ zone perforée), obtenues par
+/// décalages successifs vers l'intérieur ; la rangée `k` est à
+/// `retrait + k · pas` du contour (coins rentrants arrondis, comme un
+/// décalage d'outil). Une rangée qui se scinde donne une rangée par boucle ;
+/// les perforations sont réparties régulièrement sur chaque boucle fermée
+/// (ADR-0018).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ContourLayout {
+    /// Pas entre deux rangées (mm).
+    pub pitch: f64,
+    /// Espacement le long d'une rangée (mm), base du canal Espacement.
+    pub spacing: f64,
+    /// Retrait de la première rangée depuis le contour (mm) ; absent : un
+    /// demi-pas (la première rangée de trous entiers tient dans la zone).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+    /// Nombre maximal de rangées ; 0 : jusqu'au remplissage.
+    pub rows: u32,
+    /// Une rangée sur deux décalée d'un demi-espacement.
+    pub stagger: bool,
+    /// Formes orientées selon la rangée.
+    pub orient: bool,
+    /// Les rangées font aussi le tour des trous de fixation et des zones
+    /// réservées (avec leur garde).
+    pub around_features: bool,
+    /// Pas lié à la taille des perforations (libre par défaut).
+    #[serde(skip_serializing_if = "is_default")]
+    pub pitch_link: PitchLink,
+}
+
+impl Default for ContourLayout {
+    fn default() -> Self {
+        Self {
+            pitch: 8.0,
+            spacing: 8.0,
+            start: None,
+            rows: 0,
+            stagger: false,
+            orient: true,
+            around_features: false,
+            pitch_link: PitchLink::default(),
+        }
+    }
+}
+
+impl ContourLayout {
+    /// Retrait de la première rangée (mm) : réglé, ou un demi-pas.
+    pub fn first(&self) -> f64 {
+        self.start.unwrap_or(self.pitch / 2.0)
+    }
 }
 
 /// Voronoï : cellules autour de germes Poisson-disc (densité du canal
@@ -1903,6 +1962,36 @@ mod tests {
             let s = serde_json::to_string(&preset).unwrap();
             assert_eq!(s, format!("\"{name}\""));
         }
+    }
+
+    #[test]
+    fn contour_layout_roundtrips_with_defaults() {
+        let json =
+            r#"{"format":"fabvents.project","version":6,"layout":{"mode":"contour","pitch":6}}"#;
+        let p = Project::from_json(json).unwrap();
+        let Layout::Contour(c) = &p.layout else {
+            panic!("{:?}", p.layout)
+        };
+        assert_eq!(c.pitch, 6.0);
+        assert_eq!(c.spacing, ContourLayout::default().spacing);
+        assert_eq!((c.start, c.first()), (None, 3.0));
+        assert!(c.orient && !c.stagger && !c.around_features && c.rows == 0);
+        assert_eq!(p.layout.base_spacing(), Some(8.0));
+        assert_eq!(p.layout.pitch_link(), Some(&PitchLink::default()));
+        let out = p.to_json();
+        assert!(
+            !out.contains("start") && !out.contains("pitch_link"),
+            "{out}"
+        );
+        assert_eq!(Project::from_json(&out).unwrap(), p);
+        let json = r#"{"format":"fabvents.project","version":6,"layout":{"mode":"contour","start":0,"stagger":true,"around_features":true}}"#;
+        let p = Project::from_json(json).unwrap();
+        let Layout::Contour(c) = &p.layout else {
+            unreachable!()
+        };
+        assert_eq!(c.first(), 0.0);
+        assert!(c.stagger && c.around_features);
+        assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
     }
 
     #[test]

@@ -42,7 +42,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Fentes ramifiées et effilées qui poussent depuis des racines, sans îlot par construction.
 13. **[R-023 Disposition Truchet](roadmap/items/R-023-disposition-truchet.md)** · En cours · jalon v1.2
    Labyrinthe de fentes en quarts de cercle orientés au hasard ou par une image, interrompus par des ponts pour éviter les îlots.
-14. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · Spécifiée · jalon v1.2
+14. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · En cours · jalon v1.2
    Rangées de perforations parallèles au contour de la zone utile, y compris un contour libre importé.
 15. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · Spécifiée · jalon v1.3
    Turbulence, ondulation et direction autour d'un centre pour les lignes fluides, avec un semis qui comble les zones vides.

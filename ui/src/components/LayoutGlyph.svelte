@@ -30,6 +30,10 @@
     <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
     <circle cx="12" cy="12" r="5" />
     <circle cx="12" cy="12" r="9.5" />
+  {:else if mode === 'contour'}
+    <!-- Contour libre et une rangée de perforations parallèle, à l'intérieur. -->
+    <path d="M4.5 8.5C5 4.5 9 3.5 12 5.5s6.5-1.5 7.5 3-1 9.5-6 10.5-10-2.5-9-10.5z" />
+    <path d="M8.5 10c.3-1.8 2.2-2.2 3.5-1.4s3.2-.6 3.6 1.4-.4 4.4-2.9 4.8-4.6-1.2-4.2-4.8z" stroke-dasharray="0.1 2.9" stroke-width="2.4" />
   {:else if mode === 'polar'}
     <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
     {#each spokes as p, i (i)}<circle cx={p.x} cy={p.y} r="1.1" fill="currentColor" stroke="none" />{/each}

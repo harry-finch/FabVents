@@ -9,9 +9,10 @@ use crate::field::{ChannelField, Field};
 use crate::geom::{Vec2, DEG};
 use crate::issue::{Issue, Severity};
 use crate::project::{
-    AlternateMode, Channel, Concentric, CrossHatch, Feature, Fibonacci, Flow, Grid, GridPattern,
-    GridWave, Layout, Mesh, MeshCell, PathLayout, PitchLink, PitchMode, Plate, Polar, PolarCount,
-    PolarOrient, Random, RingPolygon, Shape, Spiral, SpiralKind, SpiralSpacing, Voronoi, WaveAxis,
+    AlternateMode, Channel, Concentric, ContourLayout, CrossHatch, Feature, Fibonacci, Flow, Grid,
+    GridPattern, GridWave, Layout, Mesh, MeshCell, PathLayout, PitchLink, PitchMode, Plate, Polar,
+    PolarCount, PolarOrient, Random, RingPolygon, Shape, Spiral, SpiralKind, SpiralSpacing,
+    Voronoi, WaveAxis,
 };
 use crate::rng::Rng;
 use crate::shape::PreparedShape;
@@ -161,6 +162,7 @@ impl<'a> SizeRef<'a> {
             Layout::Spiral(s) => s.pitch = across,
             Layout::Concentric(c) => c.pitch = across,
             Layout::Path(p) => p.row_gap = across,
+            Layout::Contour(c) => c.pitch = across,
             _ => {}
         }
         out
@@ -236,6 +238,23 @@ pub fn layout_seeds(
         Layout::Polar(r) => polar(r, plate, &sp),
         Layout::Fibonacci(f) => fibonacci(f, plate, &sp),
         Layout::Path(p) => path(p, &sp),
+        Layout::Contour(c) => {
+            let (seeds, crowded) =
+                along_contour(c, plate, features, &sp).map_err(|e| sp.blame(e, layout))?;
+            let mut issues = Vec::new();
+            if crowded > 0 {
+                issues.push(
+                    Issue::info("layout.rows_crowded")
+                        .count(crowded)
+                        .field("layout.pitch"),
+                );
+            }
+            return Ok(Seeds {
+                seeds: inside_extent(seeds, plate),
+                issues,
+                ..Seeds::default()
+            });
+        }
         Layout::Grid(g) => {
             return Ok(Seeds {
                 seeds: grid(g, plate).map_err(|e| sp.blame(e, layout))?,
@@ -1107,6 +1126,164 @@ fn path(p: &PathLayout, sp: &Spacing) -> Result<Vec<Seed>, Issue> {
         }
     }
     Ok(out)
+}
+
+/// Rangées maximales d'une disposition Le long du contour (une érosion de
+/// la zone par rangée).
+const MAX_CONTOUR_ROWS: usize = 2_000;
+/// Le long du contour : une perforation n'est pas posée à moins de
+/// `CROWDED × min(espacement local, pas)` d'une perforation déjà posée
+/// (coin aigu d'une rangée, côtés opposés d'une rangée au fond étroit de la
+/// zone). Deux voisines d'une même rangée autour d'un coin droit restent à
+/// au moins `espacement / √2`.
+const CROWDED: f64 = 0.6;
+
+/// Le long du contour : la rangée `k` est la boucle (ou les boucles) de la
+/// zone utile érodée de `retrait + k · pas`. Zone utile : plaque réduite de
+/// la marge ∩ zone perforée, privée des éléments de plaque et de leur garde
+/// si les rangées en font le tour. Chaque boucle fermée commence au point
+/// le plus proche du milieu du bas de la zone (les rangées successives
+/// partent ainsi du même endroit) ; ses perforations y sont réparties
+/// régulièrement, une rangée sur deux décalée d'un demi-espacement si
+/// demandé. Extérieurs dans le sens trigonométrique, tours des éléments
+/// dans le sens horaire : la zone est à gauche de chaque rangée. Renvoie
+/// aussi le nombre de perforations non posées car trop serrées ([`CROWDED`]).
+fn along_contour(
+    c: &ContourLayout,
+    plate: &Plate,
+    features: &[Feature],
+    sp: &Spacing,
+) -> Result<(Vec<Seed>, usize), Issue> {
+    let (spacing, lo, hi) = sp.local(c.spacing);
+    let ds = (lo / 4.0).max(0.25);
+    let keepouts: Vec<Vec<Vec2>> = if c.around_features {
+        features
+            .iter()
+            .map(|f| {
+                crate::pipeline::feature_region(f)
+                    .inflated(f.clearance)
+                    .contour()
+                    .tessellated(crate::pipeline::CUT_TOLERANCE)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let region = crate::boolean::region(&plate.perforable(), &keepouts);
+    let (mut lo_p, mut hi_p) = (
+        Vec2::new(f64::INFINITY, f64::INFINITY),
+        Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
+    );
+    let mut perimeter = 0.0;
+    for ring in region.iter().flatten() {
+        for (i, p) in ring.iter().enumerate() {
+            lo_p = Vec2::new(lo_p.x.min(p.x), lo_p.y.min(p.y));
+            hi_p = Vec2::new(hi_p.x.max(p.x), hi_p.y.max(p.y));
+            perimeter += p.distance(ring[(i + 1) % ring.len()]);
+        }
+    }
+    if !(lo_p.x < hi_p.x && lo_p.y < hi_p.y) {
+        return Ok((Vec::new(), 0));
+    }
+    // Rangées possibles : jusqu'au demi-côté le plus court de la boîte.
+    let first = c.first();
+    let depth = (hi_p - lo_p).x.min((hi_p - lo_p).y) / 2.0;
+    let mut rows = ((depth - first) / c.pitch).floor().max(0.0) + 1.0;
+    if c.rows > 0 {
+        rows = rows.min(c.rows as f64);
+    }
+    let dense = rows * perimeter / ds;
+    if rows.is_nan() || rows > MAX_CONTOUR_ROWS as f64 || dense > MAX_DENSE as f64 {
+        let n = if dense.is_finite() {
+            dense * ds / lo
+        } else {
+            1e12
+        };
+        return Err(too_many("layout.pitch", n.min(1e12) as usize));
+    }
+    let anchor = Vec2::new((lo_p.x + hi_p.x) / 2.0, lo_p.y);
+    // Perforations déjà posées, rangées par cases de la plus grande
+    // distance d'exclusion.
+    let cell = (CROWDED * hi.min(c.pitch)).max(1e-3);
+    let key = |p: Vec2| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64);
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<Vec2>> = Default::default();
+    let mut crowded = 0;
+    let mut out = Vec::new();
+    // Érosion par pas d'au plus un pas entre rangées, depuis la rangée
+    // précédente (une érosion profonde d'un coup est très lente).
+    let mut current = region;
+    let mut depth = 0.0;
+    for k in 0..rows as usize {
+        let target = first + k as f64 * c.pitch;
+        while depth < target && !current.is_empty() {
+            let step = (target - depth).min(c.pitch);
+            current = crate::boolean::inset(&current, step);
+            depth += step;
+        }
+        if current.is_empty() {
+            break;
+        }
+        let phase = if c.stagger && k % 2 == 1 { 0.5 } else { 0.0 };
+        for ring in current.iter().flatten() {
+            let ring = densify(&start_near(ring, anchor), true, ds);
+            let left = MAX_CANDIDATES.saturating_sub(out.len());
+            let placed = place_along(&ring, true, &spacing, phase, left)
+                .map_err(|n| too_many("layout.spacing", out.len() + n))?;
+            for q in placed {
+                let min = CROWDED * spacing(q.pos).min(c.pitch);
+                let (i, j) = key(q.pos);
+                let near = (i - 1..=i + 1)
+                    .flat_map(|x| (j - 1..=j + 1).map(move |y| (x, y)))
+                    .filter_map(|k| grid.get(&k))
+                    .flatten()
+                    .any(|p| p.distance(q.pos) < min);
+                if near {
+                    crowded += 1;
+                    continue;
+                }
+                grid.entry((i, j)).or_default().push(q.pos);
+                out.push(Seed {
+                    pos: q.pos,
+                    angle: if c.orient { q.angle } else { 0.0 },
+                    shape: None,
+                });
+            }
+        }
+    }
+    Ok((out, crowded))
+}
+
+/// Boucle fermée qui commence au point le plus proche de `anchor` (ajouté
+/// comme sommet s'il tombe au milieu d'une arête).
+fn start_near(ring: &[Vec2], anchor: Vec2) -> Vec<Vec2> {
+    let n = ring.len();
+    let (mut best, mut at, mut point) = (f64::INFINITY, 0, ring[0]);
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let ab = b - a;
+        let l2 = ab.length_sq();
+        let t = if l2 > 1e-24 {
+            ((anchor - a).dot(ab) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let q = a + ab * t;
+        let d = q.distance(anchor);
+        if d < best - 1e-12 {
+            best = d;
+            at = i;
+            point = q;
+        }
+    }
+    let mut out = Vec::with_capacity(n + 1);
+    out.push(point);
+    for j in 1..=n {
+        let v = ring[(at + j) % n];
+        if v.distance(point) > 1e-9 {
+            out.push(v);
+        }
+    }
+    out
 }
 
 /// Grille centrée sur la plaque (puis décalée) : le motif reste symétrique

@@ -792,6 +792,7 @@ class Store {
       fibonacci: { mode: 'fibonacci', spacing: s, divergence: GOLDEN, orient: false, ...off },
       cross_hatch: { mode: 'cross_hatch', step: s, line_spacing: s, angle: 45, cross: 90, ...off },
       path: { mode: 'path', paths: [], spacing: s, rows: 1, row_gap: s, orient: true },
+      contour: { mode: 'contour', pitch: s, spacing: s, rows: 0, stagger: false, orient: true, around_features: false },
       voronoi: { mode: 'voronoi', spacing: s, relax: 3, seed: 1, rib: 1.5, fillet: 1 },
       flow: { mode: 'flow', spacing: s, angle: 0, width: Math.max(1, Math.round(s * 4) / 10), ends: 'round' },
       // Échelle : la moitié du pas (une bande perforée et une nervure par pas).
@@ -914,6 +915,11 @@ class Store {
         case 'path':
           l.spacing = r(l.spacing);
           l.row_gap = r(l.row_gap);
+          break;
+        case 'contour':
+          l.spacing = r(l.spacing);
+          l.pitch = r(l.pitch);
+          if (l.start != null) l.start = r(l.start);
           break;
         case 'voronoi':
           l.spacing = r(l.spacing);
