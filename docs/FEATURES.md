@@ -108,6 +108,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | EXP-09 | DXF : arcs exacts (*bulge*), simplification RDP (découpes et congés, tous les exports) | v0.4 | fait |
 | EXP-10 | Préréglages : bibliothèque locale, adaptation aux proportions (le mode de pas et ses valeurs sont gardés, v1.1) | v0.7 | fait |
 | EXP-11 | Wrap : projection sur une face 3D courbe | — | hors périmètre |
+| EXP-12 | Galerie de motifs intégrée (Fichier → Galerie…) : quinze motifs définis dans le moteur (nid d'abeille, persiennes, grille d'enceinte, Fibonacci, coquille, vagues de fentes, triangles alternés, vannerie, vagues, labyrinthe, empreinte, feuille, Truchet, bois, tourbillon), vignettes calculées par le moteur, appliqués à la plaque en cours adaptés à sa zone utile (contour, éléments de plaque et fabrication gardés, une étape d'annulation) ; `fabvents template --list` et `template <motif> [--on projet]`, outil MCP `fabvents_gallery` (ADR-0020) | v1.3 | fait |
 
 ## Canevas et ergonomie (UX)
 

@@ -2,7 +2,7 @@
   // Barre d'application : identité, projet (nom et menu Fichier), unités,
   // langue, thème, aide, et l'action principale : exporter. Le sélecteur
   // Plan / En situation change l'espace de travail (aperçu sur photo, R-032).
-  import { ChevronDown, CircleHelp, Download, FilePlus, FolderOpen, Monitor, Moon, Save, Sparkles, Sun, FileImage, FileCode, FileBraces, FileText, Fan, ImageDown, Box, Grid2x2, Bookmark, DraftingCompass, Image as ImageIcon } from '@lucide/svelte';
+  import { ChevronDown, CircleHelp, Download, FilePlus, FolderOpen, Monitor, Moon, Save, Sparkles, Sun, FileImage, FileCode, FileBraces, FileText, Fan, ImageDown, Box, Grid2x2, Bookmark, DraftingCompass, LayoutGrid, Image as ImageIcon } from '@lucide/svelte';
   import Popover from './Popover.svelte';
   import { theme, THEMES } from '../lib/theme.svelte';
   import { store } from '../lib/store.svelte';
@@ -12,6 +12,7 @@
   import { fileName, isDesktop, recentFiles } from '../lib/desktop';
   import { FAN_SIZES } from '../lib/types';
   import { situation } from '../lib/situation.svelte';
+  import { gallery } from '../lib/gallery.svelte';
 
   // Texte en cours de saisie : l'encart suit sa longueur (voir `.sizer`).
   let draft = $state<string | null>(null);
@@ -40,6 +41,7 @@
           class:open
           type="button"
           onclick={async () => {
+            if (!open) void gallery.load(store.engine);
             if (isDesktop && !open) recent = await recentFiles();
             toggle();
           }}
@@ -52,6 +54,7 @@
       {#snippet content({ close })}
         <button class="row" type="button" onclick={() => { close(); store.newProject(false); }}><FilePlus size={14} /><span class="rname">{t('file.new')}</span></button>
         <button class="row" type="button" onclick={() => { close(); store.newProject(true); }}><Sparkles size={14} /><span class="rname">{t('file.example')}</span></button>
+        <button class="row" type="button" use:tip={t('gallery.menuHint')} onclick={() => { close(); store.galleryOpen = true; }}><LayoutGrid size={14} /><span class="rname">{t('gallery.menu')}</span></button>
         <p class="sub">{t('templates.fan')}</p>
         <div class="fans">
           {#each FAN_SIZES as size (size)}

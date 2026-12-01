@@ -415,6 +415,33 @@ pub fn fan_template(size: u32) -> Result<String, JsError> {
         .ok_or_else(|| JsError::new("template.unknown_size"))
 }
 
+/// Identifiants des motifs de la galerie, dans l'ordre d'affichage (JSON).
+#[wasm_bindgen]
+pub fn gallery_ids() -> String {
+    let ids: Vec<&str> = fabvents_core::gallery::MOTIFS.iter().map(|m| m.id).collect();
+    serde_json::to_string(&ids).unwrap_or_default()
+}
+
+fn motif(id: &str) -> Result<&'static fabvents_core::gallery::Motif, JsError> {
+    fabvents_core::gallery::find(id).ok_or_else(|| JsError::new("gallery.unknown"))
+}
+
+/// Motif de la galerie appliqué au projet (plaque, éléments de plaque et
+/// fabrication gardés, motif adapté à la zone utile).
+#[wasm_bindgen]
+pub fn gallery_apply(project_json: &str, id: &str) -> Result<String, JsError> {
+    let project = read(project_json)?;
+    Ok(motif(id)?.apply(&project).to_json())
+}
+
+/// Vignette d'un motif : `{"width", "height", "path"}`, chemin SVG à
+/// remplir en pair-impair, Y vers le bas, repère `0 0 width height`.
+#[wasm_bindgen]
+pub fn gallery_thumbnail(id: &str) -> Result<String, JsError> {
+    let t = fabvents_core::gallery::thumbnail(motif(id)?);
+    Ok(json!({ "width": t.width, "height": t.height, "path": t.path }).to_string())
+}
+
 /// Projet vide (plaque et grille par défaut, aucun contrôleur).
 #[wasm_bindgen]
 pub fn default_project() -> String {
@@ -482,6 +509,21 @@ mod tests {
         let imported: serde_json::Value =
             serde_json::from_str(&import_outline(&svg).unwrap()).unwrap();
         assert!((imported["width"].as_f64().unwrap() - 120.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn gallery_is_exposed() {
+        let ids: Vec<String> = serde_json::from_str(&gallery_ids()).unwrap();
+        assert!(ids.len() >= 12);
+        assert_eq!(ids[0], "honeycomb");
+        let fan = fan_template(120).unwrap();
+        let p = Project::from_json(&gallery_apply(&fan, "truchet").unwrap()).unwrap();
+        assert!(matches!(p.layout, fabvents_core::project::Layout::Truchet(_)));
+        assert_eq!(p.features.len(), 4);
+        let t: serde_json::Value =
+            serde_json::from_str(&gallery_thumbnail("honeycomb").unwrap()).unwrap();
+        assert_eq!(t["width"], 120.0);
+        assert!(t["path"].as_str().unwrap().starts_with('M'));
     }
 
     #[test]

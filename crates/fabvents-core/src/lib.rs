@@ -23,6 +23,7 @@ pub mod export;
 pub mod field;
 pub mod fit;
 pub mod flow;
+pub mod gallery;
 pub mod geom;
 pub mod import;
 pub mod issue;

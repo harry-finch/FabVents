@@ -1,7 +1,7 @@
 // Web Worker du moteur : charge le WebAssembly de `fabvents-wasm` et répond
 // aux demandes du fil principal. Le calcul ne bloque jamais l'interface.
 
-import init, { Engine, read_project, example_project, default_project, engine_version, import_outline, fan_template, import_shape, shape_preview, solve_open_ratio, script_example, controller_preview, controller_crests } from '../wasm/fabvents.js';
+import init, { Engine, read_project, example_project, default_project, engine_version, import_outline, fan_template, import_shape, shape_preview, solve_open_ratio, script_example, controller_preview, controller_crests, gallery_ids, gallery_apply, gallery_thumbnail } from '../wasm/fabvents.js';
 
 type Request =
   | { kind: 'compute'; id: number; project: string }
@@ -14,7 +14,9 @@ type Request =
   | { kind: 'preview'; id: number; shape: string }
   | { kind: 'controller-preview'; id: number; controller: string; channel: string; x: number; y: number; width: number; height: number; cols: number; rows: number }
   | { kind: 'controller-crests'; id: number; controller: string; channel: string; width: number; height: number; cols: number; rows: number }
-  | { kind: 'solve'; id: number; project: string; target: number; param: string };
+  | { kind: 'solve'; id: number; project: string; target: number; param: string }
+  | { kind: 'gallery-apply'; id: number; project: string; motif: string }
+  | { kind: 'gallery-thumbnail'; id: number; motif: string };
 
 let engine: Engine | null = null;
 
@@ -23,7 +25,7 @@ const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown a
 
 const ready = init().then(() => {
   engine = new Engine();
-  post({ kind: 'ready', version: engine_version(), example: example_project(), blank: default_project(), script: script_example() });
+  post({ kind: 'ready', version: engine_version(), example: example_project(), blank: default_project(), script: script_example(), gallery: JSON.parse(gallery_ids()) });
 });
 ready.catch((e) => post({ kind: 'failed', error: String(e) }));
 
@@ -78,6 +80,10 @@ onmessage = async (ev: MessageEvent<Request>) => {
       post({ kind: 'result', id: req.id, ok: true, value: import_shape(req.text) });
     } else if (req.kind === 'solve') {
       post({ kind: 'result', id: req.id, ok: true, value: solve_open_ratio(req.project, req.target, req.param) });
+    } else if (req.kind === 'gallery-apply') {
+      post({ kind: 'result', id: req.id, ok: true, value: gallery_apply(req.project, req.motif) });
+    } else if (req.kind === 'gallery-thumbnail') {
+      post({ kind: 'result', id: req.id, ok: true, value: gallery_thumbnail(req.motif) });
     } else if (req.kind === 'preview') {
       post({ kind: 'result', id: req.id, ok: true, value: shape_preview(req.shape) });
     } else if (req.kind === 'controller-preview') {

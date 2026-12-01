@@ -19,6 +19,8 @@ export class EngineClient {
   onReady: (version: string, example: string, blank: string) => void = () => {};
   /** Script de départ d'une disposition scriptée (fourni par le moteur). */
   scriptExample = '';
+  /** Identifiants des motifs de la galerie, dans l'ordre d'affichage. */
+  galleryIds: string[] = [];
   onFailed: (error: string) => void = () => {};
   onFrame: (frame: FrameData) => void = () => {};
   onFrameError: (code: string) => void = () => {};
@@ -35,6 +37,7 @@ export class EngineClient {
     switch (msg.kind) {
       case 'ready':
         this.scriptExample = msg.script ?? '';
+        this.galleryIds = msg.gallery ?? [];
         this.onReady(msg.version, msg.example, msg.blank);
         break;
       case 'failed':
@@ -116,6 +119,16 @@ export class EngineClient {
   /** Crêtes de la répétition d'un contrôleur sur la plaque (`x, y…`, polylignes séparées par NaN). */
   controllerCrests(controller: string, channel: string, width: number, height: number, cols: number, rows: number): Promise<Float64Array> {
     return this.#call<Float64Array>({ kind: 'controller-crests', controller, channel, width, height, cols, rows });
+  }
+
+  /** Motif de la galerie appliqué au projet (JSON du projet). */
+  galleryApply(project: string, motif: string): Promise<string> {
+    return this.#call({ kind: 'gallery-apply', project, motif });
+  }
+
+  /** Vignette d'un motif de la galerie (JSON `{ width, height, path }`). */
+  galleryThumbnail(motif: string): Promise<string> {
+    return this.#call({ kind: 'gallery-thumbnail', motif });
   }
 
   /** Projet d'un gabarit de grille de ventilateur. */

@@ -63,7 +63,6 @@ pub fn svg(d: &Drawing) -> String {
 
 /// Un contour, Y retourné (le SVG a l'axe Y vers le bas).
 fn contour(s: &mut String, c: &Contour, h: f64) {
-    let pt = |v: Vec2| format!("{} {}", num(v.x, DECIMALS), num(h - v.y, DECIMALS));
     match c {
         Contour::Circle { center, radius } => {
             let _ = writeln!(
@@ -74,9 +73,30 @@ fn contour(s: &mut String, c: &Contour, h: f64) {
                 num(*radius, DECIMALS)
             );
         }
+        c => {
+            let mut d = String::new();
+            path_data(&mut d, c, h, DECIMALS);
+            if !d.is_empty() {
+                let _ = writeln!(s, r#"    <path d="{d}"/>"#);
+            }
+        }
+    }
+}
+
+/// Données de chemin SVG (`d`) d'un contour, Y retourné : arcs exacts, un
+/// cercle en deux demi-cercles. Rien pour un chemin de moins de deux sommets.
+pub fn path_data(d: &mut String, c: &Contour, h: f64, decimals: usize) {
+    let pt = |v: Vec2| format!("{} {}", num(v.x, decimals), num(h - v.y, decimals));
+    match c {
+        Contour::Circle { center, radius } => {
+            let r = num(*radius, decimals);
+            let a = Vec2::new(center.x - radius, center.y);
+            let b = Vec2::new(center.x + radius, center.y);
+            let _ = write!(d, "M{}A{r} {r} 0 1 0 {}A{r} {r} 0 1 0 {}Z", pt(a), pt(b), pt(a));
+        }
         Contour::Path(v) if v.len() >= 2 => {
             let n = v.len();
-            let mut d = format!("M{}", pt(v[0].p));
+            let _ = write!(d, "M{}", pt(v[0].p));
             for i in 0..n {
                 let (a, b) = (v[i], v[(i + 1) % n]);
                 if a.bulge == 0.0 {
@@ -89,15 +109,28 @@ fn contour(s: &mut String, c: &Contour, h: f64) {
                     // Un arc trigonométrique (Y vers le haut) devient un arc de
                     // sens négatif une fois Y retourné : drapeau de balayage 0.
                     let sweep = u8::from(a.bulge < 0.0);
-                    let rr = num(r, DECIMALS);
+                    let rr = num(r, decimals);
                     let _ = write!(d, "A{rr} {rr} 0 {large} {sweep} {}", pt(b.p));
                 }
             }
             d.push('Z');
-            let _ = writeln!(s, r#"    <path d="{d}"/>"#);
         }
         Contour::Path(_) => {}
     }
+}
+
+/// Silhouette de la plaque en un seul chemin SVG (`d`, Y retourné, repère
+/// `0 0 largeur hauteur`) : contour de la plaque puis contours intérieurs
+/// (perforations, îlots, trous de fixation), à remplir en pair-impair
+/// (`fill-rule="evenodd"`). Sert aux vignettes de la galerie.
+pub fn silhouette(d: &Drawing, decimals: usize) -> String {
+    let h = d.project.plate.extent().y;
+    let mut out = String::new();
+    path_data(&mut out, &d.project.plate.contour(), h, decimals);
+    for c in d.inner_contours() {
+        path_data(&mut out, &c, h, decimals);
+    }
+    out
 }
 
 fn escape(t: &str) -> String {
@@ -139,6 +172,18 @@ mod tests {
         let out = svg(&Drawing::new(&p, &f));
         assert!(out.contains("A"));
         assert_eq!(out.matches("<path").count(), f.holes.len() + 1);
+    }
+
+    #[test]
+    fn silhouette_is_one_even_odd_path() {
+        let p = Project::example();
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        let d = silhouette(&Drawing::new(&p, &f), 1);
+        // Plaque + un sous-chemin par trou.
+        assert_eq!(d.matches('M').count(), f.holes.len() + 1);
+        assert!(d.starts_with('M'));
+        assert!(!d.contains("NaN"));
     }
 
     #[test]

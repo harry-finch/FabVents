@@ -78,6 +78,31 @@ pub fn export_bytes(
     })
 }
 
+/// Gabarits de ventilateur et motifs de la galerie, un par ligne
+/// (`fabvents template --list`).
+pub fn template_list() -> String {
+    use std::fmt::Write;
+    let mut s = String::from("Grilles de ventilateur (fabvents template <taille>) :\n");
+    for (size, ..) in fabvents_core::templates::FANS {
+        let _ = writeln!(s, "  {size:<12} grille de ventilateur {size} mm");
+    }
+    s.push_str("\nGalerie de motifs (fabvents template <motif> [--on <projet.json>]) :\n");
+    for m in &fabvents_core::gallery::MOTIFS {
+        let _ = writeln!(s, "  {:<12} {} — {}", m.id, m.title, m.description);
+    }
+    s
+}
+
+/// Motifs de la galerie (serveur MCP).
+pub fn gallery_json() -> Value {
+    Value::Array(
+        fabvents_core::gallery::MOTIFS
+            .iter()
+            .map(|m| json!({ "id": m.id, "title": m.title, "description": m.description }))
+            .collect(),
+    )
+}
+
 pub fn parse_param(s: &str) -> Result<SolveParam, String> {
     match s {
         "size" | "taille" => Ok(SolveParam::Size),
@@ -125,7 +150,7 @@ fn timestamp() -> String {
 pub const GUIDE: &str = r#"# Projet FabVents (format JSON `fabvents.project`)
 
 Unités : millimètres et degrés. Origine en bas à gauche de la plaque, Y vers le haut.
-Partez d'un projet existant (outil `fabvents_new_project`) et modifiez seulement ce qui compte ; les champs absents prennent leur valeur par défaut.
+Partez d'un projet existant (outil `fabvents_new_project`) et modifiez seulement ce qui compte ; les champs absents prennent leur valeur par défaut. La galerie (`fabvents_gallery`) propose une quinzaine de motifs réussis (nid d'abeille, persiennes, grille d'enceinte, Fibonacci, coquille, vagues de fentes, triangles alternés, vannerie, vagues, labyrinthe, empreinte, feuille, Truchet, bois, tourbillon) : `fabvents_new_project` avec `kind: gallery` et `motif` en donne le projet, sur la plaque d'un `project` existant si besoin (motif adapté à sa zone utile, le reste gardé) — un bon point de départ à retoucher.
 
 - `plate` : `outline` (`rectangle`, `circle`, `ellipse`, `custom` + `custom: [{x,y}…]`), `width`, `height`, `corner_radius`, `margin` (bande sans perforation), `thickness`, `zone` (`{"type":"plate"}`, `{"type":"circle","center":{x,y},"diameter"}`, `{"type":"rectangle","center","width","height","corner"}`).
 - `layout.mode` :
@@ -156,6 +181,15 @@ Le moteur ne corrige jamais une valeur : lisez `issues` (code, gravité, champ).
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn template_list_shows_fans_and_gallery() {
+        let s = template_list();
+        assert!(s.contains("120"));
+        for m in &fabvents_core::gallery::MOTIFS {
+            assert!(s.contains(m.id) && s.contains(m.title), "{}", m.id);
+        }
+    }
 
     #[test]
     fn timestamp_is_iso() {

@@ -45,11 +45,19 @@ cd crates/fabvents-desktop && cargo tauri build
 1. **À gauche** : plaque, disposition (dont l'**alternance** de la grille une case sur deux : vannerie de fentes, triangles alternés ; le **pas lié à la taille**, proportionnel ou à nervure constante), forme (cercle, rectangle, polygone, étoile, fente, ellipse, losange, croix, chevron, feuille, **anneau à ponts** ; l'**atelier de formes** et la forme cible du morphing), bords, fabrication (nervure mini, dépouille et dalles de l'export STEP).
 2. **Au centre** : onglets **Taille**, **Espacement**, **Angle**, **Forme**, **Chemin**, **Plaque** ; poser un point (`P`), une ligne (`L`), une courbe (`C`), une image (`I`) ou un bruit (`N`, variation organique sur toute la plaque), glisser les poignées. La forme peut aussi être **dispersée** trou par trou (taille, angle, position, avec une graine).
 3. **À droite** : élément sélectionné (dont la **répétition** d'un contrôleur : ondes concentriques, bandes parallèles ou qui suivent une courbe ; les **réglages d'une image** : niveaux, gamma, seuil, et le mode **Contours**, voir l'exemple [logo dont le contour change de forme](docs/exemples/logo-contour.md)), mesures (et « Viser un taux… »), messages du moteur.
-4. **Fichier** : nouveau projet, exemple, gabarits de ventilateur, **préréglages** (motifs enregistrés, adaptés à la plaque en cours), ouvrir, enregistrer.
+4. **Fichier** : nouveau projet, exemple, **galerie de motifs** (voir plus bas), gabarits de ventilateur, **préréglages** (motifs enregistrés, adaptés à la plaque en cours), ouvrir, enregistrer.
 5. **En situation** (en haut à droite) : importer la photo d'un mur, d'une façade ou d'un meuble (JPEG, PNG), y poser la plaque en perspective en glissant ses quatre coins, choisir la matière (couleur unie, bois clair ou foncé, acier, acrylique blanc ou noir) et ce qu'on voit à travers les perforations (la photo, une couleur, un rétroéclairage), puis exporter l'image à la résolution de la photo. Le motif suit les réglages en direct. La photo et le placement restent sur le poste (repris au lancement), hors du fichier de projet.
 6. **Exporter** : SVG (projet embarqué, rouvrable), DXF R12, STEP, STEP par dalle (ZIP), PNG, image en situation, projet `.fabvents.json`.
 
 Raccourcis : `?` dans l'application.
+
+### Galerie de motifs
+
+**Fichier → Galerie…** propose quinze motifs prêts à l'emploi, avec leur vignette calculée par le moteur. Choisir un motif l'applique à la plaque en cours, adapté à la taille de sa zone utile : le contour, les éléments de plaque (trous de fixation, zones réservées) et la fabrication ne changent pas, et `⌘Z` revient au motif précédent.
+
+![Les quinze motifs de la galerie sur une plaque de 200 × 150 mm](docs/images/galerie.png)
+
+Dans l'ordre : nid d'abeille (`honeycomb`), persiennes (`louvers`), grille d'enceinte (`speaker`), Fibonacci (`fibonacci`), coquille en spirale logarithmique (`nautilus`) ; vagues de fentes (`slot-waves`), triangles alternés (`triangles`), vannerie (`basketweave`), vagues (`waves`), labyrinthe (`maze`) ; empreinte (`fingerprint`), feuille (`leaf`), Truchet (`truchet`), bois (`wood`), tourbillon (`swirl`). Tous sont sans erreur, avec une nervure d'au moins 1 mm et un export STEP accepté sur une plaque de 200 × 150 mm en 3 mm.
 
 ## Ligne de commande et agents IA
 
@@ -61,13 +69,15 @@ cargo install --path crates/fabvents-cli
 
 | Commande | Rôle |
 | --- | --- |
+| `fabvents template --list` | Gabarits de ventilateur et motifs de la galerie |
 | `fabvents template 120 > grille.json` | Gabarit de grille de ventilateur |
+| `fabvents template honeycomb --on grille.json > nid.json` | Motif de la galerie, sur la plaque d'un projet (sans `--on` : plaque de 200 × 150 mm) |
 | `fabvents info grille.json` | Mesures et messages (JSON) |
 | `fabvents solve grille.json --target 35 --param size -o réglé.json` | Viser un taux d'ouverture (taille ou espacement), sans nervure trop fine |
 | `fabvents export réglé.json plaque.svg plaque.dxf plaque.step aperçu.png` | Exports, selon l'extension (`.svg`, `.dxf`, `.step`, `.zip`, `.png`, `.json`) |
 | `fabvents mcp` | Serveur MCP sur stdio |
 
-Le serveur MCP expose six outils à un agent (Claude Code, Cursor…) : guide du format, nouveau projet, calcul, solveur de taux d'ouverture, aperçu PNG, export. Pour l'ajouter à Claude Code :
+Le serveur MCP expose sept outils à un agent (Claude Code, Cursor…) : guide du format, galerie de motifs, nouveau projet (exemple, gabarit ou motif de la galerie), calcul, solveur de taux d'ouverture, aperçu PNG, export. Pour l'ajouter à Claude Code :
 
 ```bash
 claude mcp add fabvents -- fabvents mcp

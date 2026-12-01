@@ -12,6 +12,7 @@
   import HelpDialog from './components/HelpDialog.svelte';
   import ShapeWorkshop from './components/ShapeWorkshop.svelte';
   import PresetsDialog from './components/PresetsDialog.svelte';
+  import GalleryDialog from './components/GalleryDialog.svelte';
   import SituationView from './components/SituationView.svelte';
   import SituationPanel from './components/SituationPanel.svelte';
   import { situation, PHOTO_TYPES } from './lib/situation.svelte';
@@ -71,7 +72,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (!store.project || store.help || store.workshop || store.presetsOpen) return;
+    if (!store.project || store.help || store.workshop || store.presetsOpen || store.galleryOpen) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
     if (mod && !typing(e)) {
@@ -188,6 +189,7 @@
 {#if store.help}<HelpDialog />{/if}
 {#if store.workshop}<ShapeWorkshop />{/if}
 {#if store.presetsOpen}<PresetsDialog />{/if}
+{#if store.galleryOpen}<GalleryDialog />{/if}
 
 <div class="toasts" aria-live="polite">
   {#each store.toasts as tt (tt.id)}

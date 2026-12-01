@@ -1,0 +1,31 @@
+# ADR-0020 : Galerie de motifs intégrée
+
+Status: Accepted
+Date: 2026-12-01
+
+## Context
+
+R-028 ajoute une galerie d'une douzaine de motifs prêts à l'emploi, dans le menu Fichier, avec une vignette calculée par le moteur, un titre et une ligne de description. Choisir un motif l'applique à la plaque en cours, adapté à ses proportions comme les préréglages (EXP-10), sans toucher au contour, aux éléments de plaque ni à la fabrication. La ligne de commande (`fabvents template --list`) et le serveur MCP doivent y avoir accès. Exigences : sur une plaque de 200 × 150 mm en 3 mm, aucune erreur, nervure ≥ 1 mm, export STEP accepté ; sur une plaque ronde de 120 mm, tout reste dans la zone utile ; vignettes affichées en moins d'une seconde à l'ouverture.
+
+## Decision
+
+- **Motifs dans `fabvents-core`** (module `gallery`) : chaque motif est une fonction qui construit la partie « motif » d'un projet (disposition, forme, bords, contrôleurs) pour une plaque donnée, avec un identifiant stable (`honeycomb`, `louvers`, `speaker`, `fibonacci`, `nautilus`, `slot-waves`, `triangles`, `basketweave`, `waves`, `maze`, `fingerprint`, `leaf`, `truchet`, `wood`, `swirl`), un titre et une description en français pour la CLI et le MCP. L'interface affiche ses propres textes (`gallery.items.<id>` dans les locales, FR et EN). `Motif::apply` remplace disposition, forme, bords et contrôleurs ; nom, plaque (contour, dimensions, marge, zone, épaisseur), éléments de plaque et fabrication sont gardés. `Motif::project` applique le motif à la plaque par défaut (200 × 150 mm, 3 mm).
+- **Adaptation à la plaque côté moteur** : l'interface appelle le moteur (`gallery_apply`) plutôt que la mise à l'échelle des préréglages de `store.svelte.ts`, pour que la CLI et le MCP donnent le même projet. Les longueurs du motif (tailles, pas, échelles, périodes, portées) sont celles d'un motif dessiné pour la zone utile de la plaque de référence (188 × 138 mm : 200 × 150 moins la marge de 6 mm), multipliées par `k = (aire de la boîte de la zone utile / aire de référence)^¼` et arrondies au dixième de millimètre. Le facteur est la racine carrée du rapport des tailles, pas le rapport lui-même : une grille de ventilateur de 60 mm (k ≈ 0,59) garde des perforations fabricables et un panneau de 400 × 300 mm (k ≈ 1,42) ne devient pas grossier. Les centres (spirales, rayons, tourbillon, contrôleurs ponctuels) sont au centre de la plaque, comme les dispositions rayonnantes.
+- **Nervures fixes** : les nervures, ponts et écarts entre perforations (1,8 mm pour la plupart des motifs, 1,6 mm pour le Voronoï étiré, 2 à 2,8 mm pour le pas lié en écart de la coquille et de Fibonacci) sont des valeurs de fabrication et ne suivent pas la plaque ; les pas des grilles en découlent (`pas = taille + nervure`). Labyrinthe et empreinte : graine, échelle, taux et lissage choisis pour une nervure ≥ 1 mm sur les plaques usuelles (ventilateurs de 60 et 120 mm, plaque ronde de 120 mm, plaque de référence) ; la réaction-diffusion ne la garantit pas sur toute plaque et le moteur le signale alors (`bridge.thin`), comme pour tout projet.
+- **Vignettes** : calculées par le moteur (`gallery::thumbnail`, `gallery_thumbnail` en WebAssembly) sur une petite plaque de 120 × 90 mm (marge 4 mm), rendues en un seul chemin SVG à remplir en pair-impair (`export::svg::silhouette` : contour de la plaque puis perforations, au dixième de millimètre). L'interface les dessine en SVG avec les jetons du canevas (`--canvas-bg`, `--plate-fill`). Le Web Worker les calcule une à une (le calcul du canevas passe entre deux), 1,5 s après le lancement et à l'ouverture du menu Fichier, et l'interface les garde pour la session (`gallery.svelte.ts`).
+- **CLI et MCP** : `fabvents template --list` liste les gabarits de ventilateur et les motifs ; `fabvents template <motif> [--on projet.json]` produit le projet (sur la plaque du projet donné, sinon 200 × 150 mm). MCP : outil `fabvents_gallery` (liste) et `fabvents_new_project` avec `kind: gallery`, `motif` et un `project` facultatif.
+
+## Alternatives considered
+
+- Réutiliser la mise à l'échelle des préréglages de l'interface (`applyPreset`, rapport des tailles non amorti, tout mis à l'échelle) : la CLI n'y aurait pas accès, et une petite plaque aurait des nervures et des perforations trop fines.
+- Motifs stockés en projets JSON figés à mettre à l'échelle : il faudrait une mise à l'échelle générique de toutes les dispositions en Rust ; construire chaque motif pour la plaque garde les nervures exactes et les règles du motif lisibles.
+- Vignettes figées dans le dépôt (images ou chemins précalculés) : instantanées, mais elles dériveraient du moteur ; calculées à la volée, elles restent justes.
+- Vignettes en Canvas 2D : le SVG se met à l'échelle sans flou et suit le thème par les jetons CSS, sans redessin.
+
+## Consequences
+
+La galerie montre d'un coup d'œil les dispositions de la v1.1 à la v1.3. Le motif appliqué n'est pas celui de la vignette à l'identique : il est construit pour la plaque en cours (plus ou moins de perforations, même aspect). Les motifs à réaction-diffusion dominent le temps de calcul des vignettes (environ 0,4 et 0,6 s en natif) ; en WebAssembly, les quinze vignettes s'affichent en 0,8 s environ quand la galerie est ouverte avant la fin du calcul d'avance, aussitôt sinon. Une évolution d'un motif change le projet produit pour un même identifiant ; les projets déjà enregistrés ne changent pas (le motif y est recopié).
+
+## Validation
+
+Tests `gallery::tests` : identifiants uniques ; facteur 1 sur la plaque de référence ; chaque motif sur 200 × 150 mm en 3 mm sans erreur, nervure ≥ 1 mm, sans nervure trop fine, export STEP accepté ; chaque motif sur une plaque ronde de 120 mm : toutes les perforations dans la zone utile (à 0,06 mm près, flèche de la zone facettisée), sans nervure trop fine ; plaque, éléments, fabrication et nom gardés ; mise à l'échelle (petite et grande plaque, nervure inchangée) ; vignettes ; projets relus à l'identique. `export::svg::tests::silhouette_is_one_even_odd_path`, `fabvents-wasm::tests::gallery_is_exposed`, `fabvents-cli` : `template_list_shows_fans_and_gallery`, `mcp::tests::gallery_lists_and_applies_motifs`. Interface : temps d'affichage mesuré dans Chrome sans fenêtre (ouverture à froid : 15 vignettes en 0,83 s ; après le calcul d'avance : 0,02 s).

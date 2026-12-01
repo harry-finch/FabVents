@@ -10,6 +10,7 @@
 // Le canevas édite des « éléments » : les contrôleurs du canal affiché, ou
 // les tracés de la disposition Chemin dans l'onglet Chemin.
 
+import { gallery } from './gallery.svelte';
 import { EngineClient } from './engine';
 import { t } from './i18n.svelte';
 import { rasterFromFile } from './image';
@@ -177,6 +178,8 @@ class Store {
   filePath = $state<string | null>(null);
   /** Bibliothèque de préréglages ouverte. */
   presetsOpen = $state(false);
+  /** Galerie de motifs ouverte. */
+  galleryOpen = $state(false);
   toasts = $state<{ id: number; text: string }[]>([]);
   #toastSeq = 0;
 
@@ -187,6 +190,8 @@ class Store {
       this.#example = example;
       this.#blank = blank;
       void this.#restore();
+      // Vignettes de la galerie calculées d'avance, après le premier dessin.
+      setTimeout(() => void gallery.load(this.engine), 1500);
     };
     this.engine.onFailed = () => (this.engineState = 'failed');
     this.engine.onFrame = (f) => {
@@ -654,6 +659,25 @@ class Store {
       this.toast(t('templates.loaded', { size }));
     } catch {
       this.toast(t('templates.failed'));
+    }
+  }
+
+  /** Motif de la galerie appliqué à la plaque en cours (calculé par le
+   *  moteur) : disposition, forme, bords et contrôleurs remplacés, adaptés à
+   *  la taille de la zone utile ; contour, dimensions, marge, zone,
+   *  épaisseur, éléments de plaque et fabrication gardés. Une étape
+   *  d'annulation. */
+  async applyGallery(id: string) {
+    if (!this.project) return;
+    try {
+      const json = await this.engine.galleryApply(this.#snapshot(), id);
+      this.#push(this.#snapshot());
+      this.#replace(json);
+      this.select(null);
+      this.toast(t('gallery.applied', { name: t(`gallery.items.${id}.title` as never) }));
+    } catch (e) {
+      const code = e instanceof Error ? e.message : '';
+      this.toast(t(`errors.${code}` as never));
     }
   }
 

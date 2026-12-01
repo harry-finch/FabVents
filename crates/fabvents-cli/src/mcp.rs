@@ -2,12 +2,13 @@
 //! par ligne. Rien d'autre que les réponses n'est écrit sur la sortie
 //! standard (les journaux vont sur la sortie d'erreur).
 //!
-//! Outils : guide du format, nouveau projet, calcul (mesures et messages),
-//! solveur de taux d'ouverture, aperçu PNG, export dans un fichier.
+//! Outils : guide du format, galerie de motifs, nouveau projet (exemple,
+//! gabarit ou motif de la galerie), calcul (mesures et messages), solveur
+//! de taux d'ouverture, aperçu PNG, export dans un fichier.
 
 use crate::render::base64;
 use crate::tools;
-use fabvents_core::{templates, Project};
+use fabvents_core::{gallery, templates, Project};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
@@ -28,10 +29,11 @@ fn project_prop() -> Value {
 pub fn tools_list() -> Value {
     json!([
         tool("fabvents_guide", "Guide du format de projet FabVents (dispositions, formes, contrôleurs, unités). À lire avant de modifier un projet.", json!({}), &[]),
+        tool("fabvents_gallery", "Motifs de la galerie intégrée : identifiant, titre et description de chacun (nid d'abeille, persiennes, grille d'enceinte, Fibonacci, labyrinthe, Truchet…). À appliquer avec fabvents_new_project (`kind: gallery`).", json!({}), &[]),
         tool(
             "fabvents_new_project",
-            "Nouveau projet de départ : `example` (plaque 200 × 150 avec contrôleurs), `default` (grille simple) ou `fan` (grille de ventilateur, avec `fan_size` 40, 60, 80, 92, 120 ou 140).",
-            json!({ "kind": { "type": "string", "enum": ["example", "default", "fan"] }, "fan_size": { "type": "integer" } }),
+            "Nouveau projet de départ : `example` (plaque 200 × 150 avec contrôleurs), `default` (grille simple), `fan` (grille de ventilateur, avec `fan_size` 40, 60, 80, 92, 120 ou 140) ou `gallery` (motif `motif` de la galerie, voir fabvents_gallery ; sur la plaque de `project` s'il est donné — contour, dimensions, marge, zone, épaisseur, éléments de plaque et fabrication gardés, motif adapté à la zone utile — sinon sur une plaque 200 × 150 mm).",
+            json!({ "kind": { "type": "string", "enum": ["example", "default", "fan", "gallery"] }, "fan_size": { "type": "integer" }, "motif": { "type": "string", "description": "Identifiant d'un motif de la galerie (kind gallery)." }, "project": project_prop() }),
             &["kind"],
         ),
         tool(
@@ -84,6 +86,9 @@ pub fn call(name: &str, args: &Value) -> Value {
     let run = || -> Result<Value, String> {
         match name {
             "fabvents_guide" => Ok(text(tools::GUIDE)),
+            "fabvents_gallery" => Ok(text(
+                serde_json::to_string_pretty(&tools::gallery_json()).unwrap_or_default(),
+            )),
             "fabvents_new_project" => {
                 let p = match args
                     .get("kind")
@@ -96,6 +101,20 @@ pub fn call(name: &str, args: &Value) -> Value {
                             args.get("fan_size").and_then(Value::as_u64).unwrap_or(120) as u32;
                         templates::fan_grill(size)
                             .ok_or("taille de ventilateur inconnue (40, 60, 80, 92, 120 ou 140)")?
+                    }
+                    "gallery" => {
+                        let id = args
+                            .get("motif")
+                            .and_then(Value::as_str)
+                            .ok_or("argument `motif` manquant (voir fabvents_gallery)")?;
+                        let m = gallery::find(id).ok_or_else(|| {
+                            format!("motif inconnu « {id} » (voir fabvents_gallery)")
+                        })?;
+                        if args.get("project").is_some() {
+                            m.apply(&project_arg(args)?)
+                        } else {
+                            m.project()
+                        }
                     }
                     _ => Project::example(),
                 };
@@ -220,7 +239,7 @@ mod tests {
         let r = rpc("initialize", json!({ "protocolVersion": "2025-06-18" }));
         assert_eq!(r["result"]["serverInfo"]["name"], "fabvents");
         let tools = rpc("tools/list", json!({}));
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 6);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 7);
         assert!(
             handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none()
         );
@@ -258,6 +277,38 @@ mod tests {
         let bad = rpc(
             "tools/call",
             json!({ "name": "fabvents_export", "arguments": { "project": project, "format": "svg", "path": "relatif.svg" } }),
+        );
+        assert_eq!(bad["result"]["isError"], true);
+    }
+
+    #[test]
+    fn gallery_lists_and_applies_motifs() {
+        let r = rpc(
+            "tools/call",
+            json!({ "name": "fabvents_gallery", "arguments": {} }),
+        );
+        let list: Value =
+            serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(list.as_array().unwrap().len(), gallery::MOTIFS.len());
+        assert_eq!(list[0]["id"], "honeycomb");
+        let fan = templates::fan_grill(120).unwrap();
+        let r = rpc(
+            "tools/call",
+            json!({ "name": "fabvents_new_project", "arguments": { "kind": "gallery", "motif": "louvers", "project": serde_json::to_value(&fan).unwrap() } }),
+        );
+        let p = Project::from_json(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(p.plate, fan.plate);
+        assert_eq!(p.features, fan.features);
+        assert_ne!(p.layout, fan.layout);
+        let r = rpc(
+            "tools/call",
+            json!({ "name": "fabvents_new_project", "arguments": { "kind": "gallery", "motif": "swirl" } }),
+        );
+        let p = Project::from_json(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(p.plate, fabvents_core::project::Plate::default());
+        let bad = rpc(
+            "tools/call",
+            json!({ "name": "fabvents_new_project", "arguments": { "kind": "gallery", "motif": "rien" } }),
         );
         assert_eq!(bad["result"]["isError"], true);
     }

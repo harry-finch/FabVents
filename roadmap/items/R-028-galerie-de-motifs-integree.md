@@ -2,10 +2,10 @@
 id: R-028
 titre: "Galerie de motifs intégrée"
 resume: "Une douzaine de motifs prêts à l'emploi dans le menu Fichier, adaptés à la plaque en cours, aussi dans la CLI et le MCP."
-statut: specifiee
+statut: en-cours
 jalon: v1.3
 cree: 2026-11-30
-maj: 2026-11-30
+maj: 2026-12-01
 livree:
 ---
 ## But

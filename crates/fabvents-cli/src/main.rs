@@ -5,7 +5,10 @@
 //! fabvents export <projet.json> <sortie>…             export selon l'extension :
 //!                                                     .svg .dxf .step .zip .png .json
 //! fabvents solve <projet.json> --target 40 [--param size|spacing] [-o réglé.json]
+//! fabvents template --list                           gabarits et motifs de la galerie
 //! fabvents template <40|60|80|92|120|140>             gabarit de grille de ventilateur
+//! fabvents template <motif> [--on <projet.json>]      motif de la galerie (sur la plaque
+//!                                                     du projet donné, ou 200 × 150 mm)
 //! fabvents example                                    projet d'exemple
 //! fabvents mcp                                        serveur MCP sur stdio
 //! ```
@@ -20,7 +23,9 @@ const USAGE: &str = "Usage :
   fabvents info <projet.json>
   fabvents export <projet.json> <sortie.svg|.dxf|.step|.zip|.png|.json>… [--width px]
   fabvents solve <projet.json> --target <%> [--param size|spacing] [-o <réglé.json>]
+  fabvents template --list
   fabvents template <40|60|80|92|120|140>
+  fabvents template <motif> [--on <projet.json>]
   fabvents example
   fabvents mcp";
 
@@ -44,9 +49,23 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("template") => {
-            let size: u32 = args.get(1).and_then(|s| s.parse().ok()).ok_or(USAGE)?;
-            let p = fabvents_core::templates::fan_grill(size)
-                .ok_or("taille de ventilateur inconnue (40, 60, 80, 92, 120 ou 140)")?;
+            let id = args.get(1).ok_or(USAGE)?;
+            if id == "--list" || id == "-l" {
+                print!("{}", tools::template_list());
+                return Ok(());
+            }
+            let p = if let Ok(size) = id.parse::<u32>() {
+                fabvents_core::templates::fan_grill(size)
+                    .ok_or("taille de ventilateur inconnue (40, 60, 80, 92, 120 ou 140)")?
+            } else {
+                let m = fabvents_core::gallery::find(id).ok_or_else(|| {
+                    format!("motif inconnu « {id} » (fabvents template --list)")
+                })?;
+                match option(args, &["--on"]) {
+                    Some(path) => m.apply(&read(path)?),
+                    None => m.project(),
+                }
+            };
             println!("{}", p.to_json_pretty());
             Ok(())
         }
