@@ -194,7 +194,7 @@ Feuille de route étendue de R-015 à R-037 après l'examen de HoleSnap, MuralDX
 
 **Limites.** Contours d'image normalisés au maximum global (un pixel isolé affaiblit les autres) ; labyrinthe de la galerie avec îlots signalés ; aperçu en situation non mesuré dans le WebView de l'application de bureau.
 
-## 2026-12-02 — v1.4 : gravure et guilloché
+## 2026-12-01 — v1.4 : gravure et guilloché
 
 **Choix.**
 - Couche de gravure : `Project.engraving` (calques, avance, tolérance), étage de pipeline en cache après la découpe ; découpe des traits maison (i_overlay fusionnait les traits qui se croisent) ; obstacles tracés à l'extérieur du contour exact pour garantir la garde ; ordre au plus proche voisin avec sens alterné ; DXF `ENGRAVE` (couleur 7) et SVG `engrave` (`#000000`) avant les découpes (ADR-0021).

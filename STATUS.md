@@ -1,6 +1,6 @@
 # État du projet
 
-**Jalon** : **v1.1 — contrôleurs et réseaux**, **v1.2 — générateurs organiques**, **v1.3 — raffinements et galerie** et **v1.4 — gravure et guilloché** développées (30/11 au 02/12/2026), à tester (actions dans FabBoard ; numéro de version de l'application encore 1.0.0), voir [ROADMAP.md](ROADMAP.md). v1.0 (publication, R-008) : release `v1.0.0` en brouillon sur GitHub, installeurs à vérifier. v0.1 à v0.6 validées, v0.7 livrée pour essai.
+**Jalon** : **v1.1 — contrôleurs et réseaux**, **v1.2 — générateurs organiques**, **v1.3 — raffinements et galerie** et **v1.4 — gravure et guilloché** développées (30/11 et 01/12/2026), à tester (actions dans FabBoard ; numéro de version de l'application encore 1.0.0), voir [ROADMAP.md](ROADMAP.md). v1.0 (publication, R-008) : release `v1.0.0` en brouillon sur GitHub, installeurs à vérifier. v0.1 à v0.6 validées, v0.7 livrée pour essai.
 
 | Élément | État |
 | --- | --- |
