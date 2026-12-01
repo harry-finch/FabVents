@@ -14,7 +14,8 @@
 //! Bruit, dispersion des formes, dispositions Maillage et Rayons, six
 //! formes de plus, pas lié à la taille ; v1.2 : dispositions Labyrinthe de
 //! Turing, Nervures, Truchet et Le long du contour, sans changement de
-//! version). Les versions précédentes se lisent telles quelles.
+//! version ; v1.4 : couche de gravure `engraving`, absente quand elle est
+//! vide). Les versions précédentes se lisent telles quelles.
 
 use crate::geom::Vec2;
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,9 @@ pub struct Project {
     /// Trous de fixation et zones réservées.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<Feature>,
+    /// Couche de gravure (traits gravés, v1.4) ; absente : aucune gravure.
+    #[serde(skip_serializing_if = "is_default")]
+    pub engraving: Engraving,
 }
 
 impl Default for Project {
@@ -52,6 +56,7 @@ impl Default for Project {
             fabrication: Fabrication::default(),
             controllers: Vec::new(),
             features: Vec::new(),
+            engraving: Engraving::default(),
         }
     }
 }
@@ -102,6 +107,17 @@ impl Project {
 
     pub fn next_controller_id(&self) -> u32 {
         self.controllers.iter().map(|c| c.id).max().unwrap_or(0) + 1
+    }
+
+    /// Identifiant libre pour un nouveau calque de gravure.
+    pub fn next_engrave_layer_id(&self) -> u32 {
+        self.engraving
+            .layers
+            .iter()
+            .map(|l| l.id)
+            .max()
+            .unwrap_or(0)
+            + 1
     }
 }
 
@@ -1668,6 +1684,126 @@ fn is_single_tile(t: &[u32; 2]) -> bool {
 }
 
 // ---------------------------------------------------------------------------
+// Gravure
+
+/// Couche de gravure de la plaque : des calques de traits fins (fraise en
+/// V, laser en gravure vectorielle, stylo de traceur), et les réglages
+/// communs à tous les calques.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Engraving {
+    /// Calques, dans l'ordre de gravure.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<EngraveLayer>,
+    /// Vitesse d'avance de l'outil (mm/min), pour le temps estimé.
+    pub feed: f64,
+    /// Écart toléré en simplifiant les traits (mm).
+    pub tolerance: f64,
+}
+
+impl Default for Engraving {
+    fn default() -> Self {
+        Self {
+            layers: Vec::new(),
+            feed: 1000.0,
+            tolerance: 0.005,
+        }
+    }
+}
+
+/// Un calque de gravure : un générateur de traits, un masque, une garde
+/// autour des perforations et une épaisseur d'outil.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EngraveLayer {
+    pub id: u32,
+    pub generator: Generator,
+    pub mask: EngraveMask,
+    /// Calque masqué : ni dessiné, ni exporté, ni mesuré.
+    #[serde(skip_serializing_if = "is_true")]
+    pub visible: bool,
+    /// Distance gardée autour des perforations, des trous de fixation et
+    /// des zones réservées (mm).
+    pub guard: f64,
+    /// Épaisseur du trait (largeur de l'outil, mm) : dessin et export SVG.
+    pub tool: f64,
+}
+
+impl Default for EngraveLayer {
+    fn default() -> Self {
+        Self {
+            id: 1,
+            generator: Generator::default(),
+            mask: EngraveMask::Zone,
+            visible: true,
+            guard: 0.5,
+            tool: 0.1,
+        }
+    }
+}
+
+/// Générateur de traits d'un calque.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Generator {
+    /// Ondes rectilignes : y = k·d + A·sin(2πx / λ + k·α), tournées de
+    /// l'angle, autour du centre de la boîte du masque.
+    Waves(Waves),
+}
+
+impl Default for Generator {
+    fn default() -> Self {
+        Generator::Waves(Waves::default())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Waves {
+    /// Écart d entre deux lignes (mm).
+    pub spacing: f64,
+    /// Amplitude A (mm).
+    pub amplitude: f64,
+    /// Longueur d'onde λ (mm).
+    pub wavelength: f64,
+    /// Déphasage α ajouté d'une ligne à la suivante (degrés).
+    pub phase: f64,
+    /// Direction des lignes (degrés, 0 : horizontales).
+    pub angle: f64,
+}
+
+impl Default for Waves {
+    fn default() -> Self {
+        Self {
+            spacing: 1.0,
+            amplitude: 0.5,
+            wavelength: 8.0,
+            phase: 0.0,
+            angle: 0.0,
+        }
+    }
+}
+
+/// Masque d'un calque : là où ses traits sont gravés (toujours dans la
+/// plaque réduite de la marge).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EngraveMask {
+    /// Zone utile : plaque réduite de la marge, et zone perforée.
+    #[default]
+    Zone,
+    /// Cadran : disque de rayon `outer`, ou anneau si `inner` > 0.
+    Dial {
+        center: Vec2,
+        outer: f64,
+        #[serde(default)]
+        inner: f64,
+    },
+    /// Tracé fermé dessiné sur le canevas.
+    Curve(Curve),
+}
+
+// ---------------------------------------------------------------------------
 // Contrôleurs
 
 /// Un contrôleur : une géométrie posée sur la plaque et, pour chaque canal
@@ -2024,6 +2160,10 @@ fn six() -> u32 {
 
 fn yes() -> bool {
     true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
 }
 
 fn is_half(v: &f64) -> bool {

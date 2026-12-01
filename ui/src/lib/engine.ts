@@ -82,7 +82,8 @@ export class EngineClient {
     });
   }
 
-  export(format: 'svg' | 'dxf' | 'step', project: string): Promise<string> {
+  /** Export texte ; `engrave-svg` et `engrave-dxf` : gravure seule. */
+  export(format: 'svg' | 'dxf' | 'step' | 'engrave-svg' | 'engrave-dxf', project: string): Promise<string> {
     return this.#call({ kind: 'export', format, project, timestamp: stamp() });
   }
 

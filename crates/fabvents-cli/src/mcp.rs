@@ -38,7 +38,7 @@ pub fn tools_list() -> Value {
         ),
         tool(
             "fabvents_compute",
-            "Calcule un projet : nombre de perforations, taux d'ouverture (%), nervure minimale (mm), statistiques et messages du moteur (codes stables).",
+            "Calcule un projet : nombre de perforations, taux d'ouverture (%), nervure minimale (mm), statistiques, mesures de la gravure (traits, longueurs, temps estimé) et messages du moteur (codes stables).",
             json!({ "project": project_prop() }),
             &["project"],
         ),
@@ -50,13 +50,13 @@ pub fn tools_list() -> Value {
         ),
         tool(
             "fabvents_preview",
-            "Aperçu PNG du motif (plaque grise, perforations transparentes).",
+            "Aperçu PNG du motif (plaque grise, perforations transparentes, traits gravés en clair).",
             json!({ "project": project_prop(), "width": { "type": "integer", "description": "Largeur en pixels (16 à 4096, 800 par défaut)." } }),
             &["project"],
         ),
         tool(
             "fabvents_export",
-            "Exporte le projet dans un fichier : `svg` (laser), `dxf` (R12, mm), `step` (solide B-Rep), `step_zip` (une dalle par fichier), `png` ou `project` (JSON). `path` : chemin absolu du fichier à écrire.",
+            "Exporte le projet dans un fichier : `svg` (laser), `dxf` (R12, mm), `engrave_svg` ou `engrave_dxf` (gravure seule, traceur), `step` (solide B-Rep), `step_zip` (une dalle par fichier), `png` ou `project` (JSON). La gravure (`engraving`) est écrite avant les découpes dans le SVG et le DXF. `path` : chemin absolu du fichier à écrire.",
             json!({ "project": project_prop(), "format": { "type": "string", "enum": tools::FORMATS }, "path": { "type": "string" } }),
             &["project", "format", "path"],
         ),

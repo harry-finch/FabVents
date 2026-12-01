@@ -5,7 +5,7 @@ import init, { Engine, read_project, example_project, default_project, engine_ve
 
 type Request =
   | { kind: 'compute'; id: number; project: string }
-  | { kind: 'export'; id: number; format: 'svg' | 'dxf' | 'step'; project: string; timestamp?: string }
+  | { kind: 'export'; id: number; format: 'svg' | 'dxf' | 'step' | 'engrave-svg' | 'engrave-dxf'; project: string; timestamp?: string }
   | { kind: 'export-zip'; id: number; project: string; timestamp: string }
   | { kind: 'read'; id: number; text: string }
   | { kind: 'import'; id: number; text: string }
@@ -49,10 +49,15 @@ onmessage = async (ev: MessageEvent<Request>) => {
       const alertPoints = d.take_alert_points();
       const alertOffsets = d.take_alert_offsets();
       const tileCuts = d.take_tile_cuts();
+      const engravePoints = d.take_engrave_points();
+      const engraveOffsets = d.take_engrave_offsets();
+      const engraveLayers = d.take_engrave_layers();
+      const engraveClosed = d.take_engrave_closed();
       const report = JSON.parse(d.report());
       d.free();
       const ms = performance.now() - t0;
-      post({ kind: 'frame', id: req.id, frame: { circles, polyPoints, polyOffsets, outline, zonePoints, zoneOffsets, alertPoints, alertOffsets, tileCuts, report, ms } }, [
+      const frame = { circles, polyPoints, polyOffsets, outline, zonePoints, zoneOffsets, alertPoints, alertOffsets, tileCuts, engravePoints, engraveOffsets, engraveLayers, engraveClosed, report, ms };
+      post({ kind: 'frame', id: req.id, frame }, [
         circles.buffer as ArrayBuffer,
         polyPoints.buffer as ArrayBuffer,
         polyOffsets.buffer as ArrayBuffer,
@@ -62,10 +67,22 @@ onmessage = async (ev: MessageEvent<Request>) => {
         alertPoints.buffer as ArrayBuffer,
         alertOffsets.buffer as ArrayBuffer,
         tileCuts.buffer as ArrayBuffer,
+        engravePoints.buffer as ArrayBuffer,
+        engraveOffsets.buffer as ArrayBuffer,
+        engraveLayers.buffer as ArrayBuffer,
+        engraveClosed.buffer as ArrayBuffer,
       ]);
     } else if (req.kind === 'export') {
       const text =
-        req.format === 'svg' ? e.export_svg(req.project) : req.format === 'dxf' ? e.export_dxf(req.project) : e.export_step(req.project, req.timestamp ?? '');
+        req.format === 'svg'
+          ? e.export_svg(req.project)
+          : req.format === 'dxf'
+            ? e.export_dxf(req.project)
+            : req.format === 'engrave-svg'
+              ? e.export_engraving_svg(req.project)
+              : req.format === 'engrave-dxf'
+                ? e.export_engraving_dxf(req.project)
+                : e.export_step(req.project, req.timestamp ?? '');
       post({ kind: 'result', id: req.id, ok: true, value: text });
     } else if (req.kind === 'export-zip') {
       const bytes = e.export_step_zip(req.project, req.timestamp);

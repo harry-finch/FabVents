@@ -664,15 +664,18 @@ export type CtrlGeometry =
   /** Bruit lissé sur toute la plaque, sans portée : taille des motifs (mm), octaves (1 à 6), graine, décalage (mm). */
   | { type: 'noise'; scale: number; octaves: number; seed: number; offset?: Vec2 }
   /** Rectangle (zones réservées seulement). */
-  | { type: 'rect'; center: Vec2; width: number; height: number; corner: number };
+  | { type: 'rect'; center: Vec2; width: number; height: number; corner: number }
+  /** Disque ou anneau (cadran d'un calque de gravure) : rayon extérieur, rayon intérieur (0 : disque). */
+  | { type: 'ring'; center: Vec2; radius: number; inner: number };
 
 export type GeometryType = CtrlGeometry['type'];
 
 export type Channel = 'size' | 'spacing' | 'angle' | 'morph';
 export const CHANNELS: Channel[] = ['size', 'spacing', 'angle', 'morph'];
 
-/** Onglet du canevas : un canal, ou les tracés de la disposition Chemin. */
-export type Tab = Channel | 'path' | 'plate';
+/** Onglet du canevas : un canal, les tracés de la disposition Chemin, les
+ *  éléments de plaque ou les masques de la gravure. */
+export type Tab = Channel | 'path' | 'plate' | 'engrave';
 
 export type Side = 'both' | 'left' | 'right';
 
@@ -699,6 +702,64 @@ export interface Project {
   fabrication: Fabrication;
   controllers: Controller[];
   features?: Feature[];
+  /** Couche de gravure (R-033) ; absente : aucune gravure. */
+  engraving?: Engraving;
+}
+
+// ---- Gravure
+
+/** Vagues : y = k·d + A·sin(2πx / λ + k·α), tournées de l'angle. */
+export interface Waves {
+  spacing: number;
+  amplitude: number;
+  wavelength: number;
+  phase: number;
+  angle: number;
+}
+
+export type EngraveGenerator = { type: 'waves' } & Waves;
+export type GeneratorType = EngraveGenerator['type'];
+
+export type EngraveMask =
+  | { type: 'zone' }
+  | { type: 'dial'; center: Vec2; outer: number; inner: number }
+  | ({ type: 'curve' } & Curve);
+export type MaskType = EngraveMask['type'];
+
+export interface EngraveLayer {
+  id: number;
+  generator: EngraveGenerator;
+  mask: EngraveMask;
+  /** Absent : visible. */
+  visible?: boolean;
+  /** Garde autour des perforations, fixations et zones réservées (mm). */
+  guard: number;
+  /** Épaisseur de l'outil (mm). */
+  tool: number;
+}
+
+export interface Engraving {
+  layers: EngraveLayer[];
+  /** Avance (mm/min). */
+  feed: number;
+  /** Tolérance de simplification (mm). */
+  tolerance: number;
+}
+
+export const ENGRAVING_DEFAULT: Engraving = { layers: [], feed: 1000, tolerance: 0.005 };
+export const WAVES_DEFAULT: EngraveGenerator = { type: 'waves', spacing: 1, amplitude: 0.5, wavelength: 8, phase: 0, angle: 0 };
+
+/** Mesures de la gravure (calques visibles). */
+export interface EngraveMetrics {
+  layers: number;
+  strokes: number;
+  /** Longueur gravée (mm). */
+  length: number;
+  /** Déplacements à vide (mm). */
+  travel: number;
+  feed: number;
+  /** Temps estimé (s). */
+  time: number;
 }
 
 export type Severity = 'error' | 'warning' | 'info';
@@ -750,6 +811,8 @@ export interface Report {
   fingerprint?: string;
   /** Curseurs d'une disposition scriptée. */
   sliders?: ScriptSlider[];
+  /** Gravure : mesures et empreinte des traits. */
+  engraving?: { metrics: EngraveMetrics; fingerprint: string; recomputed: boolean };
 }
 
 /** Géométrie calculée par le moteur, prête à dessiner. */
@@ -766,6 +829,12 @@ export interface FrameData {
   alertOffsets: Uint32Array;
   /** Coupes des dalles : nombre de coupes en x, puis les x, puis les y. */
   tileCuts: Float64Array;
+  /** Traits gravés dans l'ordre de gravure : points, début de chaque trait
+   *  (plus la fin), calque (indice) et fermeture de chaque trait. */
+  engravePoints: Float64Array;
+  engraveOffsets: Uint32Array;
+  engraveLayers: Uint32Array;
+  engraveClosed: Uint8Array;
   report: Report;
   ms: number;
 }

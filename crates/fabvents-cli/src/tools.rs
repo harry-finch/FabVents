@@ -6,8 +6,17 @@ use fabvents_core::solve::{solve_open_ratio, SolveParam};
 use fabvents_core::{Pipeline, Project};
 use serde_json::{json, Value};
 
-/// Formats d'export.
-pub const FORMATS: [&str; 6] = ["svg", "dxf", "step", "step_zip", "png", "project"];
+/// Formats d'export (`engrave_svg`, `engrave_dxf` : gravure seule).
+pub const FORMATS: [&str; 8] = [
+    "svg",
+    "dxf",
+    "engrave_svg",
+    "engrave_dxf",
+    "step",
+    "step_zip",
+    "png",
+    "project",
+];
 
 pub fn read_project(text: &str) -> Result<Project, String> {
     Project::from_json(text).map_err(|e| format!("projet illisible ({})", e.code()))
@@ -23,6 +32,10 @@ pub fn report(project: &Project) -> Value {
         "stats": f.stats,
         "issues": f.issues,
         "fingerprint": f.fingerprint(),
+        "engraving": {
+            "metrics": f.engraving.metrics,
+            "fingerprint": fabvents_core::engrave::fingerprint(&f.engraving.strokes),
+        },
         "plate": { "width": project.plate.extent().x, "height": project.plate.extent().y, "thickness": project.plate.thickness },
     })
 }
@@ -47,8 +60,19 @@ pub fn export_bytes(
             codes.join(", ")
         ));
     }
+    if format.starts_with("engrave_") && f.engraving.strokes.is_empty() {
+        return Err("aucun trait de gravure à exporter (calques `engraving.layers` vides, masqués ou hors de la plaque)".into());
+    }
     let now = timestamp();
     Ok(match format {
+        "engrave_svg" => (
+            export::svg::svg_engraving(&export::Drawing::new(project, &f)).into_bytes(),
+            "svg",
+        ),
+        "engrave_dxf" => (
+            export::dxf::dxf_engraving(&export::Drawing::new(project, &f)).into_bytes(),
+            "dxf",
+        ),
         "svg" => (
             export::svg::svg(&export::Drawing::new(project, &f)).into_bytes(),
             "svg",
@@ -174,6 +198,7 @@ Partez d'un projet existant (outil `fabvents_new_project`) et modifiez seulement
 - Contrôleur Bruit (`noise`) : bruit lissé sur toute la plaque, sans portée (`reach` ignoré) ; `scale` = taille des motifs (mm, > 0), `octaves` de 1 à 6 ; ses maxima atteignent `target`. Options de l'influence : `contrast` (1 par défaut), `invert` (minima vers la cible), `hard_edge` (seuil), `symmetric` (angle : de `target` à son opposé), `step`, `cull`.
 - Contrôleur Image (`image`) : `{"type":"image","at":{x,y} (coin bas gauche),"width","height" (mm),"raster":{"width","height" (px, ≤ 512 × 512),"luma": octets de luminance en base64, ligne du haut d'abord}}`, sans portée ; les zones sombres atteignent `target`. Options de l'influence, dans cet ordre : `black`, `white` (niveaux 0 à 255, `black` < `white`, défaut 0 et 255 : la plage est étalée), `gamma` (> 0, défaut 1 : luminance^(1/gamma), plus grand éclaircit), `edges` (`{"width": mm ≥ 0}` : mode Contours, le poids vient de la force des contours de l'image — gradient de Sobel après un léger flou, 1 sur le contour le plus fort — étendue sur `width` mm ; utile sur le canal Forme pour changer la forme des trous le long du contour d'un logo), `threshold` (0 à 255, défaut 0 = désactivé : luminance — ou force des contours — en deux niveaux), puis `invert`, `contrast`, `hard_edge`. Erreurs `value.out_of_range`, `controller.levels_inverted` ; ces options sur un autre contrôleur : avertissement `controller.image_options_ignored`.
 - `features` : trous de fixation et zones réservées `[{ "id", "shape": {"type":"circle","center","diameter"} | {"type":"rectangle",…}, "cut": true|false, "clearance" }]`.
+- `engraving` (couche de gravure, absente par défaut : traits fins gravés à la fraise en V, au laser en vectoriel ou au stylo d'un traceur, en plus des perforations) : `{"layers": [calque…], "feed": avance en mm/min (1000, temps estimé), "tolerance": simplification des traits en mm (0.005, ≥ 0.0001)}`. Un calque : `{"id", "generator": {"type": "waves", "spacing": écart d entre lignes (mm, > 0), "amplitude": A (mm, ≥ 0), "wavelength": λ (mm, > 0), "phase": déphasage α ajouté d'une ligne à la suivante (degrés), "angle": direction des lignes (degrés)}, "mask": {"type": "zone"} (zone utile : plaque moins la marge ∩ zone perforée) | {"type": "dial", "center": {x,y}, "outer": rayon, "inner": rayon intérieur (0 : disque)} | {"type": "curve", "points": [{x,y}…], "closed": true, "fillets"}, "visible": true, "guard": garde autour des perforations, trous de fixation et zones réservées (mm, 0.5), "tool": épaisseur d'outil (mm, 0.1)}`. Vagues : ligne k d'équation y = k·d + A·sin(2πx/λ + k·α) dans le repère tourné de l'angle autour du centre du masque (centre du cadran, ou de la boîte du masque). Les traits s'arrêtent toujours à la marge, évitent les contours découpés élargis de la garde, et sont ordonnés (plus proche voisin, sens alterné, depuis le coin bas gauche) ; `fabvents_compute` donne `engraving.metrics` (`strokes`, `length`, `travel` à vide en mm, `time` en s = (longueur + vide) / avance). Calques masqués : ni exportés ni mesurés. Exports : la gravure sur le calque DXF `ENGRAVE` (couleur 7) et le groupe SVG `engrave` (trait `#000000`), écrits avant les découpes ; `engrave_svg` et `engrave_dxf` donnent la gravure seule. Erreurs du calque (`value.*`, `engraving.dial_inverted`, `engraving.too_dense` : trop de points) : le calque n'est pas gravé, l'export est refusé ; info `engraving.layer_empty` si un calque ne donne aucun trait.
 
 Le moteur ne corrige jamais une valeur : lisez `issues` (code, gravité, champ). Une erreur empêche le calcul ; `bridge.thin` signale des nervures plus fines que `min_bridge`.
 "#;
@@ -200,12 +225,36 @@ mod tests {
         assert!(t.starts_with("20"));
     }
 
+    fn engraved_example() -> Project {
+        let mut p = Project::example();
+        p.engraving
+            .layers
+            .push(fabvents_core::project::EngraveLayer::default());
+        p
+    }
+
     #[test]
     fn every_format_exports_the_example() {
-        let p = Project::example();
+        let p = engraved_example();
         for f in FORMATS {
             let (bytes, _) = export_bytes(&p, f, 300).unwrap();
             assert!(!bytes.is_empty(), "{f}");
         }
+        // Sans gravure, l'export de la gravure seule est refusé.
+        assert!(export_bytes(&Project::example(), "engrave_dxf", 300).is_err());
+    }
+
+    #[test]
+    fn report_and_exports_carry_the_engraving() {
+        let p = engraved_example();
+        let r = report(&p);
+        assert!(r["engraving"]["metrics"]["strokes"].as_u64().unwrap() > 10);
+        assert!(r["engraving"]["metrics"]["time"].as_f64().unwrap() > 0.0);
+        let (dxf, _) = export_bytes(&p, "dxf", 300).unwrap();
+        let dxf = String::from_utf8(dxf).unwrap();
+        assert!(dxf.find("\nENGRAVE\n").unwrap() < dxf.find("\nCUT_INNER\n").unwrap());
+        let (only, _) = export_bytes(&p, "engrave_svg", 300).unwrap();
+        let only = String::from_utf8(only).unwrap();
+        assert!(only.contains("id=\"engrave\"") && !only.contains("cut-inner"));
     }
 }

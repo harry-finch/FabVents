@@ -1,6 +1,6 @@
 <script lang="ts">
   // Panneau gauche : le motif (plaque, disposition, forme, bords,
-  // fabrication). Chaque valeur modifie le projet en une étape d'annulation.
+  // fabrication) et la gravure. Chaque valeur modifie le projet en une étape d'annulation.
   import Section from './Section.svelte';
   import NumField from './NumField.svelte';
   import Field from './Field.svelte';
@@ -8,6 +8,7 @@
   import Disclosure from './Disclosure.svelte';
   import ShapeGlyph from './ShapeGlyph.svelte';
   import LayoutPicker from './LayoutPicker.svelte';
+  import EngravingSection from './EngravingSection.svelte';
   import { Dices, PenTool, Spline, Upload, Ban, Triangle, Crosshair, Image } from '@lucide/svelte';
   import { pickImage, pickOutline } from '../lib/files';
   import { toCustom } from '../lib/shapes';
@@ -1081,6 +1082,8 @@
       />
     {/each}
   </Section>
+
+  <EngravingSection />
 </aside>
 
 <style>

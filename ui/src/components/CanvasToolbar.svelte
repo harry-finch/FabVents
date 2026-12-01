@@ -35,11 +35,12 @@
     if (!p) return 0;
     if (tab === 'path') return p.layout.mode === 'path' ? p.layout.paths.length : p.layout.mode === 'veins' ? (p.layout.points?.length ?? 0) : 0;
     if (tab === 'plate') return p.features?.length ?? 0;
+    if (tab === 'engrave') return p.engraving?.layers.length ?? 0;
     return p.controllers.filter((c) => c[tab]).length;
   };
   // Zoom : 100 % = taille réelle à l'écran (96 px par pouce CSS).
   const zoomPct = $derived((store.view.scale / (96 / 25.4)) * 100);
-  const KEYS: Record<Tab, string> = { size: '1', spacing: '2', angle: '3', path: '4', plate: '5', morph: '6' };
+  const KEYS: Record<Tab, string> = { size: '1', spacing: '2', angle: '3', path: '4', plate: '5', morph: '6', engrave: '7' };
   /** Onglet des éléments de la disposition : tracés du Chemin, racines des Nervures. */
   const tabName = (tab: Tab) => (tab === 'path' && store.p.layout.mode === 'veins' ? 'roots' : tab);
   const tabTip = (tab: Tab) =>

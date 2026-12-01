@@ -24,6 +24,7 @@
 
 use crate::boolean::{cut, Cut};
 use crate::contour::Contour;
+use crate::engrave::{self, EngraveMetrics, Engraved, Polyline};
 use crate::field::Field;
 use crate::fit::{fit, Circles};
 use crate::geom::Vec2;
@@ -31,8 +32,8 @@ use crate::issue::{Issue, Severity};
 use crate::layout::{layout_seeds, Seeds, SizeRef};
 use crate::metrics::{measure_with_overlaps, Metrics};
 use crate::project::{
-    Channel, Controller, EdgeMode, Fabrication, Feature, FeatureShape, FlowEnds, Layout, Plate,
-    Project, Scatter, Shape, ShapeKind, Turing,
+    Channel, Controller, EdgeMode, EngraveLayer, Fabrication, Feature, FeatureShape, FlowEnds,
+    Layout, Plate, Project, Scatter, Shape, ShapeKind, Turing,
 };
 use crate::region::Region;
 use crate::rng::hash_unit;
@@ -107,6 +108,8 @@ pub struct Frame<'a> {
     /// Pièces à extruder et contrôles de l'export STEP, calculés seulement
     /// quand une dépouille ou des dalles sont demandées (sinon vide).
     pub plan: &'a SolidPlan,
+    /// Gravure : traits ordonnés des calques visibles, et mesures.
+    pub engraving: &'a Engraved,
 }
 
 impl Frame<'_> {
@@ -198,6 +201,27 @@ struct MetricsKey {
     min_bridge: f64,
 }
 
+/// Calculs de calques de gravure gardés en plus de ceux en usage.
+const ENGRAVE_SPARE: usize = 8;
+
+/// Entrées d'un calque de gravure : ses réglages (sans visibilité ni
+/// épaisseur d'outil), la plaque, les éléments et les découpes.
+#[derive(PartialEq)]
+struct LayerKey {
+    layer: EngraveLayer,
+    plate: Plate,
+    features: Vec<Feature>,
+    cut_gen: u64,
+    tolerance: f64,
+}
+
+struct LayerCache {
+    key: LayerKey,
+    gen: u64,
+    lines: Vec<Polyline>,
+    issues: Vec<Issue>,
+}
+
 #[derive(Default)]
 pub struct Pipeline {
     sim_key: Option<SimKey>,
@@ -230,6 +254,18 @@ pub struct Pipeline {
     /// Étages recalculés au dernier appel (germes, trous, mesures, découpe,
     /// pièces de l'export STEP).
     pub last_runs: [bool; 5],
+    /// Calques de gravure en cache (un par jeu d'entrées).
+    engrave_cache: Vec<LayerCache>,
+    engrave_gen: u64,
+    /// Calques dont les traits ont été ordonnés (génération, ou rien pour
+    /// un calque masqué ou en erreur).
+    engrave_order: Option<Vec<Option<u64>>>,
+    engraved: Engraved,
+    empty_engraved: Engraved,
+    /// Un calque de gravure au moins a été recalculé au dernier appel.
+    pub engraved_run: bool,
+    /// Sans gravure (solveur, vignettes) : l'étage n'est pas calculé.
+    pub skip_engraving: bool,
 }
 
 impl Pipeline {
@@ -240,8 +276,13 @@ impl Pipeline {
     pub fn compute(&mut self, p: &Project) -> Frame<'_> {
         self.last_runs = [false; 5];
         self.simulated = false;
+        self.engraved_run = false;
         let mut issues = validate(p);
-        if issues.iter().any(|i| i.severity == Severity::Error) {
+        let invalid = issues.iter().any(|i| i.severity == Severity::Error);
+        // Erreurs de gravure : signalées, mais seuls les calques en cause
+        // ne sont pas calculés.
+        issues.extend(engrave::validate(&p.engraving));
+        if invalid {
             self.invalidate();
             return Frame {
                 holes: &[],
@@ -256,6 +297,7 @@ impl Pipeline {
                 issues,
                 plan: &self.empty_plan,
                 sliders: &[],
+                engraving: &self.empty_engraved,
             };
         }
 
@@ -449,6 +491,7 @@ impl Pipeline {
                 issues,
                 plan: &self.empty_plan,
                 sliders: &[],
+                engraving: &self.empty_engraved,
             };
         }
 
@@ -490,6 +533,7 @@ impl Pipeline {
                 issues,
                 plan: &self.empty_plan,
                 sliders: &[],
+                engraving: &self.empty_engraved,
             };
         }
 
@@ -630,6 +674,15 @@ impl Pipeline {
         }
         issues.extend(self.plan.issues.iter().cloned());
 
+        // Étage 6 : gravure, après la découpe (les traits évitent les
+        // contours découpés).
+        if self.skip_engraving {
+            self.engraved = Engraved::default();
+            self.engrave_order = None;
+        } else {
+            self.engrave(p, &mut issues);
+        }
+
         Frame {
             holes: &self.holes,
             complex: &self.complex,
@@ -640,7 +693,116 @@ impl Pipeline {
             issues,
             plan: &self.plan,
             sliders: &self.seeds.sliders,
+            engraving: &self.engraved,
         }
+    }
+
+    /// Étage de gravure : chaque calque visible et valide est pris dans le
+    /// cache ou recalculé, puis les traits sont ordonnés (seulement si un
+    /// calque a changé) et mesurés.
+    fn engrave(&mut self, p: &Project, issues: &mut Vec<Issue>) {
+        let e = &p.engraving;
+        let common_ok = engrave::validate_common(e).is_empty();
+        let mut cache = std::mem::take(&mut self.engrave_cache);
+        let mut kept: Vec<LayerCache> = Vec::with_capacity(e.layers.len());
+        let mut order_key = Vec::with_capacity(e.layers.len());
+        let mut slots: Vec<Option<usize>> = Vec::with_capacity(e.layers.len());
+        let mut cut_contours: Option<Vec<Contour>> = None;
+        let mut avoid: Vec<(f64, Vec<Vec<Vec2>>)> = Vec::new();
+        for layer in &e.layers {
+            if !layer.visible || !common_ok || !engrave::validate_layer(layer).is_empty() {
+                order_key.push(None);
+                slots.push(None);
+                continue;
+            }
+            let key = LayerKey {
+                layer: EngraveLayer {
+                    id: 0,
+                    visible: true,
+                    tool: 0.0,
+                    ..layer.clone()
+                },
+                plate: p.plate.clone(),
+                features: p.features.clone(),
+                cut_gen: self.cut_gen,
+                tolerance: e.tolerance,
+            };
+            let slot = if let Some(k) = kept.iter().position(|c| c.key == key) {
+                k
+            } else if let Some(k) = cache.iter().position(|c| c.key == key) {
+                kept.push(cache.swap_remove(k));
+                kept.len() - 1
+            } else {
+                let cuts = cut_contours.get_or_insert_with(|| {
+                    crate::export::cut_contours(p, &self.holes, &self.complex, &self.cut_contours)
+                });
+                let a = match avoid.iter().position(|(g, _)| *g == layer.guard) {
+                    Some(k) => k,
+                    None => {
+                        let reserved: Vec<Region> = p
+                            .features
+                            .iter()
+                            .filter(|f| !f.cut)
+                            .map(feature_region)
+                            .collect();
+                        let obs = engrave::Obstacles {
+                            cuts,
+                            reserved: &reserved,
+                        };
+                        avoid.push((layer.guard, engrave::region::obstacles(&obs, layer.guard)));
+                        avoid.len() - 1
+                    }
+                };
+                let (lines, layer_issues) =
+                    engrave::layer_strokes(layer, &p.plate, &avoid[a].1, e.tolerance);
+                self.engrave_gen += 1;
+                self.engraved_run = true;
+                kept.push(LayerCache {
+                    key,
+                    gen: self.engrave_gen,
+                    lines,
+                    issues: layer_issues,
+                });
+                kept.len() - 1
+            };
+            // Champs des messages relatifs au calque (le cache est partagé
+            // par les calques de mêmes réglages, un calque dupliqué).
+            issues.extend(kept[slot].issues.iter().map(|i| {
+                let mut i = i.clone();
+                i.field = Some(engrave::field(layer, i.field.as_deref().unwrap_or("")));
+                i
+            }));
+            order_key.push(Some(kept[slot].gen));
+            slots.push(Some(slot));
+        }
+        // Calques masqués ou retirés : leurs calculs restent quelque temps
+        // en cache (réafficher, annuler une suppression).
+        let used = kept.len();
+        kept.extend(cache.into_iter().filter(|c| c.key.cut_gen == self.cut_gen));
+        kept.truncate(used + ENGRAVE_SPARE);
+        self.engrave_cache = kept;
+        if self.engrave_order.as_ref() != Some(&order_key) {
+            let mut at = engrave::START;
+            let mut strokes = Vec::new();
+            for (i, slot) in slots.iter().enumerate() {
+                if let Some(k) = slot {
+                    let (s, end) =
+                        engrave::order::order(self.engrave_cache[*k].lines.clone(), i, at);
+                    at = end;
+                    strokes.extend(s);
+                }
+            }
+            self.engraved.metrics = engrave::measure(&strokes, e.feed, 0);
+            self.engraved.strokes = strokes;
+            self.engrave_order = Some(order_key.clone());
+        }
+        let m = &mut self.engraved.metrics;
+        *m = EngraveMetrics {
+            layers: order_key.iter().filter(|k| k.is_some()).count(),
+            feed: e.feed,
+            time: engrave::time(m.length, m.travel, e.feed),
+            ..*m
+        };
     }
 
     fn invalidate(&mut self) {

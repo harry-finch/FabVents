@@ -4,6 +4,8 @@
 //! fabvents info <projet.json>                         mesures et messages (JSON)
 //! fabvents export <projet.json> <sortie>…             export selon l'extension :
 //!                                                     .svg .dxf .step .zip .png .json
+//!                                                     (--engraving : gravure seule,
+//!                                                     .svg ou .dxf)
 //! fabvents solve <projet.json> --target 40 [--param size|spacing] [-o réglé.json]
 //! fabvents template --list                           gabarits et motifs de la galerie
 //! fabvents template <40|60|80|92|120|140>             gabarit de grille de ventilateur
@@ -21,7 +23,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "Usage :
   fabvents info <projet.json>
-  fabvents export <projet.json> <sortie.svg|.dxf|.step|.zip|.png|.json>… [--width px]
+  fabvents export <projet.json> <sortie.svg|.dxf|.step|.zip|.png|.json>… [--width px] [--engraving]
   fabvents solve <projet.json> --target <%> [--param size|spacing] [-o <réglé.json>]
   fabvents template --list
   fabvents template <40|60|80|92|120|140>
@@ -82,6 +84,7 @@ fn run(args: &[String]) -> Result<(), String> {
             let width: u32 = option(args, &["--width"])
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(2000);
+            let only_engraving = args.iter().any(|a| a == "--engraving");
             let outs: Vec<&String> = args[2..]
                 .iter()
                 .filter(|a| a.contains('.') && !a.starts_with("--"))
@@ -105,6 +108,16 @@ fn run(args: &[String]) -> Result<(), String> {
                     "project"
                 } else {
                     return Err(format!("{out} : extension inconnue"));
+                };
+                let format = match (only_engraving, format) {
+                    (false, f) => f,
+                    (true, "svg") => "engrave_svg",
+                    (true, "dxf") => "engrave_dxf",
+                    (true, _) => {
+                        return Err(format!(
+                            "{out} : la gravure seule s'exporte en .svg ou .dxf"
+                        ))
+                    }
                 };
                 let (bytes, _) = tools::export_bytes(&p, format, width)?;
                 std::fs::write(out, &bytes).map_err(|e| format!("{out} : {e}"))?;

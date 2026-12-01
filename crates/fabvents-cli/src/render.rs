@@ -1,8 +1,11 @@
 //! Aperçu PNG d'un motif, sans fenêtre (`tiny-skia`) : la plaque en gris,
-//! les perforations vides (fond transparent), à la largeur demandée.
+//! les perforations vides (fond transparent), les traits gravés en clair à
+//! leur épaisseur d'outil (un pixel au moins), à la largeur demandée.
 
 use fabvents_core::{export::Drawing, Contour, Frame, Project};
-use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Transform};
+use tiny_skia::{
+    Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform,
+};
 
 /// Flèche des arcs dans l'aperçu (mm).
 const TOLERANCE: f64 = 0.02;
@@ -49,6 +52,33 @@ pub fn png(project: &Project, frame: &Frame, width: u32) -> Result<Vec<u8>, Stri
         Transform::identity(),
         None,
     );
+    let drawing = Drawing::new(project, frame);
+    let mut ink = Paint::default();
+    ink.set_color(Color::from_rgba8(0xd8, 0xdc, 0xe2, 0xff));
+    ink.anti_alias = true;
+    for s in drawing.engraving {
+        let mut pb = PathBuilder::new();
+        for (i, p) in s.points.iter().enumerate() {
+            let (x, y) = map(p.x, p.y);
+            if i == 0 {
+                pb.move_to(x, y);
+            } else {
+                pb.line_to(x, y);
+            }
+        }
+        if s.closed {
+            pb.close();
+        }
+        if let Some(path) = pb.finish() {
+            let stroke = Stroke {
+                width: ((drawing.tool(s) * k) as f32).max(1.0),
+                line_cap: LineCap::Round,
+                line_join: LineJoin::Round,
+                ..Stroke::default()
+            };
+            pixmap.stroke_path(&path, &ink, &stroke, Transform::identity(), None);
+        }
+    }
     pixmap.encode_png().map_err(|e| e.to_string())
 }
 

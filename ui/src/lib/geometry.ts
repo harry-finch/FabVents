@@ -82,7 +82,7 @@ export function flattenCurve(c: Curve, segs = 10): Vec2[] {
 }
 
 export function isClosed(g: CtrlGeometry): boolean {
-  return g.type === 'circle' || g.type === 'ellipse' || g.type === 'polygon' || g.type === 'rect' || (g.type === 'curve' && g.closed);
+  return g.type === 'circle' || g.type === 'ring' || g.type === 'ellipse' || g.type === 'polygon' || g.type === 'rect' || (g.type === 'curve' && g.closed);
 }
 
 /** Contrôleur sans portée, qui couvre une surface (image, bruit). */
@@ -121,6 +121,7 @@ export function outline(g: CtrlGeometry): { pts: Vec2[]; closed: boolean } | nul
     case 'curve':
       return { pts: flattenCurve(g), closed: g.closed };
     case 'circle':
+    case 'ring':
       return { pts: ellipsePoints(g.center, g.radius, g.radius, 0), closed: true };
     case 'ellipse':
       return { pts: ellipsePoints(g.center, g.rx, g.ry, g.angle), closed: true };
@@ -161,6 +162,10 @@ export function roundedRect(c: Vec2, w: number, h: number, corner: number, segs 
 export function distanceTo(g: CtrlGeometry, p: Vec2): number {
   if (g.type === 'point') return dist(p, g.at);
   if (g.type === 'circle') return Math.abs(dist(p, g.center) - g.radius);
+  if (g.type === 'ring') {
+    const d = dist(p, g.center);
+    return g.inner > 0 ? Math.min(Math.abs(d - g.radius), Math.abs(d - g.inner)) : Math.abs(d - g.radius);
+  }
   const o = outline(g);
   return o ? distPolyline(p, o.pts, o.closed) : Infinity;
 }
@@ -185,6 +190,13 @@ export function handles(g: CtrlGeometry): { part: string; pos: Vec2 }[] {
       return [
         { part: 'center', pos: g.center },
         { part: 'radius', pos: add(g.center, { x: g.radius, y: 0 }) },
+      ];
+    case 'ring':
+      // Rayon intérieur : poignée à gauche du centre (absente pour un disque).
+      return [
+        { part: 'center', pos: g.center },
+        { part: 'radius', pos: add(g.center, { x: g.radius, y: 0 }) },
+        ...(g.inner > 0 ? [{ part: 'inner', pos: add(g.center, { x: -g.inner, y: 0 }) }] : []),
       ];
     case 'ellipse':
       return [
@@ -219,6 +231,7 @@ export function translate(g: CtrlGeometry, d: Vec2): CtrlGeometry {
     case 'curve':
       return { ...g, points: g.points.map(m) };
     case 'circle':
+    case 'ring':
     case 'ellipse':
     case 'polygon':
     case 'rect':
@@ -243,6 +256,11 @@ export function dragPart(g: CtrlGeometry, part: string, d: Vec2, mp: Vec2): Ctrl
     }
     case 'circle':
       return { ...g, radius: Math.max(0.1, rnd(dist(mp, g.center), 10)) };
+    case 'ring': {
+      const r = rnd(dist(mp, g.center), 10);
+      if (part === 'inner') return { ...g, inner: Math.max(0, Math.min(r, g.radius - 0.1)) };
+      return { ...g, radius: Math.max(0.1, g.inner + 0.1, r) };
+    }
     case 'ellipse': {
       const v = sub(mp, g.center);
       if (part === 'rx') return { ...g, rx: Math.max(0.1, rnd(len(v), 10)), angle: rnd(angleOf(v), 10) };
@@ -278,6 +296,7 @@ export function reachAnchor(g: CtrlGeometry, reach: number): Vec2 | null {
     case 'image':
     case 'noise':
     case 'rect':
+    case 'ring':
       return null;
     default: {
       const pts = g.type === 'line' ? [g.a, g.b] : g.points;
@@ -372,6 +391,8 @@ export function scaleGeometry(g: CtrlGeometry, kx: number, ky: number, k: number
       return { ...g, points: g.points.map(sp), fillets: g.fillets?.map(sl) };
     case 'circle':
       return { ...g, center: sp(g.center), radius: sl(g.radius) };
+    case 'ring':
+      return { ...g, center: sp(g.center), radius: sl(g.radius), inner: sl(g.inner) };
     case 'ellipse':
       return { ...g, center: sp(g.center), rx: sl(g.rx), ry: sl(g.ry) };
     case 'polygon':

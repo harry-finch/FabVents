@@ -98,7 +98,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | Id | Fonction | Jalon | État |
 | --- | --- | --- | --- |
 | EXP-01 | SVG en mm, couleurs de découpe, projet embarqué (rouvrable) | v0.1 | fait |
-| EXP-02 | DXF R12 en mm, calques `CUT_INNER` / `CUT_OUTER`, cercles exacts | v0.1 | fait |
+| EXP-02 | DXF R12 en mm, calques `CUT_INNER` / `CUT_OUTER`, cercles exacts ; v1.4 : calque `ENGRAVE` en premier s'il y a une gravure (ENG-07) | v0.1, v1.4 | fait |
 | EXP-03 | Projet `.fabvents.json` ; ouverture d'un projet ou d'un SVG FabVents | v0.1 | fait |
 | EXP-04 | Reprise automatique du dernier projet | v0.1 | fait |
 | EXP-05 | PNG haute résolution, fond transparent | v0.3 | fait |
@@ -109,6 +109,19 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | EXP-10 | Préréglages : bibliothèque locale, adaptation aux proportions (le mode de pas et ses valeurs sont gardés, v1.1) | v0.7 | fait |
 | EXP-11 | Wrap : projection sur une face 3D courbe | — | hors périmètre |
 | EXP-12 | Galerie de motifs intégrée (Fichier → Galerie…) : quinze motifs définis dans le moteur (nid d'abeille, persiennes, grille d'enceinte, Fibonacci, coquille, vagues de fentes, triangles alternés, vannerie, vagues, labyrinthe, empreinte, feuille, Truchet, bois, tourbillon), vignettes calculées par le moteur, appliqués à la plaque en cours adaptés à sa zone utile (contour, éléments de plaque et fabrication gardés, une étape d'annulation) ; `fabvents template --list` et `template <motif> [--on projet]`, outil MCP `fabvents_gallery` (ADR-0020) | v1.3 | fait |
+
+## Gravure (ENG)
+
+| Id | Fonction | Jalon | État |
+| --- | --- | --- | --- |
+| ENG-01 | **Couche de gravure** (*Ajout*) : liste de calques (`engraving.layers`), chacun avec son générateur, ses réglages, son masque, sa visibilité, sa garde et son épaisseur d'outil ; ordre modifiable (ordre de gravure), dupliquer, supprimer, masquer (un calque masqué n'est ni dessiné, ni exporté, ni mesuré) ; champ absent du fichier quand la gravure est vide (format 6 inchangé) ; étage du pipeline après la découpe, en cache par calque : un changement de gravure ne recalcule pas les perforations ; déterministe (ADR-0021) | v1.4 | fait |
+| ENG-02 | Générateur **Vagues** : y = k·d + A·sin(2πx / λ + k·α) dans le repère tourné de l'angle autour du centre du masque, couvrant la boîte du masque ; écart d, amplitude A, longueur d'onde λ, déphasage par ligne α, angle ; échantillonnage à la flèche de la tolérance ; écart ou longueur d'onde ≤ 0, amplitude < 0 → erreur ; trop de points (`engraving.too_dense`) → erreur du calque (ADR-0021) | v1.4 | fait |
+| ENG-03 | **Masques** : zone utile (plaque moins la marge ∩ zone perforée), **cadran** (disque ou anneau : centre, rayon extérieur, rayon intérieur ; rayon intérieur ≥ extérieur → `engraving.dial_inverted`), **tracé fermé** dessiné sur le canevas (onglet Gravure, poignées du cadran et nœuds du tracé) ; toujours dans la plaque réduite de la marge ; calque sans trait → info `engraving.layer_empty` | v1.4 | fait |
+| ENG-04 | **Évitement** : les traits s'arrêtent à la garde (mm, réglable par calque) des perforations (contours exacts des trous et des découpes), des trous de fixation et des zones réservées ; découpe de polylignes exacte (points de coupe sur les contours élargis, tracés à l'extérieur du contour exact) (ADR-0021) | v1.4 | fait |
+| ENG-05 | **Simplification** des traits à une tolérance réglable (0,005 mm par défaut, Ramer-Douglas-Peucker), traits ouverts ou fermés ; **ordre de gravure** : plus proche voisin depuis le coin bas gauche de la plaque, sens alterné (un trait ouvert se prend par l'un ou l'autre bout, un trait fermé par son sommet le plus proche), calques dans l'ordre de la liste (ADR-0021) | v1.4 | fait |
+| ENG-06 | **Mesures** : nombre de traits, longueur gravée, longueur à vide, temps estimé = (longueur + vide) / avance (mm/min saisie) ; dans l'inspecteur, la CLI (`info`) et le MCP (`fabvents_compute`) ; empreinte des traits séparée de celle des perforations | v1.4 | fait |
+| ENG-07 | **Exports** : DXF calque `ENGRAVE` (couleur 7), entités écrites avant `CUT_INNER` et `CUT_OUTER` ; SVG groupe `engrave` (trait `#000000`, une épaisseur d'outil par calque) avant les découpes ; PNG avec les traits ; **gravure seule** en SVG et DXF (traceur) ; CLI `export … --engraving`, formats MCP `engrave_svg` et `engrave_dxf` ; STEP inchangé (ADR-0021) | v1.4 | fait |
+| ENG-08 | Interface : section **6 Gravure** du panneau (liste des calques, réglages du calque choisi, masque en sélecteur pleine largeur, avance, tolérance sous « Avancé ») ; onglet **Gravure** du canevas (raccourci 7) pour les masques ; traits dessinés à leur épaisseur d'outil, couleur du jeton `--engrave-stroke` (thèmes sombre et clair) ; menu Exporter : « Gravure seule (SVG / DXF) » | v1.4 | fait |
 
 ## Canevas et ergonomie (UX)
 

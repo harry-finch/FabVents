@@ -1,8 +1,12 @@
 //! Export DXF R12 (AC1009), le format le plus largement lu (LightBurn,
 //! Inkscape, FreeCAD, Fusion 360, VCarve, logiciels de jet d'eau). Unités en
-//! millimètres (`$INSUNITS = 4`), deux calques :
+//! millimètres (`$INSUNITS = 4`), calques dans l'ordre des opérations :
 //!
-//! - `CUT_INNER` (couleur 5, bleu) : perforations, à découper d'abord ;
+//! - `ENGRAVE` (couleur 7, noir ou blanc selon le fond) : traits gravés,
+//!   écrits en premier (gravés tant que la plaque est entière), en
+//!   `POLYLINE` ouvertes ou fermées, dans l'ordre de gravure ; seulement
+//!   s'il y a une gravure ;
+//! - `CUT_INNER` (couleur 5, bleu) : perforations, à découper ensuite ;
 //! - `CUT_OUTER` (couleur 1, rouge) : contour de la plaque, en dernier.
 //!
 //! Cercles en `CIRCLE`, autres contours en `POLYLINE` fermées dont les arcs
@@ -10,11 +14,13 @@
 
 use super::{num, Drawing};
 use crate::contour::Contour;
+use crate::engrave::Stroke;
 use std::fmt::Write;
 
 const DECIMALS: usize = 6;
 pub const LAYER_INNER: &str = "CUT_INNER";
 pub const LAYER_OUTER: &str = "CUT_OUTER";
+pub const LAYER_ENGRAVE: &str = "ENGRAVE";
 
 struct Dxf(String);
 
@@ -67,11 +73,48 @@ impl Dxf {
             Contour::Path(_) => {}
         }
     }
+
+    /// Polyligne d'un trait gravé (ouverte ou fermée), segments droits.
+    fn stroke(&mut self, layer: &str, s: &Stroke) {
+        if s.points.len() < 2 {
+            return;
+        }
+        self.pair(0, "POLYLINE");
+        self.pair(8, layer);
+        self.pair(66, 1);
+        self.real(10, 0.0);
+        self.real(20, 0.0);
+        self.real(30, 0.0);
+        self.pair(70, u8::from(s.closed));
+        for p in &s.points {
+            self.pair(0, "VERTEX");
+            self.pair(8, layer);
+            self.real(10, p.x);
+            self.real(20, p.y);
+            self.real(30, 0.0);
+        }
+        self.pair(0, "SEQEND");
+        self.pair(8, layer);
+    }
 }
 
+/// Plaque, gravure et perforations.
 pub fn dxf(d: &Drawing) -> String {
+    write(d, true)
+}
+
+/// Gravure seule (traceur, laser en gravure vectorielle), même repère que
+/// [`dxf`].
+pub fn dxf_engraving(d: &Drawing) -> String {
+    write(d, false)
+}
+
+fn write(d: &Drawing, cuts: bool) -> String {
     let ext = d.project.plate.extent();
-    let mut w = Dxf(String::with_capacity(1024 + d.holes.len() * 96));
+    let points: usize = d.engraving.iter().map(|s| s.points.len()).sum();
+    let mut w = Dxf(String::with_capacity(
+        1024 + d.holes.len() * 96 + points * 64,
+    ));
     w.pair(999, format!("FabVents {}", crate::ENGINE_VERSION));
 
     w.pair(0, "SECTION");
@@ -103,10 +146,17 @@ pub fn dxf(d: &Drawing) -> String {
     w.pair(73, 0);
     w.real(40, 0.0);
     w.pair(0, "ENDTAB");
+    let mut layers = Vec::new();
+    if !d.engraving.is_empty() {
+        layers.push((LAYER_ENGRAVE, 7));
+    }
+    if cuts {
+        layers.extend([(LAYER_INNER, 5), (LAYER_OUTER, 1)]);
+    }
     w.pair(0, "TABLE");
     w.pair(2, "LAYER");
-    w.pair(70, 2);
-    for (name, color) in [(LAYER_INNER, 5), (LAYER_OUTER, 1)] {
+    w.pair(70, layers.len());
+    for (name, color) in layers {
         w.pair(0, "LAYER");
         w.pair(2, name);
         w.pair(70, 0);
@@ -118,10 +168,15 @@ pub fn dxf(d: &Drawing) -> String {
 
     w.pair(0, "SECTION");
     w.pair(2, "ENTITIES");
-    for c in d.inner_contours() {
-        w.contour(LAYER_INNER, &c);
+    for s in d.engraving {
+        w.stroke(LAYER_ENGRAVE, s);
     }
-    w.contour(LAYER_OUTER, &d.project.plate.contour());
+    if cuts {
+        for c in d.inner_contours() {
+            w.contour(LAYER_INNER, &c);
+        }
+        w.contour(LAYER_OUTER, &d.project.plate.contour());
+    }
     w.pair(0, "ENDSEC");
     w.pair(0, "EOF");
     w.0

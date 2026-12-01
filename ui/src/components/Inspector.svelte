@@ -12,7 +12,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { fmtArea, fmtLen, num, pct } from '../lib/format';
+  import { fmtArea, fmtDistance, fmtDuration, fmtLen, num, pct } from '../lib/format';
   import { issueText } from '../lib/issues';
   import { isClosed, isField, isOpenPath } from '../lib/geometry';
   import { baseAngle, baseAngleField, baseSize, baseSizeField, baseSpacing, baseSpacingField, sizeIsPercent, pitchLink, pitchLinked, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
@@ -25,9 +25,10 @@
   const ctrl = $derived(store.selectedController);
   const report = $derived(store.frame?.report ?? null);
   const m = $derived(report?.metrics ?? null);
+  const em = $derived(report?.engraving?.metrics ?? null);
   const issues = $derived(report?.issues ?? []);
   const thin = $derived(m != null && m.bridge_min != null && m.bridge_min < store.p.fabrication.min_bridge);
-  const channels = $derived(store.tabs.filter((x): x is Channel => x !== 'path'));
+  const channels = $derived(store.tabs.filter((x): x is Channel => x !== 'path' && x !== 'plate' && x !== 'engrave'));
   const editKey = $derived(key ? (key.kind === 'path' ? `p${key.index}` : `${key.kind[0]}${key.id}`) : '');
   const feat = $derived(store.selectedFeature);
 
@@ -108,10 +109,12 @@
   {#if key && geom}
     {@const g = geom}
     {@const root = key.kind === 'path' && store.p.layout.mode === 'veins'}
-    <Section id="item" title={root ? t('ctrl.rootTitle') : key.kind === 'path' ? t('ctrl.pathTitle') : key.kind === 'feature' ? t('features.title') : t('ctrl.title')}>
+    {@const engraveIndex = key.kind === 'engrave' ? store.engraveLayers.findIndex((l) => l.id === key.id) : -1}
+    <Section id="item" title={root ? t('ctrl.rootTitle') : key.kind === 'path' ? t('ctrl.pathTitle') : key.kind === 'feature' ? t('features.title') : key.kind === 'engrave' ? t('engrave.maskTitle') : t('ctrl.title')}>
       {#snippet actions()}
         <button class="btn quiet icon" type="button" aria-label={t('ctrl.duplicate')} use:tip={t('ctrl.duplicate')} onclick={() => store.duplicateSelected()}><Copy size={14} /></button>
-        <button class="btn quiet icon" type="button" aria-label={t('ctrl.delete')} use:tip={`${t('ctrl.delete')} (⌫)`} onclick={() => store.removeSelected()}><Trash2 size={14} /></button>
+        {@const del = key.kind === 'engrave' ? t('engrave.removeMask') : t('ctrl.delete')}
+        <button class="btn quiet icon" type="button" aria-label={del} use:tip={`${del} (⌫)`} onclick={() => store.removeSelected()}><Trash2 size={14} /></button>
       {/snippet}
       <div class="kind">
         <GeometryIcon type={g.type} />
@@ -122,7 +125,9 @@
             ? t('ctrl.pathName', { n: key.index + 1 })
             : key.kind === 'feature'
               ? `${feat?.cut ? t('features.hole') : t('features.reserved')} ${key.id}`
-              : `${t(`ctrl.types.${g.type}`)} ${key.id}`}</span
+              : key.kind === 'engrave'
+                ? `${t('engrave.layerName', { n: engraveIndex + 1 })} · ${t(`engrave.masks.${g.type === 'ring' ? 'dial' : 'curve'}`)}`
+                : `${t(`ctrl.types.${g.type}`)} ${key.id}`}</span
         >
       </div>
 
@@ -141,7 +146,7 @@
             <input
               type="checkbox"
               checked={g.closed}
-              disabled={!g.closed && g.points.length < 3}
+              disabled={(!g.closed && g.points.length < 3) || key.kind === 'engrave'}
               onchange={(e) => {
                 const on = (e.currentTarget as HTMLInputElement).checked;
                 setGeom((x) => (x.type === 'curve' ? { ...x, closed: on } : x), 'closed');
@@ -185,6 +190,12 @@
         <NumField label={t('ctrl.cx')} value={g.center.x} onchange={(v) => setGeom((x) => (x.type === 'circle' ? { ...x, center: { ...x.center, x: v } } : x), 'cx')} />
         <NumField label={t('ctrl.cy')} value={g.center.y} onchange={(v) => setGeom((x) => (x.type === 'circle' ? { ...x, center: { ...x.center, y: v } } : x), 'cy')} />
         <NumField label={t('plate.diameter')} field={`features.${key.id}.diameter`} min={0} value={g.radius * 2} onchange={(v) => setGeom((x) => (x.type === 'circle' ? { ...x, radius: v / 2 } : x), 'd')} />
+      {:else if g.type === 'ring'}
+        {@const field = key.kind === 'engrave' ? `engraving.${key.id}.mask` : ''}
+        <NumField label={t('ctrl.cx')} value={g.center.x} onchange={(v) => setGeom((x) => (x.type === 'ring' ? { ...x, center: { ...x.center, x: v } } : x), 'cx')} />
+        <NumField label={t('ctrl.cy')} value={g.center.y} onchange={(v) => setGeom((x) => (x.type === 'ring' ? { ...x, center: { ...x.center, y: v } } : x), 'cy')} />
+        <NumField label={t('engrave.outer')} hint={t('engrave.outerHint')} field={`${field}.outer`} min={0} value={g.radius} onchange={(v) => setGeom((x) => (x.type === 'ring' ? { ...x, radius: v } : x), 'r')} />
+        <NumField label={t('engrave.inner')} hint={t('engrave.innerHint')} field={`${field}.inner`} min={0} value={g.inner} onchange={(v) => setGeom((x) => (x.type === 'ring' ? { ...x, inner: v } : x), 'ri')} />
       {:else if g.type === 'rect'}
         <NumField label={t('ctrl.cx')} value={g.center.x} onchange={(v) => setGeom((x) => (x.type === 'rect' ? { ...x, center: { ...x.center, x: v } } : x), 'cx')} />
         <NumField label={t('ctrl.cy')} value={g.center.y} onchange={(v) => setGeom((x) => (x.type === 'rect' ? { ...x, center: { ...x.center, y: v } } : x), 'cy')} />
@@ -661,6 +672,33 @@
         <button class="btn" type="button" onclick={() => addAtCenter('rect')}><Square size={14} /> {t('features.addRect')}</button>
       </div>
     </Section>
+  {:else if store.tab === 'engrave'}
+    <Section id="engraveMasks" title={t('engrave.masksTitle')}>
+      {#if store.engraveLayers.length}
+        <ul class="list">
+          {#each store.engraveLayers as l, n (l.id)}
+            {@const it = store.items.find((x) => x.key.kind === 'engrave' && x.key.id === l.id)}
+            <li>
+              <button
+                type="button"
+                class="row"
+                onclick={() => {
+                  store.engraveSel = l.id;
+                  store.select(it ? it.key : null);
+                }}
+              >
+                <GeometryIcon type={l.mask.type === 'dial' ? 'ring' : l.mask.type === 'curve' ? 'curve' : 'rect'} size={13} />
+                <span class="rname">{t('engrave.layerName', { n: n + 1 })}</span>
+                <span class="rval">{l.visible === false ? t('engrave.hidden') : t(`engrave.masks.${l.mask.type}`)}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+        <p class="muted">{t('canvas.empty.engraveMasks')}</p>
+      {:else}
+        <p class="muted">{t('canvas.empty.engrave')}</p>
+      {/if}
+    </Section>
   {:else if store.tab === 'path' && store.p.layout.mode === 'veins'}
     <Section id="roots" title={t('channels.roots')}>
       {#if store.items.length}
@@ -818,6 +856,22 @@
       <p class="muted">{t('status.loading')}</p>
     {/if}
   </Section>
+
+  {#if em && store.engraveLayers.length}
+    <Section id="engraveMetrics" title={t('engrave.metrics.title')}>
+      <dl class="metrics">
+        <dt>{t('engrave.metrics.strokes')}</dt>
+        <dd class="tabular">{num(em.strokes, 0)}</dd>
+        <dt>{t('engrave.metrics.length')}</dt>
+        <dd class="tabular">{fmtDistance(em.length, store.units)}</dd>
+        <dt use:tip={t('engrave.metrics.travelHint')}>{t('engrave.metrics.travel')}</dt>
+        <dd class="tabular">{fmtDistance(em.travel, store.units)}</dd>
+        <dt use:tip={t('engrave.metrics.timeHint')}>{t('engrave.metrics.time')}</dt>
+        <dd class="tabular strong">{em.strokes ? fmtDuration(em.time) : '—'}</dd>
+      </dl>
+      {#if em.layers === 0}<p class="muted">{t('engrave.metrics.none')}</p>{/if}
+    </Section>
+  {/if}
 
   {#if issues.length}
     <Section id="issues" title={t('issues.title')}>

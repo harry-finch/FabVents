@@ -232,6 +232,8 @@ pub fn solve_open_ratio(
         return Err("solve.target_range");
     }
     let mut pipeline = Pipeline::new();
+    // Le taux d'ouverture ne dépend pas de la gravure.
+    pipeline.skip_engraving = true;
     let mut evaluations = 0usize;
     let mut work = p.clone();
     let min_bridge = p.fabrication.min_bridge;
@@ -390,6 +392,8 @@ fn solve_turing(
         return Err("solve.target_range");
     }
     let mut pipeline = Pipeline::new();
+    // Le taux d'ouverture ne dépend pas de la gravure.
+    pipeline.skip_engraving = true;
     let mut evaluations = 0usize;
     let mut work = p.clone();
     let min_bridge = p.fabrication.min_bridge;

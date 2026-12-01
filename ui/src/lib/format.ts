@@ -57,3 +57,23 @@ export function fmtArea(mm2: number, u: UnitSystem): string {
 
 /** Pourcentage : « 12 % » en français, « 12% » en anglais. */
 export const pct = (v: number, decimals = 0) => `${num(v, decimals)}${i18n.locale === 'fr' ? ' ' : ''}%`;
+
+/** Longueur de parcours : mm puis m au-delà d'un mètre (« 845 mm »,
+ *  « 34,32 m ») ; pouces puis pieds. */
+export function fmtDistance(mm: number, u: UnitSystem): string {
+  if (u === 'in') {
+    const inch = mm / MM_PER_IN;
+    return inch < 120 ? `${num(inch, 1)} in` : `${num(inch / 12, 1)} ft`;
+  }
+  return mm < 1000 ? `${num(mm, 0)} mm` : `${num(mm / 1000, 2)} m`;
+}
+
+/** Durée en secondes : « 42 s », « 4 min 12 s », « 1 h 05 min ». */
+export function fmtDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '—';
+  const s = Math.round(seconds);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ${String(s % 60).padStart(2, '0')} s`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}

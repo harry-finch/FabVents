@@ -78,6 +78,8 @@
   /* Export STEP : coupes des dalles, perforations en cause (dépouille). */
   --canvas-tile: rgb(255 255 255 / 0.45);
   --canvas-alert: #ef5b5b;
+  /* Gravure : traits gravés sur la plaque (neutres, plus clairs que la matière). */
+  --engrave-stroke: rgb(232 236 241 / 0.72);
 
   /* Fenêtres et infobulles. */
   --backdrop: rgb(0 0 0 / 0.5);
@@ -171,6 +173,7 @@
   --noise-high: #868b92;
   --canvas-tile: rgb(0 0 0 / 0.45);
   --canvas-alert: #bb1f28;
+  --engrave-stroke: rgb(36 40 46 / 0.62);
 
   --backdrop: rgb(0 0 0 / 0.28);
   --tooltip-bg: #2b2b2b;

@@ -51,9 +51,13 @@ export function download(data: string | Uint8Array<ArrayBuffer>, filename: strin
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-const MIME = { svg: 'image/svg+xml', dxf: 'application/dxf', step: 'model/step' } as const;
+const MIME = { svg: 'image/svg+xml', dxf: 'application/dxf', step: 'model/step', 'engrave-svg': 'image/svg+xml', 'engrave-dxf': 'application/dxf' } as const;
 
-export async function exportAs(format: 'svg' | 'dxf' | 'step' | 'step-zip' | 'project') {
+/** Nom de fichier d'un export (la gravure seule porte le suffixe `-gravure`). */
+const fileOf = (name: string, format: keyof typeof MIME) =>
+  format === 'engrave-svg' ? `${name}-${t('export.engraveSuffix')}.svg` : format === 'engrave-dxf' ? `${name}-${t('export.engraveSuffix')}.dxf` : `${name}.${format}`;
+
+export async function exportAs(format: 'svg' | 'dxf' | 'step' | 'step-zip' | 'engrave-svg' | 'engrave-dxf' | 'project') {
   const p = store.project;
   if (!p) return;
   const name = baseName(p.name);
@@ -81,7 +85,7 @@ export async function exportAs(format: 'svg' | 'dxf' | 'step' | 'step-zip' | 'pr
       return;
     }
     const text = await store.engine.export(format, json);
-    const file = `${name}.${format}`;
+    const file = fileOf(name, format);
     if ((await deliver(text, file, MIME[format])) == null) return;
     store.toast(t('file.exported', { name: file }));
   } catch (e) {
@@ -109,7 +113,9 @@ export function pickOutline() {
 }
 
 /** PNG haute résolution, fond transparent : la matière en gris, les
- *  perforations vides. 300 ppp, plafonné à 8 192 px de côté. */
+ *  perforations vides, les traits gravés à leur épaisseur d'outil en
+ *  transparence partielle (la gravure laisse deviner le fond). 300 ppp,
+ *  plafonné à 8 192 px de côté. */
 export function exportPng() {
   const f = store.frame;
   const p = store.project;
@@ -147,6 +153,30 @@ export function exportPng() {
   }
   ctx.fillStyle = '#3a3d42';
   ctx.fill('evenodd');
+  // Gravure : traits « creusés » dans la matière (destination-out), sans
+  // seconde couleur.
+  const ep = f.engravePoints;
+  const eo = f.engraveOffsets;
+  if (eo.length > 1) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.globalAlpha = 0.55;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const layers = p.engraving?.layers ?? [];
+    for (let j = 0; j + 1 < eo.length; j++) {
+      const a = eo[j];
+      const b = eo[j + 1];
+      if (b - a < 2) continue;
+      ctx.beginPath();
+      ctx.moveTo(X(ep[2 * a]), Y(ep[2 * a + 1]));
+      for (let i = a + 1; i < b; i++) ctx.lineTo(X(ep[2 * i]), Y(ep[2 * i + 1]));
+      if (f.engraveClosed[j]) ctx.closePath();
+      ctx.lineWidth = Math.max(1, (layers[f.engraveLayers[j]]?.tool ?? 0.1) * k);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   const name = `${baseName(p.name)}.png`;
   c.toBlob(async (blob) => {
     if (!blob) return;

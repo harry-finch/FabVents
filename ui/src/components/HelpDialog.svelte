@@ -13,7 +13,7 @@
     ['I', 'help.keys.image'],
     ['N', 'help.keys.noise'],
     ['R', 'help.keys.ruler'],
-    ['1 – 6', 'help.keys.channel'],
+    ['1 – 7', 'help.keys.channel'],
     ['F', 'help.keys.fit'],
     ['⌫', 'help.keys.delete'],
     ['← ↑ → ↓', 'help.keys.nudge'],

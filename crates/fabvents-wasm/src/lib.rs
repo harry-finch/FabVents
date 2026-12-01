@@ -30,6 +30,10 @@ pub struct Drawing {
     alert_points: Vec<f64>,
     alert_offsets: Vec<u32>,
     tile_cuts: Vec<f64>,
+    engrave_points: Vec<f64>,
+    engrave_offsets: Vec<u32>,
+    engrave_layers: Vec<u32>,
+    engrave_closed: Vec<u8>,
     report: String,
 }
 
@@ -78,6 +82,26 @@ impl Drawing {
     /// Lignes de coupe des dalles : nombre de coupes en x, puis les x, puis les y.
     pub fn take_tile_cuts(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.tile_cuts)
+    }
+
+    /// Traits gravés, dans l'ordre de gravure : `x, y` à la suite.
+    pub fn take_engrave_points(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.engrave_points)
+    }
+
+    /// Début de chaque trait dans `engrave_points` (en points), plus la fin.
+    pub fn take_engrave_offsets(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.engrave_offsets)
+    }
+
+    /// Calque de chaque trait (indice dans `engraving.layers`).
+    pub fn take_engrave_layers(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.engrave_layers)
+    }
+
+    /// Trait fermé (1) ou ouvert (0).
+    pub fn take_engrave_closed(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.engrave_closed)
     }
 
     /// Mesures, statistiques et messages (JSON).
@@ -154,12 +178,29 @@ impl Engine {
         let mut tile_cuts = vec![frame.plan.cuts_x.len() as f64];
         tile_cuts.extend(&frame.plan.cuts_x);
         tile_cuts.extend(&frame.plan.cuts_y);
+        let mut engrave_points = Vec::new();
+        let mut engrave_offsets = vec![0u32];
+        let mut engrave_layers = Vec::new();
+        let mut engrave_closed = Vec::new();
+        for st in &frame.engraving.strokes {
+            for p in &st.points {
+                engrave_points.extend([p.x, p.y]);
+            }
+            engrave_offsets.push((engrave_points.len() / 2) as u32);
+            engrave_layers.push(st.layer as u32);
+            engrave_closed.push(u8::from(st.closed));
+        }
         let report = json!({
             "metrics": frame.metrics,
             "stats": frame.stats,
             "issues": frame.issues,
             "sliders": frame.sliders,
             "fingerprint": frame.fingerprint(),
+            "engraving": {
+                "metrics": frame.engraving.metrics,
+                "fingerprint": fabvents_core::engrave::fingerprint(&frame.engraving.strokes),
+                "recomputed": self.pipeline.engraved_run,
+            },
             "stages": self.pipeline.last_runs,
         })
         .to_string();
@@ -173,6 +214,10 @@ impl Engine {
             alert_points,
             alert_offsets,
             tile_cuts,
+            engrave_points,
+            engrave_offsets,
+            engrave_layers,
+            engrave_closed,
             report,
         })
     }
@@ -196,6 +241,32 @@ impl Engine {
 
     pub fn export_dxf(&mut self, project_json: &str) -> Result<String, JsError> {
         self.drawing_export(project_json, export::dxf::dxf)
+    }
+
+    /// Gravure seule en SVG (traceur) ; `export.no_engraving` sans trait.
+    pub fn export_engraving_svg(&mut self, project_json: &str) -> Result<String, JsError> {
+        self.engraving_export(project_json, export::svg::svg_engraving)
+    }
+
+    /// Gravure seule en DXF (calque `ENGRAVE`).
+    pub fn export_engraving_dxf(&mut self, project_json: &str) -> Result<String, JsError> {
+        self.engraving_export(project_json, export::dxf::dxf_engraving)
+    }
+
+    fn engraving_export(
+        &mut self,
+        project_json: &str,
+        f: fn(&export::Drawing) -> String,
+    ) -> Result<String, JsError> {
+        let project = read(project_json)?;
+        let frame = self.pipeline.compute(&project);
+        if frame.has_errors() {
+            return Err(JsError::new("export.invalid_project"));
+        }
+        if frame.engraving.strokes.is_empty() {
+            return Err(JsError::new("export.no_engraving"));
+        }
+        Ok(f(&export::Drawing::new(&project, &frame)))
     }
 
     /// STEP de toute la plaque (une pièce par dalle). `timestamp` : date ISO
@@ -574,6 +645,34 @@ mod tests {
         assert!(controller_crests(c, "angle", 0.0, 0.0, 100.0, 50.0, 40, 20)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn engraving_is_exposed() {
+        let mut p = Project::example();
+        p.engraving
+            .layers
+            .push(fabvents_core::project::EngraveLayer::default());
+        let json = p.to_json();
+        let mut e = Engine::new();
+        let mut d = e.compute(&json).unwrap();
+        let pts = d.take_engrave_points();
+        let off = d.take_engrave_offsets();
+        let layers = d.take_engrave_layers();
+        assert!(layers.len() > 10);
+        assert_eq!(off.len(), layers.len() + 1);
+        assert_eq!(*off.last().unwrap() as usize * 2, pts.len());
+        assert_eq!(d.take_engrave_closed().len(), layers.len());
+        let report: serde_json::Value = serde_json::from_str(&d.report()).unwrap();
+        assert_eq!(
+            report["engraving"]["metrics"]["strokes"].as_u64().unwrap() as usize,
+            layers.len()
+        );
+        assert!(e.export_engraving_dxf(&json).unwrap().contains("ENGRAVE"));
+        assert!(e
+            .export_engraving_svg(&json)
+            .unwrap()
+            .contains("id=\"engrave\""));
     }
 
     #[test]

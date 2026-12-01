@@ -7,8 +7,10 @@
 // seule étape quelle que soit la durée du geste. Le recalcul et la
 // sauvegarde automatique suivent l'état (voir App.svelte).
 //
-// Le canevas édite des « éléments » : les contrôleurs du canal affiché, ou
-// les tracés de la disposition Chemin dans l'onglet Chemin.
+// Le canevas édite des « éléments » : les contrôleurs du canal affiché, les
+// tracés de la disposition Chemin dans l'onglet Chemin, les éléments de
+// plaque dans l'onglet Plaque, les masques des calques de gravure (cadran,
+// tracé) dans l'onglet Gravure.
 
 import { gallery } from './gallery.svelte';
 import { EngineClient } from './engine';
@@ -23,6 +25,9 @@ import {
   type Controller,
   type CtrlGeometry,
   type Curve,
+  type EngraveLayer,
+  type EngraveMask,
+  type Engraving,
   type Feature,
   type FeatureShape,
   type FrameData,
@@ -36,6 +41,8 @@ import {
   type Vec2,
   baseAngle,
   baseSize,
+  ENGRAVING_DEFAULT,
+  WAVES_DEFAULT,
   followsAngle,
   isLinkable,
   shapesHoles,
@@ -90,7 +97,7 @@ export interface View {
 
 /** Élément éditable sur le canevas. `path` : élément de la disposition,
  *  tracé du Chemin ou racine des Nervures (rang dans `paths` ou `points`). */
-export type ItemKey = { kind: 'ctrl'; id: number } | { kind: 'path'; index: number } | { kind: 'feature'; id: number };
+export type ItemKey = { kind: 'ctrl'; id: number } | { kind: 'path'; index: number } | { kind: 'feature'; id: number } | { kind: 'engrave'; id: number };
 export interface Item {
   key: ItemKey;
   geometry: CtrlGeometry;
@@ -110,6 +117,21 @@ export function featureGeometry(f: FeatureShape): CtrlGeometry {
   if (f.type === 'circle') return { type: 'circle', center: f.center, radius: f.diameter / 2 };
   if (f.type === 'rectangle') return { type: 'rect', center: f.center, width: f.width, height: f.height, corner: f.corner };
   return curveGeometry(f);
+}
+
+/** Masque d'un calque de gravure vu comme une géométrie du canevas (la zone
+ *  utile n'en a pas). */
+export function maskGeometry(m: EngraveMask): CtrlGeometry | null {
+  if (m.type === 'dial') return { type: 'ring', center: m.center, radius: m.outer, inner: m.inner };
+  if (m.type === 'curve') return curveGeometry(m);
+  return null;
+}
+
+function toMask(g: CtrlGeometry): EngraveMask | null {
+  if (g.type === 'ring') return { type: 'dial', center: g.center, outer: g.radius, inner: g.inner };
+  if (g.type === 'circle') return { type: 'dial', center: g.center, outer: g.radius, inner: 0 };
+  if (g.type === 'curve' && g.closed) return { type: 'curve', points: g.points, closed: true, fillets: g.fillets?.length ? g.fillets : undefined };
+  return null;
 }
 
 function toFeatureShape(g: CtrlGeometry): FeatureShape | null {
@@ -158,6 +180,8 @@ class Store {
    *  exemple, gabarit, fichier ouvert) : l'aperçu en situation l'oublie. */
   projectSeq = $state(0);
   selection = $state<ItemKey | null>(null);
+  /** Calque de gravure choisi dans le panneau (identifiant). */
+  engraveSel = $state<number | null>(null);
   /** Nœud sélectionné d'un tracé. */
   node = $state<number | null>(null);
   view = $state<View>({ scale: 3, ox: 40, oy: 500 });
@@ -364,13 +388,13 @@ class Store {
       (c) => (c !== 'spacing' || baseSpacing(l) != null) && (c !== 'morph' || morph) && (c !== 'angle' || followsAngle(l)),
     );
     if (l.mode === 'path' || (l.mode === 'veins' && l.roots === 'points')) out.push('path');
-    out.push('plate');
+    out.push('plate', 'engrave');
     return out;
   }
 
-  /** Canal affiché (null dans les onglets Chemin et Plaque). */
+  /** Canal affiché (null dans les onglets Chemin, Plaque et Gravure). */
   get channel(): Channel | null {
-    return this.tab === 'path' || this.tab === 'plate' ? null : this.tab;
+    return this.tab === 'path' || this.tab === 'plate' || this.tab === 'engrave' ? null : this.tab;
   }
 
   setTab(tab: Tab) {
@@ -390,6 +414,14 @@ class Store {
     if (this.tab === 'plate') {
       return (this.p.features ?? []).map((f) => ({ key: { kind: 'feature', id: f.id }, geometry: featureGeometry(f.shape), influence: null, fill: false }));
     }
+    if (this.tab === 'engrave') {
+      const out: Item[] = [];
+      for (const l of this.engraveLayers) {
+        const g = maskGeometry(l.mask);
+        if (g && l.visible !== false) out.push({ key: { kind: 'engrave', id: l.id }, geometry: g, influence: null, fill: false });
+      }
+      return out;
+    }
     if (!ch) {
       const l = this.p.layout;
       if (l.mode === 'veins') return (l.points ?? []).map((at, index) => ({ key: { kind: 'path', index }, geometry: { type: 'point', at }, influence: null, fill: false }));
@@ -406,6 +438,7 @@ class Store {
     if (!this.project) return false;
     if (k.kind === 'ctrl') return this.p.controllers.some((c) => c.id === k.id);
     if (k.kind === 'feature') return (this.p.features ?? []).some((f) => f.id === k.id);
+    if (k.kind === 'engrave') return this.engraveLayers.some((l) => l.id === k.id && l.mask.type !== 'zone');
     const l = this.p.layout;
     if (l.mode === 'veins') return k.index < (l.points ?? []).length;
     return l.mode === 'path' && k.index < l.paths.length;
@@ -418,6 +451,7 @@ class Store {
   select(k: ItemKey | null, node: number | null = null) {
     this.selection = k;
     this.node = node;
+    if (k?.kind === 'engrave') this.engraveSel = k.id;
   }
 
   get selectedController(): Controller | null {
@@ -439,6 +473,10 @@ class Store {
       const f = this.selectedFeature;
       return f ? featureGeometry(f.shape) : null;
     }
+    if (s.kind === 'engrave') {
+      const l = this.engraveLayers.find((x) => x.id === s.id);
+      return l ? maskGeometry(l.mask) : null;
+    }
     const l = this.p.layout;
     if (l.mode === 'veins') {
       const at = l.points?.[s.index];
@@ -457,6 +495,10 @@ class Store {
         const f = (p.features ?? []).find((x) => x.id === k.id);
         const shape = toFeatureShape(g);
         if (f && shape) f.shape = shape;
+      } else if (k.kind === 'engrave') {
+        const l = p.engraving?.layers.find((x) => x.id === k.id);
+        const mask = toMask(g);
+        if (l && mask) l.mask = mask;
       } else if (p.layout.mode === 'veins' && g.type === 'point' && p.layout.points?.[k.index]) {
         p.layout.points[k.index] = g.at;
       } else if (p.layout.mode === 'path' && g.type === 'curve' && p.layout.paths[k.index]) {
@@ -470,6 +512,28 @@ class Store {
    *  tracé fermé : zone réservée). */
   addItem(geometry: CtrlGeometry) {
     const ch = this.channel;
+    if (this.tab === 'engrave') {
+      // Un tracé fermé devient le masque du calque choisi (ou d'un
+      // nouveau calque).
+      const mask = toMask(geometry);
+      if (!mask || mask.type !== 'curve') {
+        this.toast(t('engrave.closedOnly'));
+        return;
+      }
+      let id = this.engraveLayer?.id ?? null;
+      this.edit((p) => {
+        const e = (p.engraving ??= structuredClone(ENGRAVING_DEFAULT));
+        let l = e.layers.find((x) => x.id === id);
+        if (!l) {
+          id = e.layers.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+          l = { id, generator: { ...WAVES_DEFAULT }, mask, guard: 0.5, tool: 0.1 };
+          e.layers.push(l);
+        }
+        l.mask = mask;
+      });
+      if (id != null) this.select({ kind: 'engrave', id });
+      return;
+    }
     if (this.tab === 'plate') {
       const shape: FeatureShape | null =
         geometry.type === 'point' ? { type: 'circle', center: geometry.at, diameter: 4 } : toFeatureShape(geometry);
@@ -534,7 +598,11 @@ class Store {
     this.edit((p) => {
       if (s.kind === 'ctrl') p.controllers = p.controllers.filter((c) => c.id !== s.id);
       else if (s.kind === 'feature') p.features = (p.features ?? []).filter((f) => f.id !== s.id);
-      else if (p.layout.mode === 'path') p.layout.paths.splice(s.index, 1);
+      else if (s.kind === 'engrave') {
+        // Le masque retiré, le calque grave la zone utile.
+        const l = p.engraving?.layers.find((x) => x.id === s.id);
+        if (l) l.mask = { type: 'zone' };
+      } else if (p.layout.mode === 'path') p.layout.paths.splice(s.index, 1);
       else if (p.layout.mode === 'veins') p.layout.points?.splice(s.index, 1);
     });
     this.select(null);
@@ -555,6 +623,10 @@ class Store {
     if (moved.type === 'curve') moved.points = moved.points.map(off);
     if (s.kind === 'path') {
       this.addItem(moved);
+      return;
+    }
+    if (s.kind === 'engrave') {
+      this.duplicateEngraveLayer(s.id, toMask(moved) ?? undefined);
       return;
     }
     if (s.kind === 'feature') {
@@ -580,6 +652,125 @@ class Store {
     const next = to === 'circle' ? toCircle(g) : to === 'ellipse' ? toEllipse(g) : toPolygon(g);
     this.setGeometry(s, next);
     this.node = null;
+  }
+
+  // ---- Gravure : calques
+
+  /** Calques de gravure (aucun si le projet n'a pas de gravure). */
+  get engraveLayers(): EngraveLayer[] {
+    return this.project?.engraving?.layers ?? [];
+  }
+
+  /** Calque choisi dans le panneau (le premier à défaut). */
+  get engraveLayer(): EngraveLayer | null {
+    const ls = this.engraveLayers;
+    return ls.find((l) => l.id === this.engraveSel) ?? ls[0] ?? null;
+  }
+
+  /** Modifie le calque `id` en une étape (`field` : fusion des saisies). */
+  editEngraveLayer(id: number, fn: (l: EngraveLayer) => void, field = '') {
+    this.edit((p) => {
+      const l = p.engraving?.layers.find((x) => x.id === id);
+      if (l) fn(l);
+    }, field ? `e${id}.${field}` : '');
+  }
+
+  /** Réglages communs de la gravure (avance, tolérance). */
+  editEngraving(fn: (e: Engraving) => void, field: string) {
+    this.edit((p) => fn((p.engraving ??= structuredClone(ENGRAVING_DEFAULT))), `engraving.${field}`);
+  }
+
+  /** Nouveau calque de vagues sur la zone utile, choisi. */
+  addEngraveLayer() {
+    let id = 0;
+    this.edit((p) => {
+      const e = (p.engraving ??= structuredClone(ENGRAVING_DEFAULT));
+      id = e.layers.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+      e.layers.push({ id, generator: { ...WAVES_DEFAULT }, mask: { type: 'zone' }, guard: 0.5, tool: 0.1 });
+    });
+    this.engraveSel = id;
+  }
+
+  /** Copie du calque `id`, juste après lui (avec un autre masque s'il est donné). */
+  duplicateEngraveLayer(id: number, mask?: EngraveMask) {
+    let nid = 0;
+    this.edit((p) => {
+      const e = p.engraving;
+      const k = e?.layers.findIndex((x) => x.id === id) ?? -1;
+      if (!e || k < 0) return;
+      nid = e.layers.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+      const copy: EngraveLayer = { ...structuredClone($state.snapshot(e.layers[k])), id: nid };
+      if (mask) copy.mask = mask;
+      e.layers.splice(k + 1, 0, copy);
+    });
+    if (!nid) return;
+    this.engraveSel = nid;
+    if (this.selection?.kind === 'engrave') this.select(this.itemExists({ kind: 'engrave', id: nid }) ? { kind: 'engrave', id: nid } : null);
+  }
+
+  /** Retire le calque `id` ; sans calque, la gravure disparaît du projet. */
+  removeEngraveLayer(id: number) {
+    const ls = this.engraveLayers;
+    const k = ls.findIndex((l) => l.id === id);
+    if (k < 0) return;
+    const next = ls[k + 1] ?? ls[k - 1] ?? null;
+    this.edit((p) => {
+      const e = p.engraving;
+      if (!e) return;
+      e.layers = e.layers.filter((l) => l.id !== id);
+      if (!e.layers.length && e.feed === ENGRAVING_DEFAULT.feed && e.tolerance === ENGRAVING_DEFAULT.tolerance) delete p.engraving;
+    });
+    this.engraveSel = next?.id ?? null;
+    if (this.selection?.kind === 'engrave' && this.selection.id === id) this.select(null);
+  }
+
+  /** Déplace le calque `id` d'un rang (−1 : plus tôt dans l'ordre de gravure). */
+  moveEngraveLayer(id: number, by: -1 | 1) {
+    this.edit((p) => {
+      const ls = p.engraving?.layers;
+      const k = ls?.findIndex((l) => l.id === id) ?? -1;
+      if (!ls || k < 0 || k + by < 0 || k + by >= ls.length) return;
+      const [l] = ls.splice(k, 1);
+      ls.splice(k + by, 0, l);
+    });
+  }
+
+  /** Montre ou masque le calque `id` (masqué : ni dessiné, ni exporté). */
+  toggleEngraveLayer(id: number) {
+    this.editEngraveLayer(id, (l) => {
+      if (l.visible === false) delete l.visible;
+      else l.visible = false;
+    });
+    if (this.selection?.kind === 'engrave' && !this.itemExists(this.selection)) this.select(null);
+  }
+
+  /** Masque du calque `id` : zone utile, cadran (centré sur la plaque, aux
+   *  deux tiers de son plus petit côté) ou tracé (rectangle au centre, à
+   *  redessiner sur le canevas). */
+  setEngraveMask(id: number, type: EngraveMask['type']) {
+    const ext = this.plateExtent();
+    const c = { x: Math.round(ext.x * 5) / 10, y: Math.round(ext.y * 5) / 10 };
+    const r = Math.round(Math.min(ext.x, ext.y) / 3);
+    this.editEngraveLayer(id, (l) => {
+      if (l.mask.type === type) return;
+      if (type === 'zone') l.mask = { type: 'zone' };
+      else if (type === 'dial') l.mask = { type: 'dial', center: c, outer: r, inner: 0 };
+      else {
+        const hw = Math.round(ext.x / 4);
+        const hh = Math.round(ext.y / 4);
+        l.mask = {
+          type: 'curve',
+          closed: true,
+          points: [
+            { x: c.x - hw, y: c.y - hh },
+            { x: c.x + hw, y: c.y - hh },
+            { x: c.x + hw, y: c.y + hh },
+            { x: c.x - hw, y: c.y + hh },
+          ],
+        };
+      }
+    }, 'mask');
+    if (this.tab === 'engrave') this.select(type === 'zone' ? null : { kind: 'engrave', id });
   }
 
   defaultInfluence(ch: Channel): Influence {
@@ -906,6 +1097,19 @@ class Store {
       // Le mode de pas et ses valeurs (facteur, écart) ne changent pas : un
       // facteur suit la taille d'elle-même, un écart est une nervure de
       // fabrication (préréglages, EXP-10).
+      // Masques de gravure : ils suivent la plaque ; avec le motif, leurs
+      // rayons et les longueurs des générateurs aussi.
+      for (const e of p.engraving?.layers ?? []) {
+        const g = maskGeometry(e.mask);
+        const m = g && toMask(scaleGeometry(g, kx, ky, k, all));
+        if (m) e.mask = m;
+        if (all) {
+          const w = e.generator;
+          w.spacing = r(w.spacing);
+          w.amplitude = r(w.amplitude);
+          w.wavelength = r(w.wavelength);
+        }
+      }
       if (l.mode === 'veins' && l.points) l.points = l.points.map((q) => ({ x: q.x * kx, y: q.y * ky }));
       if (l.mode === 'flow' && l.swirl) l.swirl.center = { x: l.swirl.center.x * kx, y: l.swirl.center.y * ky };
       if (l.mode === 'path') {

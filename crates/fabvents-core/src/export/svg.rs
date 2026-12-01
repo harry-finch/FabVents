@@ -1,7 +1,8 @@
 //! Export SVG en millimètres (`width="200mm"`, `viewBox` en mm), traits fins
-//! sans remplissage : rouge pour le contour, bleu pour les perforations
-//! (couleurs reconnues comme calques par LightBurn et la plupart des logiciels
-//! de découpe). Le projet complet est embarqué dans `<metadata>` : rouvrir
+//! sans remplissage : noir pour la gravure (groupe `engrave`, en premier),
+//! rouge pour le contour, bleu pour les perforations (couleurs reconnues
+//! comme calques par LightBurn et la plupart des logiciels de découpe : une
+//! couleur par opération). Le projet complet est embarqué dans `<metadata>` : rouvrir
 //! le SVG dans FabVents redonne le motif modifiable.
 
 use super::{num, Drawing, SVG_METADATA_ID};
@@ -12,8 +13,21 @@ use std::fmt::Write;
 const DECIMALS: usize = 4;
 pub const COLOR_OUTER: &str = "#ff0000";
 pub const COLOR_INNER: &str = "#0000ff";
+/// Couleur de fichier de la gravure (pas une couleur d'interface).
+pub const COLOR_ENGRAVE: &str = "#000000";
 
+/// Plaque, gravure et perforations.
 pub fn svg(d: &Drawing) -> String {
+    write(d, true)
+}
+
+/// Gravure seule (traceur, laser en gravure vectorielle), même repère que
+/// [`svg`].
+pub fn svg_engraving(d: &Drawing) -> String {
+    write(d, false)
+}
+
+fn write(d: &Drawing, cuts: bool) -> String {
     let p = d.project;
     let ext = p.plate.extent();
     let h = ext.y;
@@ -31,18 +45,32 @@ pub fn svg(d: &Drawing) -> String {
         p.name.trim()
     };
     let _ = writeln!(s, "  <title>{}</title>", escape(title));
-    let _ = writeln!(
-        s,
-        "  <desc>FabVents {} — {} perforations</desc>",
-        crate::ENGINE_VERSION,
-        d.holes.len()
-    );
+    if cuts {
+        let _ = writeln!(
+            s,
+            "  <desc>FabVents {} — {} perforations</desc>",
+            crate::ENGINE_VERSION,
+            d.holes.len()
+        );
+    } else {
+        let _ = writeln!(
+            s,
+            "  <desc>FabVents {} — gravure, {} traits</desc>",
+            crate::ENGINE_VERSION,
+            d.engraving.len()
+        );
+    }
     let json = p.to_json().replace("]]>", "]]]]><![CDATA[>");
     let _ = writeln!(
         s,
         "  <metadata id=\"{SVG_METADATA_ID}\"><![CDATA[{json}]]></metadata>"
     );
 
+    engraving(&mut s, d, h);
+    if !cuts {
+        s.push_str("</svg>\n");
+        return s;
+    }
     let _ = writeln!(
         s,
         r#"  <g id="cut-outer" fill="none" stroke="{COLOR_OUTER}" stroke-width="0.1">"#
@@ -59,6 +87,39 @@ pub fn svg(d: &Drawing) -> String {
     let _ = writeln!(s, "  </g>");
     s.push_str("</svg>\n");
     s
+}
+
+/// Groupe `engrave` : un sous-groupe par suite de traits d'un même calque
+/// (épaisseur d'outil), un chemin par trait dans l'ordre de gravure.
+fn engraving(s: &mut String, d: &Drawing, h: f64) {
+    if d.engraving.is_empty() {
+        return;
+    }
+    let _ = writeln!(
+        s,
+        r#"  <g id="engrave" fill="none" stroke="{COLOR_ENGRAVE}" stroke-linecap="round" stroke-linejoin="round">"#
+    );
+    let mut layer = usize::MAX;
+    for st in d.engraving {
+        if st.layer != layer {
+            if layer != usize::MAX {
+                let _ = writeln!(s, "    </g>");
+            }
+            layer = st.layer;
+            let _ = writeln!(s, r#"    <g stroke-width="{}">"#, num(d.tool(st), DECIMALS));
+        }
+        let mut data = String::with_capacity(st.points.len() * 16);
+        for (i, p) in st.points.iter().enumerate() {
+            data.push(if i == 0 { 'M' } else { 'L' });
+            let _ = write!(data, "{} {}", num(p.x, DECIMALS), num(h - p.y, DECIMALS));
+        }
+        if st.closed {
+            data.push('Z');
+        }
+        let _ = writeln!(s, r#"      <path d="{data}"/>"#);
+    }
+    let _ = writeln!(s, "    </g>");
+    let _ = writeln!(s, "  </g>");
 }
 
 /// Un contour, Y retourné (le SVG a l'axe Y vers le bas).

@@ -2,7 +2,7 @@
   // Barre d'application : identité, projet (nom et menu Fichier), unités,
   // langue, thème, aide, et l'action principale : exporter. Le sélecteur
   // Plan / En situation change l'espace de travail (aperçu sur photo, R-032).
-  import { ChevronDown, CircleHelp, Download, FilePlus, FolderOpen, Monitor, Moon, Save, Sparkles, Sun, FileImage, FileCode, FileBraces, FileText, Fan, ImageDown, Box, Grid2x2, Bookmark, DraftingCompass, LayoutGrid, Image as ImageIcon } from '@lucide/svelte';
+  import { ChevronDown, CircleHelp, Download, FilePlus, FolderOpen, Monitor, Moon, Save, Sparkles, Sun, FileImage, FileCode, FileBraces, FileText, Fan, ImageDown, PenLine, Box, Grid2x2, Bookmark, DraftingCompass, LayoutGrid, Image as ImageIcon } from '@lucide/svelte';
   import Popover from './Popover.svelte';
   import { theme, THEMES } from '../lib/theme.svelte';
   import { store } from '../lib/store.svelte';
@@ -23,6 +23,8 @@
   // Codes du moteur qui empêchent l'export STEP (voir `solid.rs`).
   const STEP_BLOCKING = ['draft.collapse', 'draft.pierce', 'tiles.draft', 'features.outside'];
   const stepBlocked = $derived(blocked || !!store.frame?.report.issues.some((i) => STEP_BLOCKING.includes(i.code)));
+  /** Des traits gravés à exporter (calques visibles). */
+  const engraved = $derived((store.frame?.report.engraving?.metrics.strokes ?? 0) > 0);
   const tiles = $derived((store.p.fabrication.tiles ?? [1, 1])[0] * (store.p.fabrication.tiles ?? [1, 1])[1]);
 </script>
 
@@ -141,6 +143,16 @@
           <FileCode size={14} />
           <span class="txt"><span class="rname">{t('export.dxf')}</span><span class="desc">{t('export.dxfHint')}</span></span>
         </button>
+        {#if engraved}
+          <button class="row" type="button" disabled={blocked} use:tip={t('export.engraveHint')} onclick={() => { close(); void exportAs('engrave-svg'); }}>
+            <PenLine size={14} />
+            <span class="txt"><span class="rname">{t('export.engraveSvg')}</span><span class="desc">{t('export.engraveSvgHint')}</span></span>
+          </button>
+          <button class="row" type="button" disabled={blocked} use:tip={t('export.engraveHint')} onclick={() => { close(); void exportAs('engrave-dxf'); }}>
+            <PenLine size={14} />
+            <span class="txt"><span class="rname">{t('export.engraveDxf')}</span><span class="desc">{t('export.engraveDxfHint')}</span></span>
+          </button>
+        {/if}
         {#if stepBlocked && !blocked}<p class="note warn">{t('export.stepBlocked')}</p>{/if}
         <button class="row" type="button" disabled={stepBlocked} onclick={() => { close(); void exportAs('step'); }}>
           <Box size={14} />

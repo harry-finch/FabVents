@@ -1,9 +1,11 @@
 //! Exports : SVG (découpe laser, projet embarqué), DXF R12 (laser, CNC).
 //!
-//! Conventions communes : millimètres, contour de la plaque sur le calque /
-//! la couleur « extérieur » (rouge, découpé en dernier), perforations sur
-//! « intérieur » (bleu). Les cercles restent des cercles et les arcs des
-//! arcs (voir `contour`).
+//! Conventions communes : millimètres, gravure sur le calque / la couleur
+//! « gravure » (noir, écrite en premier : gravée avant toute découpe),
+//! contour de la plaque sur « extérieur » (rouge, découpé en dernier),
+//! perforations sur « intérieur » (bleu). Les cercles restent des cercles et
+//! les arcs des arcs (voir `contour`). Chaque format a aussi un export de la
+//! gravure seule (traceur).
 
 pub mod dxf;
 pub mod step;
@@ -11,6 +13,7 @@ pub mod svg;
 pub mod zip;
 
 use crate::contour::Contour;
+use crate::engrave::Stroke;
 use crate::pipeline::{feature_contour, CutContour, Frame, Hole};
 use crate::project::{Project, ProjectError};
 
@@ -52,13 +55,43 @@ pub fn project_from_svg(svg: &str) -> Option<Result<Project, ProjectError>> {
     Some(Project::from_json(&json))
 }
 
-/// Une plaque et ses perforations, prêtes à exporter.
+/// Contours découpés à l'intérieur de la plaque : trous exacts, découpes
+/// (contour et îlots), trous de fixation.
+pub fn cut_contours(
+    project: &Project,
+    holes: &[Hole],
+    complex: &[bool],
+    cut_contours: &[CutContour],
+) -> Vec<Contour> {
+    let mut out: Vec<Contour> = holes
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !complex.get(*i).copied().unwrap_or(false))
+        .map(|(_, h)| h.contour())
+        .collect();
+    for c in cut_contours {
+        out.push(c.outer.clone());
+        out.extend(c.islands.iter().cloned());
+    }
+    out.extend(
+        project
+            .features
+            .iter()
+            .filter(|f| f.cut)
+            .map(feature_contour),
+    );
+    out
+}
+
+/// Une plaque, ses perforations et sa gravure, prêtes à exporter.
 pub struct Drawing<'a> {
     pub project: &'a Project,
     pub holes: &'a [Hole],
     /// Trous remplacés par les découpes (vide : aucun).
     pub complex: &'a [bool],
     pub cut_contours: &'a [CutContour],
+    /// Traits gravés, dans l'ordre de gravure (vide : aucune gravure).
+    pub engraving: &'a [Stroke],
 }
 
 impl<'a> Drawing<'a> {
@@ -68,31 +101,23 @@ impl<'a> Drawing<'a> {
             holes: frame.holes,
             complex: frame.complex,
             cut_contours: frame.cut_contours,
+            engraving: &frame.engraving.strokes,
         }
     }
 
     /// Contours à découper à l'intérieur de la plaque : trous exacts,
     /// découpes (contour et îlots), trous de fixation.
     pub fn inner_contours(&self) -> Vec<Contour> {
-        let mut out: Vec<Contour> = self
-            .holes
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !self.complex.get(*i).copied().unwrap_or(false))
-            .map(|(_, h)| h.contour())
-            .collect();
-        for c in self.cut_contours {
-            out.push(c.outer.clone());
-            out.extend(c.islands.iter().cloned());
-        }
-        out.extend(
-            self.project
-                .features
-                .iter()
-                .filter(|f| f.cut)
-                .map(feature_contour),
-        );
-        out
+        cut_contours(self.project, self.holes, self.complex, self.cut_contours)
+    }
+
+    /// Épaisseur d'outil du calque d'un trait (mm).
+    pub fn tool(&self, s: &Stroke) -> f64 {
+        self.project
+            .engraving
+            .layers
+            .get(s.layer)
+            .map_or(0.1, |l| l.tool)
     }
 }
 

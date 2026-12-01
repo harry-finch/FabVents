@@ -19,6 +19,7 @@ pub mod boolean;
 pub mod brep;
 pub mod contour;
 pub mod curve;
+pub mod engrave;
 pub mod export;
 pub mod field;
 pub mod fit;

@@ -6,7 +6,8 @@
   // - Glisser horizontalement sur le libellé fait défiler la valeur
   //   (Maj × 10, Alt ÷ 10), en une seule étape d'annulation.
   // Les longueurs sont reçues et rendues en mm ; l'affichage suit l'unité
-  // choisie. Le champ est souligné en rouge si le moteur signale une erreur
+  // choisie (une unité de plus de trois caractères, « mm/min », élargit sa
+  // colonne). Le champ est souligné en rouge si le moteur signale une erreur
   // sur `field`.
   import { Info } from '@lucide/svelte';
   import { tip } from '../lib/tip';
@@ -132,7 +133,7 @@
   }
 </script>
 
-<div class="field" class:disabled>
+<div class="field" class:wide-unit={shownUnit.length > 3} class:disabled>
   <label
     class="label"
     for={uid}
@@ -174,6 +175,11 @@
     align-items: center;
     gap: var(--s2);
     min-height: var(--control-h);
+  }
+
+  /* Unité longue (« mm/min ») : la colonne s'élargit, le champ cède la place. */
+  .field.wide-unit {
+    grid-template-columns: 100px minmax(0, 1fr) max-content;
   }
 
   .label {

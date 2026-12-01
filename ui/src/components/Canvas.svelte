@@ -104,6 +104,7 @@
     'canvas-ghost',
     'canvas-tile',
     'canvas-alert',
+    'engrave-stroke',
     'tooltip-bg',
     'tooltip-text',
     'font',
@@ -233,6 +234,8 @@
     field: { id: number; img: HTMLCanvasElement; rect: { x: number; y: number; w: number; h: number } } | null;
     /** Crêtes de la répétition du contrôleur sélectionné (`x, y…`, polylignes séparées par NaN). */
     crests: Float64Array | null;
+    /** Épaisseur d'outil de chaque calque de gravure (mm, par indice). */
+    engraveTools: number[];
     /** Centre du tourbillon (lignes fluides autour d'un centre), toujours déplaçable. */
     swirl: Vec2 | null;
     swirlActive: boolean;
@@ -260,6 +263,7 @@
       extent: store.plateExtent(),
       field: fieldView && store.selection?.kind === 'ctrl' && fieldView.id === store.selection.id ? fieldView : null,
       crests: crestView && store.selection?.kind === 'ctrl' && crestView.id === store.selection.id ? crestView.pts : null,
+      engraveTools: store.engraveLayers.map((l) => l.tool),
       swirl: swirlCenter() ? { ...swirlCenter()! } : null,
       swirlActive: swirlHover || swirlDrag,
     };
@@ -391,6 +395,34 @@
       ctx.fillStyle = colors['hole-fill'];
       // Pair-impair : les îlots de matière entourés par une découpe restent pleins.
       ctx.fill('evenodd');
+    }
+
+    // Gravure : traits des calques visibles à leur épaisseur d'outil (au
+    // moins 0,75 px pour rester lisibles en vue d'ensemble), un chemin par
+    // suite de traits d'un même calque.
+    if (f && f.engraveOffsets.length > 1) {
+      const ep = f.engravePoints;
+      const eo = f.engraveOffsets;
+      const el = f.engraveLayers;
+      ctx.strokeStyle = colors['engrave-stroke'];
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      let k = 0;
+      while (k + 1 < eo.length) {
+        const layer = el[k];
+        ctx.beginPath();
+        for (; k + 1 < eo.length && el[k] === layer; k++) {
+          const a = eo[k];
+          const b = eo[k + 1];
+          if (b - a < 2) continue;
+          ctx.moveTo(X(ep[2 * a]), Y(ep[2 * a + 1]));
+          for (let i = a + 1; i < b; i++) ctx.lineTo(X(ep[2 * i]), Y(ep[2 * i + 1]));
+          if (f.engraveClosed[k]) ctx.closePath();
+        }
+        ctx.lineWidth = Math.max(0.75, (scene.engraveTools[layer] ?? 0.1) * s);
+        ctx.stroke();
+      }
+      ctx.lineCap = 'butt';
     }
 
     // Export STEP : perforations en cause (dépouille), puis coupes des dalles.
@@ -592,6 +624,18 @@
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    // Cadran en anneau : cercle intérieur, même trait.
+    if (g.type === 'ring' && g.inner > 0) {
+      const c = toScreen(g.center);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, g.inner * s, 0, Math.PI * 2);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = colors['ctrl-edge'];
+      ctx.stroke();
+      ctx.lineWidth = sel || hov ? 2 : 1.5;
+      ctx.strokeStyle = main;
+      ctx.stroke();
+    }
 
     // Poignées.
     for (const h of visibleHandles(g, sel)) {
@@ -668,7 +712,7 @@
     const hs = handles(g);
     if (sel) return hs;
     if (g.type === 'curve' || g.type === 'image') return [];
-    if (g.type === 'circle' || g.type === 'ellipse' || g.type === 'polygon') return hs.filter((h) => h.part === 'center');
+    if (g.type === 'circle' || g.type === 'ring' || g.type === 'ellipse' || g.type === 'polygon') return hs.filter((h) => h.part === 'center');
     return hs;
   }
 
@@ -824,7 +868,7 @@
       return;
     }
     if (!store.channel && (store.tool === 'line' || (store.tool === 'point' && store.tab !== 'plate' && store.p.layout.mode !== 'veins'))) {
-      store.toast(t(store.tab === 'plate' ? 'features.closedOnly' : 'canvas.pathOnlyCurves'));
+      store.toast(t(store.tab === 'plate' ? 'features.closedOnly' : store.tab === 'engrave' ? 'engrave.closedOnly' : 'canvas.pathOnlyCurves'));
       store.tool = 'curve';
       return;
     }
@@ -960,7 +1004,7 @@
         label: g.closed ? t('ctrl.openCurve') : t('ctrl.closeCurve'),
         icon: g.closed ? Unlock : Lock,
         action: () => store.setGeometry(hit.key, { ...g, closed: !g.closed }),
-        disabled: !g.closed && g.points.length < 3,
+        disabled: (!g.closed && g.points.length < 3) || hit.key.kind === 'engrave',
       });
       if (g.closed && hit.key.kind === 'ctrl') {
         entries.push({ label: t('ctrl.toCircle'), icon: Circle, action: () => store.convertSelected('circle'), separator: true });
@@ -969,7 +1013,7 @@
       }
     }
     entries.push({ label: t('ctrl.duplicate'), icon: Copy, action: () => store.duplicateSelected(), separator: entries.length > 0 });
-    entries.push({ label: t('ctrl.delete'), icon: Trash2, action: () => store.removeSelected() });
+    entries.push({ label: hit.key.kind === 'engrave' ? t('engrave.removeMask') : t('ctrl.delete'), icon: Trash2, action: () => store.removeSelected() });
     menu = { x: e.clientX, y: e.clientY, entries };
   }
 

@@ -42,14 +42,18 @@ cd crates/fabvents-desktop && cargo tauri build
 
 ## Utiliser
 
-1. **À gauche** : plaque, disposition (dont l'**alternance** de la grille une case sur deux : vannerie de fentes, triangles alternés ; le **pas lié à la taille**, proportionnel ou à nervure constante), forme (cercle, rectangle, polygone, étoile, fente, ellipse, losange, croix, chevron, feuille, **anneau à ponts** ; l'**atelier de formes** et la forme cible du morphing), bords, fabrication (nervure mini, dépouille et dalles de l'export STEP).
-2. **Au centre** : onglets **Taille**, **Espacement**, **Angle**, **Forme**, **Chemin**, **Plaque** ; poser un point (`P`), une ligne (`L`), une courbe (`C`), une image (`I`) ou un bruit (`N`, variation organique sur toute la plaque), glisser les poignées. La forme peut aussi être **dispersée** trou par trou (taille, angle, position, avec une graine).
-3. **À droite** : élément sélectionné (dont la **répétition** d'un contrôleur : ondes concentriques, bandes parallèles ou qui suivent une courbe ; les **réglages d'une image** : niveaux, gamma, seuil, et le mode **Contours**, voir l'exemple [logo dont le contour change de forme](docs/exemples/logo-contour.md)), mesures (et « Viser un taux… »), messages du moteur.
+1. **À gauche** : plaque, disposition (dont l'**alternance** de la grille une case sur deux : vannerie de fentes, triangles alternés ; le **pas lié à la taille**, proportionnel ou à nervure constante), forme (cercle, rectangle, polygone, étoile, fente, ellipse, losange, croix, chevron, feuille, **anneau à ponts** ; l'**atelier de formes** et la forme cible du morphing), bords, fabrication (nervure mini, dépouille et dalles de l'export STEP), **gravure** (voir plus bas).
+2. **Au centre** : onglets **Taille**, **Espacement**, **Angle**, **Forme**, **Chemin**, **Plaque**, **Gravure** (masques des calques de gravure) ; poser un point (`P`), une ligne (`L`), une courbe (`C`), une image (`I`) ou un bruit (`N`, variation organique sur toute la plaque), glisser les poignées. La forme peut aussi être **dispersée** trou par trou (taille, angle, position, avec une graine).
+3. **À droite** : élément sélectionné (dont la **répétition** d'un contrôleur : ondes concentriques, bandes parallèles ou qui suivent une courbe ; les **réglages d'une image** : niveaux, gamma, seuil, et le mode **Contours**, voir l'exemple [logo dont le contour change de forme](docs/exemples/logo-contour.md)), mesures (et « Viser un taux… »), mesures de la gravure (traits, longueurs, temps estimé), messages du moteur.
 4. **Fichier** : nouveau projet, exemple, **galerie de motifs** (voir plus bas), gabarits de ventilateur, **préréglages** (motifs enregistrés, adaptés à la plaque en cours), ouvrir, enregistrer.
 5. **En situation** (en haut à droite) : importer la photo d'un mur, d'une façade ou d'un meuble (JPEG, PNG), y poser la plaque en perspective en glissant ses quatre coins, choisir la matière (couleur unie, bois clair ou foncé, acier, acrylique blanc ou noir) et ce qu'on voit à travers les perforations (la photo, une couleur, un rétroéclairage), puis exporter l'image à la résolution de la photo. Le motif suit les réglages en direct. La photo et le placement restent sur le poste (repris au lancement), hors du fichier de projet.
-6. **Exporter** : SVG (projet embarqué, rouvrable), DXF R12, STEP, STEP par dalle (ZIP), PNG, image en situation, projet `.fabvents.json`.
+6. **Exporter** : SVG (projet embarqué, rouvrable), DXF R12, gravure seule (SVG, DXF), STEP, STEP par dalle (ZIP), PNG, image en situation, projet `.fabvents.json`.
 
 Raccourcis : `?` dans l'application.
+
+### Gravure
+
+La section **6 Gravure** ajoute à la plaque des traits fins gravés (fraise en V, laser en gravure vectorielle, stylo d'un traceur), en plus des perforations découpées. Chaque calque a son générateur — **Vagues** pour commencer : y = k·d + A·sin(2πx / λ + k·α), avec l'écart, l'amplitude, la longueur d'onde, le déphasage d'une ligne à la suivante et l'angle —, son **masque** (zone utile, **cadran** en disque ou en anneau, ou tracé fermé dessiné dans l'onglet **Gravure** du canevas, touche `7`), une **garde** autour des perforations, des trous de fixation et des zones réservées, et une épaisseur d'outil. Les traits s'arrêtent à la marge, sont simplifiés à 0,005 mm et ordonnés pour limiter les déplacements à vide (plus proche voisin, sens alterné) ; l'inspecteur donne le nombre de traits, la longueur gravée, la longueur à vide et le temps estimé pour l'avance saisie. Dans le DXF, la gravure est sur le calque `ENGRAVE` (couleur 7), écrite avant les découpes ; dans le SVG, dans le groupe `engrave` (trait noir) avant les découpes ; **Exporter → Gravure seule** donne les traits sans les découpes, pour un traceur.
 
 ### Galerie de motifs
 
@@ -74,10 +78,11 @@ cargo install --path crates/fabvents-cli
 | `fabvents template honeycomb --on grille.json > nid.json` | Motif de la galerie, sur la plaque d'un projet (sans `--on` : plaque de 200 × 150 mm) |
 | `fabvents info grille.json` | Mesures et messages (JSON) |
 | `fabvents solve grille.json --target 35 --param size -o réglé.json` | Viser un taux d'ouverture (taille ou espacement), sans nervure trop fine |
-| `fabvents export réglé.json plaque.svg plaque.dxf plaque.step aperçu.png` | Exports, selon l'extension (`.svg`, `.dxf`, `.step`, `.zip`, `.png`, `.json`) |
+| `fabvents export réglé.json plaque.svg plaque.dxf plaque.step aperçu.png` | Exports, selon l'extension (`.svg`, `.dxf`, `.step`, `.zip`, `.png`, `.json`) ; gravure comprise (DXF, SVG, PNG) |
+| `fabvents export réglé.json traceur.svg --engraving` | Gravure seule (`.svg` ou `.dxf`) |
 | `fabvents mcp` | Serveur MCP sur stdio |
 
-Le serveur MCP expose sept outils à un agent (Claude Code, Cursor…) : guide du format, galerie de motifs, nouveau projet (exemple, gabarit ou motif de la galerie), calcul, solveur de taux d'ouverture, aperçu PNG, export. Pour l'ajouter à Claude Code :
+Le serveur MCP expose sept outils à un agent (Claude Code, Cursor…) : guide du format, galerie de motifs, nouveau projet (exemple, gabarit ou motif de la galerie), calcul (mesures de la gravure comprises), solveur de taux d'ouverture, aperçu PNG, export (dont la gravure seule). Pour l'ajouter à Claude Code :
 
 ```bash
 claude mcp add fabvents -- fabvents mcp
