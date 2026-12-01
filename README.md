@@ -1,6 +1,6 @@
 # FabVents
 
-Générateur de **motifs de perforation paramétriques** pour makers et fablabs : grilles de ventilation, grilles de haut-parleur, panneaux décoratifs. On règle une plaque (rectangle, disque, ellipse, contour importé), une disposition (grille droite ou ondulée, maillage en nid d'abeille à nervure réglée, aléatoire, spirale d'Archimède ou logarithmique, anneaux circulaires ou polygonaux, rayons, Fibonacci, hachures croisées, chemin, Voronoï aux cellules rondes ou étirées, lignes fluides avec turbulence, ondulation ou tourbillon, labyrinthe de Turing par réaction-diffusion, nervures de feuille, tuiles de Truchet, rangées le long du contour, script) et une forme de trou (simple ou dessinée dans l'atelier de formes), puis on pose des **contrôleurs** sur le canevas qui font varier la taille, l'espacement, l'angle ou la forme des perforations. FabVents mesure ce qui compte avant la découpe (taux d'ouverture exact, nervure minimale, chevauchements, îlots), vise un taux d'ouverture à la demande, et exporte à l'échelle en millimètres : **SVG**, **DXF**, **STEP** (solide exact, dépouille, dalles) et **PNG**.
+Générateur de **motifs de perforation paramétriques** pour makers et fablabs : grilles de ventilation, grilles de haut-parleur, panneaux décoratifs. On règle une plaque (rectangle, disque, ellipse, contour importé), une disposition (grille droite ou ondulée, maillage en nid d'abeille à nervure réglée, aléatoire, spirale d'Archimède ou logarithmique, anneaux circulaires ou polygonaux, rayons, Fibonacci, hachures croisées, chemin, Voronoï aux cellules rondes ou étirées, lignes fluides avec turbulence, ondulation ou tourbillon, labyrinthe de Turing par réaction-diffusion, nervures de feuille, tuiles de Truchet, rangées le long du contour, script) et une forme de trou (simple ou dessinée dans l'atelier de formes), puis on pose des **contrôleurs** sur le canevas qui font varier la taille, l'espacement, l'angle ou la forme des perforations. FabVents mesure ce qui compte avant la découpe (taux d'ouverture exact, nervure minimale, chevauchements, îlots), vise un taux d'ouverture à la demande, et exporte à l'échelle en millimètres : **SVG**, **DXF**, **STEP** (solide exact, dépouille, dalles) et **PNG** ; un aperçu **en situation** pose la plaque en perspective sur la photo d'un mur ou d'un meuble.
 
 Inspiré des fonctions de SolidVents, sans compte ni abonnement, dans le même écosystème que [FabSpeed](../FabSpeed) (même langage visuel, mêmes conventions).
 
@@ -46,7 +46,8 @@ cd crates/fabvents-desktop && cargo tauri build
 2. **Au centre** : onglets **Taille**, **Espacement**, **Angle**, **Forme**, **Chemin**, **Plaque** ; poser un point (`P`), une ligne (`L`), une courbe (`C`), une image (`I`) ou un bruit (`N`, variation organique sur toute la plaque), glisser les poignées. La forme peut aussi être **dispersée** trou par trou (taille, angle, position, avec une graine).
 3. **À droite** : élément sélectionné (dont la **répétition** d'un contrôleur : ondes concentriques, bandes parallèles ou qui suivent une courbe ; les **réglages d'une image** : niveaux, gamma, seuil, et le mode **Contours**, voir l'exemple [logo dont le contour change de forme](docs/exemples/logo-contour.md)), mesures (et « Viser un taux… »), messages du moteur.
 4. **Fichier** : nouveau projet, exemple, gabarits de ventilateur, **préréglages** (motifs enregistrés, adaptés à la plaque en cours), ouvrir, enregistrer.
-5. **Exporter** : SVG (projet embarqué, rouvrable), DXF R12, STEP, STEP par dalle (ZIP), PNG, projet `.fabvents.json`.
+5. **En situation** (en haut à droite) : importer la photo d'un mur, d'une façade ou d'un meuble (JPEG, PNG), y poser la plaque en perspective en glissant ses quatre coins, choisir la matière (couleur unie, bois clair ou foncé, acier, acrylique blanc ou noir) et ce qu'on voit à travers les perforations (la photo, une couleur, un rétroéclairage), puis exporter l'image à la résolution de la photo. Le motif suit les réglages en direct. La photo et le placement restent sur le poste (repris au lancement), hors du fichier de projet.
+6. **Exporter** : SVG (projet embarqué, rouvrable), DXF R12, STEP, STEP par dalle (ZIP), PNG, image en situation, projet `.fabvents.json`.
 
 Raccourcis : `?` dans l'application.
 
@@ -77,8 +78,10 @@ claude mcp add fabvents -- fabvents mcp
 ```bash
 cargo test --workspace
 cargo clippy --workspace --all-targets
-cd ui && npm run check
+cd ui && npm run check && npm test
 ```
+
+`npm test` lance les tests de l'interface (`node --test`, TypeScript lu directement par Node ≥ 22.18). Mire de l'aperçu en situation : `cd ui && node test/mire.mjs` ([validation](docs/validation/apercu-en-situation.md)).
 
 Exporter un projet sans interface (SVG, DXF, STEP) : `cargo run -p fabvents-core --example export -- <dossier> [projet.json]`. Temps de calcul par étage : `cargo run --release -p fabvents-core --example bench -- projet.json`. Contrôle d'un STEP dans FreeCAD : [`scripts/check_step.py`](scripts/check_step.py).
 

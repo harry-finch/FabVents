@@ -124,6 +124,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | UX-09 | Calcul différé au relâchement pour les très grands motifs | v0.2 | fait |
 | UX-10 | Application de bureau (Tauri) | v0.7 | fait |
 | UX-11 | CLI et serveur MCP | v0.7 | fait |
+| UX-12 | Aperçu en situation sur photo : plaque posée en perspective par ses quatre coins (JPEG, PNG), matière (couleur unie, bois clair ou foncé, acier, acrylique blanc ou noir), fond à travers les perforations (photo, couleur, rétroéclairage réglable), mise à jour en direct, export PNG à la résolution de la photo ; photo et placement repris au lancement, hors du fichier de projet (ADR-0019) | v1.3 | fait |
 
 ## Pistes techniques de la recherche : retenues et écartées
 

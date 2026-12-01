@@ -51,14 +51,18 @@ const MERGE_MS = 900;
 /** Au-delà de ce temps de calcul (ms), le motif n'est recalculé qu'au relâchement. */
 export const HEAVY_MS = 60;
 
+/** Espace de travail : le plan (canevas) ou l'aperçu en situation sur photo. */
+export type Workspace = 'plan' | 'situation';
+
 interface Prefs {
   units: UnitSystem;
   tab: Tab;
   scalePattern: boolean;
+  workspace: Workspace;
 }
 
 function readPrefs(): Prefs {
-  const fallback: Prefs = { units: 'mm', tab: 'size', scalePattern: false };
+  const fallback: Prefs = { units: 'mm', tab: 'size', scalePattern: false, workspace: 'plan' };
   try {
     const v = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null');
     return { ...fallback, ...(v ?? {}) };
@@ -147,6 +151,11 @@ class Store {
   units = $state<UnitSystem>(readPrefs().units);
   /** Redimensionner la plaque met aussi à l'échelle tailles, pas et portées. */
   scalePattern = $state(readPrefs().scalePattern);
+  /** Plan (canevas) ou aperçu en situation sur photo. */
+  workspace = $state<Workspace>(readPrefs().workspace === 'situation' ? 'situation' : 'plan');
+  /** Incrémenté quand un autre projet remplace le projet courant (nouveau,
+   *  exemple, gabarit, fichier ouvert) : l'aperçu en situation l'oublie. */
+  projectSeq = $state(0);
   selection = $state<ItemKey | null>(null);
   /** Nœud sélectionné d'un tracé. */
   node = $state<number | null>(null);
@@ -299,6 +308,7 @@ class Store {
     this.#replace(example ? this.#example : this.#blank);
     this.select(null);
     this.fitSeq++;
+    this.projectSeq++;
   }
 
   /** Remplace le projet par le contenu d'un fichier (JSON ou SVG FabVents). */
@@ -309,6 +319,7 @@ class Store {
       this.#replace(json);
       this.select(null);
       this.fitSeq++;
+      this.projectSeq++;
       this.toast(t('file.opened', { name }));
     } catch (e) {
       const code = e instanceof Error ? e.message : '';
@@ -325,7 +336,7 @@ class Store {
     if (!this.project) return;
     try {
       localStorage.setItem(PROJECT_KEY, this.#snapshot());
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ units: this.units, tab: this.tab, scalePattern: this.scalePattern }));
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ units: this.units, tab: this.tab, scalePattern: this.scalePattern, workspace: this.workspace }));
     } catch {
       /* stockage indisponible ou plein */
     }
@@ -639,6 +650,7 @@ class Store {
       this.#replace(json);
       this.select(null);
       this.fitSeq++;
+      this.projectSeq++;
       this.toast(t('templates.loaded', { size }));
     } catch {
       this.toast(t('templates.failed'));

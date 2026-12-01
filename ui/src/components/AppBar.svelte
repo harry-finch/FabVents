@@ -1,7 +1,8 @@
 <script lang="ts">
   // Barre d'application : identité, projet (nom et menu Fichier), unités,
-  // langue, thème, aide, et l'action principale : exporter.
-  import { ChevronDown, CircleHelp, Download, FilePlus, FolderOpen, Monitor, Moon, Save, Sparkles, Sun, FileImage, FileCode, FileBraces, FileText, Fan, ImageDown, Box, Grid2x2, Bookmark } from '@lucide/svelte';
+  // langue, thème, aide, et l'action principale : exporter. Le sélecteur
+  // Plan / En situation change l'espace de travail (aperçu sur photo, R-032).
+  import { ChevronDown, CircleHelp, Download, FilePlus, FolderOpen, Monitor, Moon, Save, Sparkles, Sun, FileImage, FileCode, FileBraces, FileText, Fan, ImageDown, Box, Grid2x2, Bookmark, DraftingCompass, Image as ImageIcon } from '@lucide/svelte';
   import Popover from './Popover.svelte';
   import { theme, THEMES } from '../lib/theme.svelte';
   import { store } from '../lib/store.svelte';
@@ -10,6 +11,7 @@
   import { exportAs, exportPng, openRecent, pickFile } from '../lib/files';
   import { fileName, isDesktop, recentFiles } from '../lib/desktop';
   import { FAN_SIZES } from '../lib/types';
+  import { situation } from '../lib/situation.svelte';
 
   // Texte en cours de saisie : l'encart suit sa longueur (voir `.sizer`).
   let draft = $state<string | null>(null);
@@ -94,6 +96,11 @@
   </div>
 
   <div class="right">
+    <div class="units view" role="radiogroup" aria-label={t('situation.workspace')}>
+      <button type="button" role="radio" aria-checked={store.workspace === 'plan'} class:on={store.workspace === 'plan'} use:tip={t('situation.planHint')} onclick={() => (store.workspace = 'plan')}><DraftingCompass size={13} /><span class="vlabel">{t('situation.plan')}</span></button>
+      <button type="button" role="radio" aria-checked={store.workspace === 'situation'} class:on={store.workspace === 'situation'} use:tip={t('situation.modeHint')} onclick={() => (store.workspace = 'situation')}><ImageIcon size={13} /><span class="vlabel">{t('situation.mode')}</span></button>
+    </div>
+    <span class="vsep"></span>
     <div class="units" role="radiogroup" aria-label={t('app.units')}>
       {#each [['mm', 'mm'], ['in', t('app.inches')]] as [id, label] (id)}
         <button type="button" role="radio" aria-checked={store.units === id} class:on={store.units === id} onclick={() => (store.units = id as 'mm' | 'in')}>{label}</button>
@@ -146,6 +153,12 @@
           <ImageDown size={14} />
           <span class="txt"><span class="rname">{t('export.png')}</span><span class="desc">{t('export.pngHint')}</span></span>
         </button>
+        {#if situation.photo}
+          <button class="row" type="button" disabled={!situation.placed || !store.frame || situation.busy} onclick={() => { close(); void situation.exportPng(); }}>
+            <ImageIcon size={14} />
+            <span class="txt"><span class="rname">{t('situation.exportMenu')}</span><span class="desc">{t('situation.exportMenuHint')}</span></span>
+          </button>
+        {/if}
         <div class="divider"></div>
         <button class="row" type="button" onclick={() => { close(); void exportAs('project'); }}>
           <FileBraces size={14} />
@@ -444,6 +457,19 @@
     background: var(--bg-elevated);
     color: var(--text-primary);
     box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+  .view button {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .vsep {
+    width: 1px;
+    height: 18px;
+    margin: 0 var(--s1);
+    background: var(--border-strong);
   }
 
   .theme button {

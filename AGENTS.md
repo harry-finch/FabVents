@@ -24,7 +24,7 @@ FabVents : générateur de motifs de perforation paramétriques (grilles de vent
 
 ## Commandes
 
-- Tests : `cargo test --workspace`, `cargo clippy --workspace --all-targets`, `cd ui && npm run check`.
+- Tests : `cargo test --workspace`, `cargo clippy --workspace --all-targets`, `cd ui && npm run check && npm test` (tests TypeScript purs, `node --test`).
 - Moteur pour l'interface : `cd ui && npm run wasm` (wasm-pack, sortie dans `ui/src/wasm/`, hors Git).
 - Développement : `cd ui && npm run dev` → http://localhost:5174 (relancer `npm run wasm` après une modification du moteur).
 - Build : `cd ui && npm run build` (moteur compris), puis `npm run preview`.

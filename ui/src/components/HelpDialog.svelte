@@ -40,6 +40,7 @@
       <li>{t('help.steps.controllers')}</li>
       <li>{t('help.steps.check')}</li>
       <li>{t('help.steps.export')}</li>
+      <li>{t('help.steps.situation')}</li>
     </ol>
     <h3>{t('help.shortcuts')}</h3>
     <dl class="keys">

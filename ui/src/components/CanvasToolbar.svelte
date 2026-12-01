@@ -9,7 +9,10 @@
   // molette) ; 2. image, bruit et règle passent dans un menu « Plus
   // d'outils » ; 3. les onglets deviennent un menu à l'onglet actif.
   // Raccourcis inchangés.
-  import { Check, ChevronDown, Ellipsis, Hand, Maximize, MousePointer2, Redo2, Slash, Undo2, ZoomIn, ZoomOut, Crosshair, Spline, Image, Ruler, WavesHorizontal } from '@lucide/svelte';
+  //
+  // En situation (aperçu sur photo, R-032) : changer de photo, replacer la
+  // plaque, annuler / rétablir (le motif reste réglable à gauche), cadrer.
+  import { Check, ChevronDown, Ellipsis, Hand, Maximize, MousePointer2, Redo2, Slash, Undo2, ZoomIn, ZoomOut, Crosshair, Spline, Image, Ruler, WavesHorizontal, ImagePlus, RotateCcw } from '@lucide/svelte';
   import Popover from './Popover.svelte';
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
@@ -17,6 +20,7 @@
   import { pct } from '../lib/format';
   import { pickImage } from '../lib/files';
   import { pitchLinked, type Tab, type Tool } from '../lib/types';
+  import { situation } from '../lib/situation.svelte';
 
   const TOOLS: { id: Tool; icon: typeof Hand; key: string }[] = [
     { id: 'select', icon: MousePointer2, key: 'V' },
@@ -65,6 +69,21 @@
 </script>
 
 <div class="bar" role="toolbar" aria-label={t('canvas.toolbar')} bind:clientWidth={barW}>
+  {#if store.workspace === 'situation'}
+  <div class="group">
+    <button type="button" class="tool" aria-label={t('situation.choose')} disabled={situation.busy} use:tip={situation.photo ? t('situation.changeHint') : t('situation.choose')} onclick={() => situation.pick()}><ImagePlus size={16} /></button>
+    <button type="button" class="tool" aria-label={t('situation.reset')} disabled={!situation.photo} use:tip={t('situation.resetHint')} onclick={() => situation.resetPlacement()}><RotateCcw size={16} /></button>
+  </div>
+  <span class="grow"></span>
+  <div class="group">
+    <button type="button" class="tool" disabled={!store.canUndo} aria-label={t('canvas.undo')} use:tip={`${t('canvas.undo')} (⌘Z)`} onclick={() => store.undo()}><Undo2 size={16} /></button>
+    <button type="button" class="tool" disabled={!store.canRedo} aria-label={t('canvas.redo')} use:tip={`${t('canvas.redo')} (⇧⌘Z)`} onclick={() => store.redo()}><Redo2 size={16} /></button>
+  </div>
+  <span class="sep"></span>
+  <div class="group">
+    <button type="button" class="tool" disabled={!situation.photo} aria-label={t('situation.fit')} use:tip={`${t('situation.fit')} (F)`} onclick={() => situation.fitSeq++}><Maximize size={16} /></button>
+  </div>
+  {:else}
   <div class="group" role="radiogroup" aria-label={t('canvas.tool')}>
     {#each TOOLS as tl (tl.id)}
       {@const Icon = tl.icon}
@@ -228,6 +247,7 @@
     {/if}
     <button type="button" class="tool" aria-label={t('canvas.fit')} use:tip={`${t('canvas.fit')} (F)`} onclick={() => store.fit()}><Maximize size={16} /></button>
   </div>
+  {/if}
 </div>
 
 <style>

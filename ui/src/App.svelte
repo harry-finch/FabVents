@@ -1,7 +1,8 @@
 <script lang="ts">
   // Mise en page : barre d'application, motif (gauche), canevas (centre),
-  // inspecteur (droite), barre d'état. Raccourcis clavier et dépôt de
-  // fichiers au niveau de la fenêtre.
+  // inspecteur (droite), barre d'état. En situation (R-032), la photo et son
+  // panneau prennent la place du canevas et de l'inspecteur. Raccourcis
+  // clavier et dépôt de fichiers au niveau de la fenêtre.
   import AppBar from './components/AppBar.svelte';
   import PatternPanel from './components/PatternPanel.svelte';
   import CanvasToolbar from './components/CanvasToolbar.svelte';
@@ -11,6 +12,10 @@
   import HelpDialog from './components/HelpDialog.svelte';
   import ShapeWorkshop from './components/ShapeWorkshop.svelte';
   import PresetsDialog from './components/PresetsDialog.svelte';
+  import SituationView from './components/SituationView.svelte';
+  import SituationPanel from './components/SituationPanel.svelte';
+  import { situation, PHOTO_TYPES } from './lib/situation.svelte';
+  import { untrack } from 'svelte';
   import { store } from './lib/store.svelte';
   import { t } from './lib/i18n.svelte';
   import { exportAs, isImageFile, openFile, pickFile, pickImage } from './lib/files';
@@ -35,8 +40,19 @@
     void store.units;
     void store.tab;
     void store.scalePattern;
+    void store.workspace;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => store.persist(), 400);
+  });
+
+  // Un autre projet (nouveau, exemple, gabarit, fichier ouvert) : la photo
+  // et le placement de l'aperçu en situation sont oubliés.
+  let projectSeq = untrack(() => store.projectSeq);
+  $effect(() => {
+    const seq = store.projectSeq;
+    if (seq === projectSeq) return;
+    projectSeq = seq;
+    untrack(() => situation.clear());
   });
 
   const TOOL_KEYS: Record<string, Tool> = { v: 'select', h: 'hand', p: 'point', l: 'line', c: 'curve', r: 'ruler' };
@@ -76,6 +92,15 @@
       void exportAs('project');
     }
     if (mod || e.altKey || typing(e)) return;
+    // En situation : seuls la vue (Espace, F) et l'aide ont un raccourci.
+    if (store.workspace === 'situation') {
+      if (e.key === ' ' && (e.target as HTMLElement)?.tagName !== 'BUTTON') {
+        e.preventDefault();
+        store.spacePan = true;
+      } else if (k === 'f') situation.fitSeq++;
+      else if (e.key === '?') store.help = true;
+      return;
+    }
     if (e.key === ' ') {
       if ((e.target as HTMLElement)?.tagName === 'BUTTON') return;
       e.preventDefault();
@@ -122,7 +147,8 @@
     dropping = false;
     const f = e.dataTransfer?.files?.[0];
     if (!f) return;
-    if (isImageFile(f)) void store.addImage(f);
+    if (store.workspace === 'situation' && PHOTO_TYPES.includes(f.type)) void situation.load(f);
+    else if (isImageFile(f)) void store.addImage(f);
     else void openFile(f);
   }
 </script>
@@ -136,9 +162,9 @@
       <PatternPanel />
       <div class="center">
         <CanvasToolbar />
-        <Canvas />
+        {#if store.workspace === 'situation'}<SituationView />{:else}<Canvas />{/if}
       </div>
-      <Inspector />
+      {#if store.workspace === 'situation'}<SituationPanel />{:else}<Inspector />{/if}
     </div>
     <StatusBar />
   {:else}
@@ -155,7 +181,7 @@
 
 {#if dropping}
   <div class="drop" role="presentation" ondragleave={() => (dropping = false)}>
-    <p>{t('file.dropHere')}</p>
+    <p>{store.workspace === 'situation' ? t('situation.dropHere') : t('file.dropHere')}</p>
   </div>
 {/if}
 
