@@ -110,6 +110,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 - [ ] [A-042](roadmap/actions/A-042-faire-un-portrait-guilloche-a-partir-d-une-photo.md) Faire un portrait guilloché à partir d'une photo de votre choix et juger sa lisibilité à l'écran. (tester, R-035)
 - [ ] [A-043](roadmap/actions/A-043-graver-ce-portrait-et-juger-le-rendu-reel.md) Graver ce portrait et juger le rendu réel. (tester, R-035)
 - [ ] [A-044](roadmap/actions/A-044-composer-une-facade-d-enceinte-avec-une-rosette.md) Composer une façade d'enceinte avec une rosette de trous accordée à un cadran gravé, et juger le rendu. (tester, R-036)
+- [ ] [A-045](roadmap/actions/A-045-installer-le-build-macos-des-v1-1-a-v1-4.md) Installer le build macOS des v1.1 à v1.4 (tester)
 
 ## Livré
 
