@@ -236,7 +236,7 @@
     crests: Float64Array | null;
     /** Épaisseur d'outil de chaque calque de gravure (mm, par indice). */
     engraveTools: number[];
-    /** Centre du tourbillon (lignes fluides autour d'un centre), toujours déplaçable. */
+    /** Centre déplaçable : tourbillon des lignes fluides, ou centre choisi du générateur de gravure (onglet Gravure). */
     swirl: Vec2 | null;
     swirlActive: boolean;
   }
@@ -491,7 +491,8 @@
 
     for (const it of scene.items) drawItem(ctx, it, scene);
 
-    // Centre du tourbillon : cercle et croix, au-dessus des éléments.
+    // Centre du tourbillon ou du générateur de gravure : cercle et croix,
+    // au-dessus des éléments.
     if (scene.swirl) {
       const c = toScreen(scene.swirl);
       const r = HANDLE + 2;
@@ -754,10 +755,31 @@
     return null;
   }
 
-  /** Centre du tourbillon des lignes fluides, s'il y en a un. */
+  /** Centre déplaçable : dans l'onglet Gravure, centre choisi du générateur
+   *  du calque courant (visible) ; ailleurs, centre du tourbillon des lignes
+   *  fluides, s'il y en a un. */
   function swirlCenter(): Vec2 | null {
+    if (store.tab === 'engrave') {
+      const g = store.engraveLayer;
+      return g && g.visible !== false && g.center ? g.center : null;
+    }
     const l = store.project?.layout;
     return l?.mode === 'flow' && l.swirl ? l.swirl.center : null;
+  }
+
+  /** Déplace le centre affiché par `swirlCenter` (dans un geste). */
+  function moveCenter(at: Vec2) {
+    if (store.tab === 'engrave') {
+      const id = store.engraveLayer?.id;
+      store.edit((p) => {
+        const l = p.engraving?.layers.find((x) => x.id === id);
+        if (l?.center) l.center = at;
+      });
+      return;
+    }
+    store.edit((p) => {
+      if (p.layout.mode === 'flow' && p.layout.swirl) p.layout.swirl.center = at;
+    });
   }
 
   /** Le pointeur est-il sur la poignée du centre du tourbillon ? */
@@ -927,10 +949,7 @@
     } else if (drag.kind === 'swirl') {
       let d = { x: mp.x - drag.start.x, y: mp.y - drag.start.y };
       if (e.shiftKey) d = Math.abs(d.x) > Math.abs(d.y) ? { x: d.x, y: 0 } : { x: 0, y: d.y };
-      const at = round2(add(drag.at, d));
-      store.edit((p) => {
-        if (p.layout.mode === 'flow' && p.layout.swirl) p.layout.swirl.center = at;
-      });
+      moveCenter(round2(add(drag.at, d)));
     } else if (drag.kind === 'item') {
       const { hit, start, geom } = drag;
       let d = { x: mp.x - start.x, y: mp.y - start.y };

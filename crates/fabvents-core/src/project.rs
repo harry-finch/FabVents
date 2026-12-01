@@ -1727,6 +1727,12 @@ pub struct EngraveLayer {
     pub guard: f64,
     /// Épaisseur du trait (largeur de l'outil, mm) : dessin et export SVG.
     pub tool: f64,
+    /// Centre du générateur (rayonnants : centre des cercles, des rayons,
+    /// des spirales ; rectilignes : pivot de la rotation et origine des
+    /// lignes). Absent : centre du masque (centre du cadran, ou milieu de
+    /// la boîte du masque).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub center: Option<Vec2>,
 }
 
 impl Default for EngraveLayer {
@@ -1738,17 +1744,38 @@ impl Default for EngraveLayer {
             visible: true,
             guard: 0.5,
             tool: 0.1,
+            center: None,
         }
     }
 }
 
-/// Générateur de traits d'un calque.
+/// Générateur de traits d'un calque (formules : ADR-0021 et ADR-0022).
+/// Les angles sont en degrés, les longueurs en mm ; θ se compte autour du
+/// centre du générateur ([`EngraveLayer::center`] ou centre du masque).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Generator {
     /// Ondes rectilignes : y = k·d + A·sin(2πx / λ + k·α), tournées de
-    /// l'angle, autour du centre de la boîte du masque.
+    /// l'angle, autour du centre.
     Waves(Waves),
+    /// Cercles qui respirent : r = R₀ + k·d + A·sin(nθ + k·α) (+ seconde
+    /// harmonique), amplitude amortie vers le centre.
+    Rosette(Rosette),
+    /// Grain d'orge : deux familles d'ondes opposées, r = R₀ + k·d ±
+    /// A·sin(nθ + k·α).
+    Barleycorn(Barleycorn),
+    /// Moiré : deux familles de fréquences n et n + s.
+    Moire(Moire),
+    /// Rose des vents : r = R₀ + k·d + A·|cos(n(θ − rotation))|^p.
+    Compass(Compass),
+    /// Soleil : N rayons, torsion et ondulation.
+    Sunburst(Sunburst),
+    /// Spirales d'Archimède ou logarithmiques.
+    Spirals(Spirals),
+    /// Spirographe : hypotrochoïde ou épitrochoïde de rapport P / Q.
+    Spirograph(Spirograph),
+    /// Clous de Paris : deux familles de droites croisées.
+    Hobnail(Hobnail),
 }
 
 impl Default for Generator {
@@ -1756,6 +1783,42 @@ impl Default for Generator {
         Generator::Waves(Waves::default())
     }
 }
+
+impl Generator {
+    /// Identifiant du générateur (`"waves"`, `"rosette"`…), celui du champ
+    /// `type` du fichier.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Generator::Waves(_) => "waves",
+            Generator::Rosette(_) => "rosette",
+            Generator::Barleycorn(_) => "barleycorn",
+            Generator::Moire(_) => "moire",
+            Generator::Compass(_) => "compass",
+            Generator::Sunburst(_) => "sunburst",
+            Generator::Spirals(_) => "spirals",
+            Generator::Spirograph(_) => "spirograph",
+            Generator::Hobnail(_) => "hobnail",
+        }
+    }
+
+    /// Générateur rayonnant (autour d'un centre) plutôt que rectiligne.
+    pub fn is_radial(&self) -> bool {
+        !matches!(self, Generator::Waves(_) | Generator::Hobnail(_))
+    }
+}
+
+/// Identifiants des générateurs, dans l'ordre d'affichage.
+pub const GENERATORS: [&str; 9] = [
+    "waves",
+    "rosette",
+    "barleycorn",
+    "moire",
+    "compass",
+    "sunburst",
+    "spirals",
+    "spirograph",
+    "hobnail",
+];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1780,6 +1843,289 @@ impl Default for Waves {
             wavelength: 8.0,
             phase: 0.0,
             angle: 0.0,
+        }
+    }
+}
+
+/// Rosette : cercle k de rayon R₀ + k·d (k ≥ 0), ondulé de n lobes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rosette {
+    /// Nombre de lobes n par tour (≥ 1).
+    pub lobes: u32,
+    /// Rayon R₀ du premier cercle (mm, ≥ 0 ; un cercle de rayon nul est
+    /// omis).
+    pub radius: f64,
+    /// Écart d entre deux cercles (mm).
+    pub spacing: f64,
+    /// Amplitude A (mm).
+    pub amplitude: f64,
+    /// Déphasage α ajouté d'un cercle au suivant (degrés).
+    pub phase: f64,
+    /// Amortissement vers le centre (0 à 1) : l'amplitude du cercle de
+    /// rayon R vaut A·(1 − a + a·min(1, R / R_ext)), R_ext étant le rayon
+    /// extérieur du masque vu du centre.
+    pub damping: f64,
+    /// Amplitude A₂ de la seconde harmonique (mm).
+    pub harmonic: f64,
+    /// Rang m de la seconde harmonique (≥ 1) : A₂·sin(m(nθ + k·α)).
+    pub rank: u32,
+}
+
+impl Default for Rosette {
+    fn default() -> Self {
+        Self {
+            lobes: 12,
+            radius: 1.0,
+            spacing: 0.5,
+            amplitude: 0.3,
+            phase: 0.0,
+            damping: 0.0,
+            harmonic: 0.0,
+            rank: 3,
+        }
+    }
+}
+
+/// Grain d'orge : pour chaque k, deux ondes opposées de rayon R₀ + k·d.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Barleycorn {
+    pub lobes: u32,
+    pub radius: f64,
+    pub spacing: f64,
+    pub amplitude: f64,
+    pub phase: f64,
+}
+
+impl Default for Barleycorn {
+    fn default() -> Self {
+        Self {
+            lobes: 24,
+            radius: 1.0,
+            spacing: 0.6,
+            amplitude: 0.3,
+            phase: 0.0,
+        }
+    }
+}
+
+/// Moiré : famille 1, r = R₀ + k·d + A·sin(nθ + k·α) ; famille 2, même
+/// rayon et n + s lobes. Leur battement dessine s pétales par tour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Moire {
+    pub lobes: u32,
+    /// Symétrie s (1 à 4) : écart de fréquence entre les deux familles.
+    pub symmetry: u32,
+    /// Rayon R₀ du centre dégagé (mm) : aucun trait en deçà.
+    pub radius: f64,
+    pub spacing: f64,
+    pub amplitude: f64,
+    pub phase: f64,
+}
+
+impl Default for Moire {
+    fn default() -> Self {
+        Self {
+            lobes: 24,
+            symmetry: 3,
+            radius: 2.0,
+            spacing: 0.6,
+            amplitude: 0.4,
+            phase: 0.0,
+        }
+    }
+}
+
+/// Rose des vents : r = R₀ + k·d + A·|cos(n(θ − rotation))|^p (2n pointes).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Compass {
+    /// Rang n (≥ 1) : 2n pointes par tour.
+    pub lobes: u32,
+    pub radius: f64,
+    pub spacing: f64,
+    pub amplitude: f64,
+    /// Exposant p (> 0) : grand, des pointes fines ; petit, des lobes
+    /// larges.
+    pub sharpness: f64,
+    /// Rotation de la rose (degrés).
+    pub rotation: f64,
+}
+
+impl Default for Compass {
+    fn default() -> Self {
+        Self {
+            lobes: 8,
+            radius: 1.0,
+            spacing: 0.6,
+            amplitude: 1.5,
+            sharpness: 4.0,
+            rotation: 0.0,
+        }
+    }
+}
+
+/// Soleil : rayon i d'angle rotation + 360·i / N, du rayon R₀ au bord du
+/// masque ; torsion τ (l'angle croît de τ·r / R_ext) et ondulation
+/// latérale A·sin(360·r / λ).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sunburst {
+    /// Nombre de rayons N (≥ 1).
+    pub rays: u32,
+    /// Rayon R₀ où les rayons commencent (mm, ≥ 0).
+    pub radius: f64,
+    /// Torsion τ : rotation des rayons au bord du masque (degrés).
+    pub twist: f64,
+    /// Amplitude A de l'ondulation (mm).
+    pub amplitude: f64,
+    /// Longueur d'onde λ de l'ondulation (mm).
+    pub wavelength: f64,
+    pub rotation: f64,
+}
+
+impl Default for Sunburst {
+    fn default() -> Self {
+        Self {
+            rays: 120,
+            radius: 2.0,
+            twist: 0.0,
+            amplitude: 0.0,
+            wavelength: 4.0,
+            rotation: 0.0,
+        }
+    }
+}
+
+/// Spirales : N bras décalés de 360 / N, modulés de A·sin(m·θ), et en
+/// option autant de bras en sens contraire.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Spirals {
+    /// Archimède (r = R₀ + pas·θ / 360) ou logarithmique (r = R₀·g^(θ / 360)).
+    pub kind: SpiralKind,
+    /// Nombre de bras N (≥ 1).
+    pub arms: u32,
+    /// Rayon de départ R₀ (mm ; > 0 pour une spirale logarithmique).
+    pub radius: f64,
+    /// Archimède : pas (mm gagnés par tour d'un bras).
+    pub pitch: f64,
+    /// Logarithmique : rapport g des rayons d'un tour au suivant (> 1).
+    pub growth: f64,
+    /// Logarithmique : nombre d'or, le rayon multiplié par φ à chaque quart
+    /// de tour (g = φ⁴, `growth` ignoré).
+    #[serde(skip_serializing_if = "is_false")]
+    pub golden: bool,
+    /// Amplitude A de la modulation (mm).
+    pub amplitude: f64,
+    /// Ondulations m de la modulation par tour.
+    pub lobes: u32,
+    /// Ajoute N bras tournant en sens contraire.
+    #[serde(skip_serializing_if = "is_false")]
+    pub counter: bool,
+    pub rotation: f64,
+}
+
+impl Default for Spirals {
+    fn default() -> Self {
+        Self {
+            kind: SpiralKind::Archimedean,
+            arms: 6,
+            radius: 1.0,
+            pitch: 6.0,
+            growth: 2.0,
+            golden: false,
+            amplitude: 0.0,
+            lobes: 12,
+            counter: false,
+            rotation: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trochoid {
+    /// Roue dans l'anneau (hypotrochoïde).
+    #[default]
+    Hypo,
+    /// Roue autour de l'anneau (épitrochoïde).
+    Epi,
+}
+
+/// Spirographe : anneau de rayon R, roue de rayon r = R·Q / P, stylo à
+/// h·r du centre de la roue ; courbe fermée après Q / pgcd(P, Q) tours,
+/// mise à l'échelle pour que son rayon extérieur vaille `radius`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Spirograph {
+    pub kind: Trochoid,
+    /// Dents de l'anneau P (≥ 1).
+    pub p: u32,
+    /// Dents de la roue Q (≥ 1 ; < P pour une hypotrochoïde).
+    pub q: u32,
+    /// Position du stylo h : distance au centre de la roue / rayon de la
+    /// roue (≥ 0).
+    pub pen: f64,
+    /// Rayon extérieur de la figure (mm).
+    pub radius: f64,
+    /// Nombre de copies (≥ 1).
+    pub copies: u32,
+    /// Réduction du rayon d'une copie à la suivante (mm).
+    pub shrink: f64,
+    /// Rotation d'une copie à la suivante (degrés).
+    pub turn: f64,
+    pub rotation: f64,
+}
+
+impl Default for Spirograph {
+    fn default() -> Self {
+        Self {
+            kind: Trochoid::Hypo,
+            p: 10,
+            q: 3,
+            pen: 0.8,
+            radius: 15.0,
+            copies: 1,
+            shrink: 0.0,
+            turn: 0.0,
+            rotation: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HobnailCell {
+    /// Familles perpendiculaires.
+    #[default]
+    Square,
+    /// Familles à l'angle `angle`.
+    Diamond,
+}
+
+/// Clous de Paris : deux familles de droites d'écart d, l'une à
+/// `rotation`, l'autre à `rotation` + 90° (carrés) ou + `angle` (losanges).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hobnail {
+    pub cell: HobnailCell,
+    /// Écart d entre deux droites parallèles (mm).
+    pub spacing: f64,
+    /// Angle des losanges (degrés, strictement entre 0 et 180).
+    pub angle: f64,
+    pub rotation: f64,
+}
+
+impl Default for Hobnail {
+    fn default() -> Self {
+        Self {
+            cell: HobnailCell::Square,
+            spacing: 1.0,
+            angle: 60.0,
+            rotation: 45.0,
         }
     }
 }

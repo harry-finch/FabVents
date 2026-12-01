@@ -19,13 +19,17 @@
 
 pub mod clip;
 pub mod generate;
+pub mod near;
 pub mod order;
+pub mod presets;
 pub mod region;
 
 use crate::contour::Contour;
 use crate::geom::Vec2;
 use crate::issue::Issue;
-use crate::project::{EngraveLayer, EngraveMask, Engraving, Generator, Plate};
+use crate::project::{
+    EngraveLayer, EngraveMask, Engraving, Generator, HobnailCell, Plate, SpiralKind, Trochoid,
+};
 use crate::region::Region;
 use serde::Serialize;
 
@@ -38,6 +42,9 @@ pub const MAX_POINTS: usize = 4_000_000;
 
 /// Tolérance de simplification minimale (mm).
 pub const MIN_TOLERANCE: f64 = 0.0001;
+
+/// Dents au plus de l'anneau et de la roue d'un spirographe.
+pub const MAX_TEETH: f64 = 1000.0;
 
 /// Polyligne ouverte ou fermée (le dernier point d'une polyligne fermée
 /// n'est pas répété), en mm.
@@ -189,8 +196,23 @@ pub fn validate_layer(l: &EngraveLayer) -> Vec<Issue> {
             out.push(Issue::error("value.must_be_finite", field(l, name)));
         }
     };
+    let count = |v: u32, name: &str, out: &mut Vec<Issue>| {
+        if v == 0 {
+            out.push(Issue::error("value.must_be_positive", field(l, name)).value(0.0));
+        }
+    };
+    let range = |v: f64, lo: f64, hi: f64, name: &str, out: &mut Vec<Issue>| {
+        if !(v.is_finite() && v >= lo && v <= hi) {
+            out.push(Issue::error("value.out_of_range", field(l, name)).value(v));
+        }
+    };
     non_negative(l.guard, "guard", &mut out);
     positive(l.tool, "tool", &mut out);
+    if let Some(c) = l.center {
+        if !(c.x.is_finite() && c.y.is_finite()) {
+            out.push(Issue::error("value.must_be_finite", field(l, "center")));
+        }
+    }
     match &l.generator {
         Generator::Waves(w) => {
             positive(w.spacing, "spacing", &mut out);
@@ -198,6 +220,90 @@ pub fn validate_layer(l: &EngraveLayer) -> Vec<Issue> {
             positive(w.wavelength, "wavelength", &mut out);
             finite(w.phase, "phase", &mut out);
             finite(w.angle, "angle", &mut out);
+        }
+        Generator::Rosette(r) => {
+            count(r.lobes, "lobes", &mut out);
+            non_negative(r.radius, "radius", &mut out);
+            positive(r.spacing, "spacing", &mut out);
+            non_negative(r.amplitude, "amplitude", &mut out);
+            finite(r.phase, "phase", &mut out);
+            range(r.damping, 0.0, 1.0, "damping", &mut out);
+            non_negative(r.harmonic, "harmonic", &mut out);
+            count(r.rank, "rank", &mut out);
+        }
+        Generator::Barleycorn(b) => {
+            count(b.lobes, "lobes", &mut out);
+            non_negative(b.radius, "radius", &mut out);
+            positive(b.spacing, "spacing", &mut out);
+            non_negative(b.amplitude, "amplitude", &mut out);
+            finite(b.phase, "phase", &mut out);
+        }
+        Generator::Moire(o) => {
+            count(o.lobes, "lobes", &mut out);
+            range(o.symmetry as f64, 1.0, 4.0, "symmetry", &mut out);
+            non_negative(o.radius, "radius", &mut out);
+            positive(o.spacing, "spacing", &mut out);
+            non_negative(o.amplitude, "amplitude", &mut out);
+            finite(o.phase, "phase", &mut out);
+        }
+        Generator::Compass(c) => {
+            count(c.lobes, "lobes", &mut out);
+            non_negative(c.radius, "radius", &mut out);
+            positive(c.spacing, "spacing", &mut out);
+            non_negative(c.amplitude, "amplitude", &mut out);
+            positive(c.sharpness, "sharpness", &mut out);
+            finite(c.rotation, "rotation", &mut out);
+        }
+        Generator::Sunburst(b) => {
+            count(b.rays, "rays", &mut out);
+            non_negative(b.radius, "radius", &mut out);
+            finite(b.twist, "twist", &mut out);
+            non_negative(b.amplitude, "amplitude", &mut out);
+            positive(b.wavelength, "wavelength", &mut out);
+            finite(b.rotation, "rotation", &mut out);
+        }
+        Generator::Spirals(s) => {
+            count(s.arms, "arms", &mut out);
+            match s.kind {
+                SpiralKind::Archimedean => {
+                    non_negative(s.radius, "radius", &mut out);
+                    positive(s.pitch, "pitch", &mut out);
+                }
+                SpiralKind::Logarithmic => {
+                    positive(s.radius, "radius", &mut out);
+                    if !(s.golden || s.growth.is_finite() && s.growth > 1.0) {
+                        out.push(
+                            Issue::error("value.out_of_range", field(l, "growth")).value(s.growth),
+                        );
+                    }
+                }
+            }
+            non_negative(s.amplitude, "amplitude", &mut out);
+            finite(s.rotation, "rotation", &mut out);
+        }
+        Generator::Spirograph(s) => {
+            range(s.p as f64, 1.0, MAX_TEETH, "p", &mut out);
+            range(s.q as f64, 1.0, MAX_TEETH, "q", &mut out);
+            if s.kind == Trochoid::Hypo && s.q >= s.p && s.p > 0 {
+                out.push(
+                    Issue::error("engraving.wheel_too_large", field(l, "q")).value(s.q as f64),
+                );
+            }
+            non_negative(s.pen, "pen", &mut out);
+            positive(s.radius, "radius", &mut out);
+            count(s.copies, "copies", &mut out);
+            non_negative(s.shrink, "shrink", &mut out);
+            finite(s.turn, "turn", &mut out);
+            finite(s.rotation, "rotation", &mut out);
+        }
+        Generator::Hobnail(h) => {
+            positive(h.spacing, "spacing", &mut out);
+            if h.cell == HobnailCell::Diamond
+                && !(h.angle.is_finite() && h.angle > 0.0 && h.angle < 180.0)
+            {
+                out.push(Issue::error("value.out_of_range", field(l, "angle")).value(h.angle));
+            }
+            finite(h.rotation, "rotation", &mut out);
         }
     }
     match &l.mask {
@@ -245,6 +351,14 @@ pub fn validate_layer(l: &EngraveLayer) -> Vec<Issue> {
     out
 }
 
+/// Avertissement : deux traits voisins du calque (qui ne se croisent pas)
+/// sont à `distance` l'un de l'autre, moins que l'épaisseur d'outil.
+pub fn too_close(layer: &EngraveLayer, distance: f64) -> Issue {
+    Issue::warning("engraving.strokes_too_close")
+        .field(field(layer, generate::density_field(&layer.generator)))
+        .value(distance)
+}
+
 /// Toutes les erreurs de la couche de gravure.
 pub fn validate(e: &Engraving) -> Vec<Issue> {
     let mut out = validate_common(e);
@@ -261,51 +375,98 @@ pub struct Obstacles<'a> {
     pub reserved: &'a [Region],
 }
 
-/// Traits d'un calque (avant l'ordre de gravure), dans l'ordre de
-/// génération, et ses messages (champ relatif au calque : `""`,
-/// `"spacing"`…, voir [`field`]). Le calque doit être valide
-/// ([`validate_layer`]) ; `avoid` : contours des obstacles élargis de la
-/// garde du calque ([`region::obstacles`]).
+/// Traits d'un calque, avant l'ordre de gravure.
+#[derive(Clone, Debug, Default)]
+pub struct LayerStrokes {
+    /// Traits, dans l'ordre de génération.
+    pub lines: Vec<Polyline>,
+    /// Trace de chaque trait (courbe du générateur dont il est un morceau,
+    /// bouts coupés).
+    pub traces: Vec<near::Trace>,
+    /// Paires de courbes du générateur qui se croisent dans le masque.
+    pub crossings: Vec<(u32, u32)>,
+    /// Messages, champ relatif au calque (`""`, `"spacing"`…, voir
+    /// [`field`]).
+    pub issues: Vec<Issue>,
+}
+
+impl LayerStrokes {
+    /// Plus petite distance entre deux traits voisins qui ne se croisent
+    /// pas, si elle est sous `tool` ([`near::closest`]).
+    pub fn closest(&self, tool: f64) -> Option<f64> {
+        near::closest(&self.lines, &self.traces, &self.crossings, tool)
+    }
+}
+
+/// Traits d'un calque. Le calque doit être valide ([`validate_layer`]) ;
+/// `avoid` : contours des obstacles élargis de la garde du calque
+/// ([`region::obstacles`]).
 pub fn layer_strokes(
     layer: &EngraveLayer,
     plate: &Plate,
     avoid: &[Vec<Vec2>],
     tolerance: f64,
-) -> (Vec<Polyline>, Vec<Issue>) {
-    let mut issues = Vec::new();
+) -> LayerStrokes {
+    let mut out = LayerStrokes::default();
     let base = region::mask(&layer.mask, plate);
-    let Some(frame) = generate::GenFrame::of(&base, &layer.mask) else {
-        issues.push(Issue::info("engraving.layer_empty").field(""));
-        return (Vec::new(), issues);
+    let Some(frame) = generate::GenFrame::of(&base, &layer.mask, layer.center) else {
+        out.issues
+            .push(Issue::info("engraving.layer_empty").field(""));
+        return out;
     };
     let raw = match generate::generate(&layer.generator, &frame, tolerance) {
         Ok(r) => r,
         Err(n) => {
-            issues.push(
+            out.issues.push(
                 Issue::error(
                     "engraving.too_dense",
                     generate::density_field(&layer.generator),
                 )
                 .count(n),
             );
-            return (Vec::new(), issues);
+            return out;
         }
     };
     let allowed = region::subtract(&base, avoid);
     let mut clipper = clip::Clipper::new(&allowed);
-    let mut out = Vec::new();
-    for line in &raw {
+    let mut simple = Vec::with_capacity(raw.len());
+    for (k, line) in raw.iter().enumerate() {
         for piece in clipper.clip(line) {
             let s = simplify(&piece, tolerance);
             if s.points.len() >= 2 {
-                out.push(s);
+                // Bouts coupés par la région (bord du masque, garde d'un
+                // obstacle) : tout bout d'une boucle ouverte, ou un bout
+                // qui n'est pas celui de la courbe.
+                let cut = if s.closed {
+                    [false, false]
+                } else if line.closed {
+                    [true, true]
+                } else {
+                    [
+                        s.points[0] != line.points[0],
+                        s.points[s.points.len() - 1] != line.points[line.points.len() - 1],
+                    ]
+                };
+                out.lines.push(s);
+                out.traces.push(near::Trace {
+                    origin: k as u32,
+                    cut,
+                });
             }
         }
+        simple.push(simplify(line, tolerance));
     }
-    if out.is_empty() {
-        issues.push(Issue::info("engraving.layer_empty").field(""));
+    if out.lines.is_empty() {
+        out.issues
+            .push(Issue::info("engraving.layer_empty").field(""));
+    } else {
+        // Croisements des courbes entières, dans le masque (sous les
+        // perforations comprises) ; simplifiées à la tolérance, deux
+        // courbes qui se croisent restent à deux tolérances au plus.
+        let in_mask = clip::Clipper::new(&base);
+        out.crossings = near::crossings(&simple, 2.0 * tolerance, &|p| in_mask.contains(p));
     }
-    (out, issues)
+    out
 }
 
 /// Polyligne simplifiée à `tol` près (Ramer-Douglas-Peucker itératif) :

@@ -240,7 +240,7 @@ fn optimised_order_halves_the_travel() {
     let metrics = f.engraving.metrics;
     // Ordre de génération : lignes de bas en haut, chacune de gauche à
     // droite, morceaux dans l'ordre.
-    let (lines, _) = layer_strokes(
+    let lines = layer_strokes(
         &p.engraving.layers[0],
         &p.plate,
         &region::obstacles(
@@ -251,7 +251,8 @@ fn optimised_order_halves_the_travel() {
             0.5,
         ),
         p.engraving.tolerance,
-    );
+    )
+    .lines;
     let generated: Vec<Stroke> = lines
         .into_iter()
         .map(|l| Stroke {
@@ -544,4 +545,378 @@ fn engraving_roundtrips_in_the_project() {
     assert_eq!(q.engraving.feed, 1000.0);
     assert_eq!(q.engraving.tolerance, 0.005);
     assert_eq!(q.next_engrave_layer_id(), 4);
+}
+
+// ---------------------------------------------------------------------------
+// Générateurs guillochés et préréglages (R-034)
+
+use crate::issue::Severity;
+use crate::project::{Rosette, Spirograph, Trochoid};
+
+/// Cadran de 40 mm (20 mm de rayon) au centre de la plaque par défaut.
+fn dial_40() -> EngraveMask {
+    EngraveMask::Dial {
+        center: Vec2::new(100.0, 75.0),
+        outer: 20.0,
+        inner: 0.0,
+    }
+}
+
+/// Plaque par défaut (200 × 150 mm, grille perforée) avec un calque.
+fn plate_with(g: Generator, mask: EngraveMask) -> Project {
+    let mut p = Project::default();
+    p.engraving.layers.push(layer(1, g, mask));
+    p
+}
+
+fn errors(f: &crate::pipeline::Frame) -> Vec<String> {
+    f.issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .map(|i| format!("{} {:?}", i.code, i.field))
+        .collect()
+}
+
+#[test]
+fn every_preset_engraves_a_dial_and_a_plate() {
+    assert!(presets::PRESETS.len() >= 15);
+    let mut ids: Vec<&str> = presets::PRESETS.iter().map(|p| p.id).collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), presets::PRESETS.len(), "identifiants uniques");
+    // Un fil par préréglage (les plaques entières sont longues sans
+    // optimisation).
+    std::thread::scope(|scope| {
+        for preset in &presets::PRESETS {
+            scope.spawn(move || {
+                for mask in [dial_40(), EngraveMask::Zone] {
+                    let mut p = plate_with(Generator::default(), mask.clone());
+                    let g = preset.generator(&p.engraving.layers[0], &p.plate);
+                    p.engraving.layers[0].generator = g;
+                    let mut pl_f = Pipeline::new();
+                    let f = pl_f.compute(&p);
+                    assert!(
+                        errors(&f).is_empty(),
+                        "{} {mask:?} : {:?}",
+                        preset.id,
+                        errors(&f)
+                    );
+                    // Traits voisins distincts à l'outil par défaut (0,1 mm).
+                    assert!(
+                        f.issues
+                            .iter()
+                            .all(|i| i.code != "engraving.strokes_too_close"),
+                        "{} {mask:?}",
+                        preset.id
+                    );
+                    assert!(
+                        f.engraving.strokes.len() >= 3,
+                        "{} {mask:?} : {} traits",
+                        preset.id,
+                        f.engraving.strokes.len()
+                    );
+                    if let EngraveMask::Dial { center, outer, .. } = mask {
+                        for s in &f.engraving.strokes {
+                            for q in &s.points {
+                                assert!(q.distance(center) <= outer + 1e-6, "{}", preset.id);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn presets_follow_the_mask() {
+    let small = plate_with(Generator::default(), dial_40());
+    let large = plate_with(Generator::default(), EngraveMask::Zone);
+    let annulus = plate_with(
+        Generator::default(),
+        EngraveMask::Dial {
+            center: Vec2::new(100.0, 75.0),
+            outer: 30.0,
+            inner: 12.0,
+        },
+    );
+    let p = presets::find("hour_rosette").unwrap();
+    let g = |pr: &Project| match p.generator(&pr.engraving.layers[0], &pr.plate) {
+        Generator::Rosette(r) => r,
+        g => panic!("{g:?}"),
+    };
+    let (a, b, c) = (g(&small), g(&large), g(&annulus));
+    assert!(b.spacing > a.spacing, "écart plus grand sur la plaque");
+    assert!(
+        c.radius > 12.0 && c.radius < 13.0,
+        "départ au bord intérieur : {}",
+        c.radius
+    );
+    let s = presets::find("spirograph_10_3").unwrap();
+    match s.generator(&small.engraving.layers[0], &small.plate) {
+        Generator::Spirograph(sp) => assert!(sp.radius > 19.0 && sp.radius <= 20.0),
+        g => panic!("{g:?}"),
+    }
+    // Chaque générateur a un réglage de départ.
+    for kind in crate::project::GENERATORS {
+        let g = presets::for_kind(kind, &small.engraving.layers[0], &small.plate).unwrap();
+        assert_eq!(g.kind(), kind);
+    }
+    assert!(presets::for_kind("rien", &small.engraving.layers[0], &small.plate).is_none());
+}
+
+#[test]
+fn random_draws_are_reproducible_and_plausible() {
+    let base = plate_with(Generator::default(), dial_40());
+    let l = &base.engraving.layers[0];
+    let mut kinds = std::collections::HashSet::new();
+    for seed in 0..40u64 {
+        let g = presets::random(seed, l, &base.plate);
+        assert_eq!(g, presets::random(seed, l, &base.plate));
+        kinds.insert(g.kind());
+        let mut p = base.clone();
+        p.engraving.layers[0].generator = g.clone();
+        let mut pl_f = Pipeline::new();
+        let f = pl_f.compute(&p);
+        assert!(
+            errors(&f).is_empty(),
+            "graine {seed} {g:?} : {:?}",
+            errors(&f)
+        );
+        if seed < 3 {
+            let mut pl_again = Pipeline::new();
+            let again = pl_again.compute(&p);
+            assert_eq!(
+                fingerprint(&f.engraving.strokes),
+                fingerprint(&again.engraving.strokes)
+            );
+        }
+    }
+    assert!(kinds.len() >= 7, "{kinds:?}");
+    assert_ne!(
+        presets::random(1, l, &base.plate),
+        presets::random(2, l, &base.plate)
+    );
+}
+
+#[test]
+fn rosette_circles_are_one_spacing_apart_around_the_chosen_center() {
+    let g = Generator::Rosette(Rosette {
+        lobes: 12,
+        radius: 2.0,
+        spacing: 0.8,
+        amplitude: 0.0,
+        harmonic: 0.0,
+        ..Rosette::default()
+    });
+    let mut p = plate_with(g, dial_40());
+    let c = Vec2::new(103.0, 72.5);
+    p.engraving.layers[0].center = Some(c);
+    let mut pl_f = Pipeline::new();
+    let f = pl_f.compute(&p);
+    assert!(errors(&f).is_empty());
+    let mut radii = Vec::new();
+    for s in &f.engraving.strokes {
+        // Sommets des cercles au micron ; les bouts d'un trait coupé
+        // (bord du cadran, perforations) sont des points de coupe, sur une
+        // corde.
+        let n = s.points.len();
+        let inner = if s.closed { 0..n } else { 1..n - 1 };
+        for q in &s.points[inner] {
+            let r = q.distance(c);
+            let k = ((r - 2.0) / 0.8).round();
+            assert!((r - 2.0 - 0.8 * k).abs() <= 0.001, "{r}");
+            radii.push(k);
+        }
+    }
+    radii.sort_by(f64::total_cmp);
+    radii.dedup();
+    assert!(radii.len() > 20);
+}
+
+#[test]
+fn strokes_closer_than_the_tool_are_reported() {
+    let g = Generator::Rosette(Rosette {
+        lobes: 12,
+        radius: 1.0,
+        spacing: 0.08,
+        amplitude: 0.0,
+        harmonic: 0.0,
+        ..Rosette::default()
+    });
+    let mask = EngraveMask::Dial {
+        center: Vec2::new(30.0, 30.0),
+        outer: 4.0,
+        inner: 0.0,
+    };
+    let mut p = example(g, mask);
+    p.engraving.layers[0].tool = 0.1;
+    let mut pl = Pipeline::new();
+    let f = pl.compute(&p);
+    let w = f
+        .issues
+        .iter()
+        .find(|i| i.code == "engraving.strokes_too_close")
+        .expect("avertissement");
+    assert_eq!(w.severity, Severity::Warning);
+    assert_eq!(w.field.as_deref(), Some("engraving.1.spacing"));
+    let d = w.value.unwrap();
+    assert!(d > 0.07 && d < 0.081, "{d}");
+    let n = f.engraving.strokes.len();
+    // Outil plus fin : plus d'avertissement, aucun trait recalculé.
+    p.engraving.layers[0].tool = 0.05;
+    let f = pl.compute(&p);
+    assert_eq!(f.engraving.strokes.len(), n);
+    assert!(f
+        .issues
+        .iter()
+        .all(|i| i.code != "engraving.strokes_too_close"));
+    assert!(!pl.engraved_run);
+    // Des traits qui se croisent (grain d'orge : ondes opposées d'un même
+    // rayon) ne comptent pas ; les voisins restent à d − 2A = 0,2 mm.
+    let mut q = example(
+        Generator::Barleycorn(crate::project::Barleycorn {
+            lobes: 12,
+            radius: 3.0,
+            spacing: 1.0,
+            amplitude: 0.4,
+            phase: 0.0,
+        }),
+        EngraveMask::Dial {
+            center: Vec2::new(30.0, 30.0),
+            outer: 6.0,
+            inner: 0.0,
+        },
+    );
+    q.engraving.layers[0].tool = 0.1;
+    let mut pl_f = Pipeline::new();
+    let f = pl_f.compute(&q);
+    assert!(
+        f.issues
+            .iter()
+            .all(|i| i.code != "engraving.strokes_too_close"),
+        "{:?}",
+        f.issues
+    );
+}
+
+#[test]
+fn generator_values_out_of_range_are_errors() {
+    let mut p = example(
+        Generator::Moire(crate::project::Moire {
+            symmetry: 5,
+            ..Default::default()
+        }),
+        dial_40(),
+    );
+    p.engraving.layers.push(layer(
+        2,
+        Generator::Spirograph(Spirograph {
+            kind: Trochoid::Hypo,
+            p: 3,
+            q: 5,
+            copies: 0,
+            ..Spirograph::default()
+        }),
+        dial_40(),
+    ));
+    p.engraving.layers.push(layer(
+        3,
+        Generator::Rosette(Rosette {
+            damping: 1.5,
+            lobes: 0,
+            ..Rosette::default()
+        }),
+        dial_40(),
+    ));
+    p.engraving.layers.push(layer(
+        4,
+        Generator::Spirals(crate::project::Spirals {
+            kind: crate::project::SpiralKind::Logarithmic,
+            growth: 1.0,
+            radius: 0.0,
+            ..Default::default()
+        }),
+        dial_40(),
+    ));
+    let mut pl_f = Pipeline::new();
+    let f = pl_f.compute(&p);
+    let codes: Vec<(&str, Option<&str>)> = f
+        .issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .map(|i| (i.code, i.field.as_deref()))
+        .collect();
+    for want in [
+        ("value.out_of_range", "engraving.1.symmetry"),
+        ("engraving.wheel_too_large", "engraving.2.q"),
+        ("value.must_be_positive", "engraving.2.copies"),
+        ("value.out_of_range", "engraving.3.damping"),
+        ("value.must_be_positive", "engraving.3.lobes"),
+        ("value.out_of_range", "engraving.4.growth"),
+        ("value.must_be_positive", "engraving.4.radius"),
+    ] {
+        assert!(
+            codes.contains(&(want.0, Some(want.1))),
+            "{want:?} {codes:?}"
+        );
+    }
+    assert!(f.engraving.strokes.is_empty());
+}
+
+#[test]
+fn every_generator_roundtrips_in_the_project() {
+    let base = plate_with(Generator::default(), dial_40());
+    let mut p = base.clone();
+    p.engraving.layers.clear();
+    for (i, kind) in crate::project::GENERATORS.iter().enumerate() {
+        let g = presets::for_kind(kind, &base.engraving.layers[0], &base.plate).unwrap();
+        let mut l = layer(i as u32 + 1, g, dial_40());
+        if i == 2 {
+            l.center = Some(Vec2::new(90.0, 70.0));
+        }
+        p.engraving.layers.push(l);
+    }
+    let json = p.to_json();
+    assert!(
+        json.contains(r#""type":"spirograph""#) && json.contains(r#""center":{"x":90.0,"y":70.0}"#)
+    );
+    assert_eq!(Project::from_json(&json).unwrap(), p);
+    // Sans centre choisi, le champ n'est pas écrit (projets R-033 inchangés).
+    assert_eq!(json.matches(r#""center":{"x":90"#).count(), 1);
+    let mut pl_f = Pipeline::new();
+    let f = pl_f.compute(&p);
+    assert!(errors(&f).is_empty(), "{:?}", errors(&f));
+}
+
+/// Relevé des préréglages (traits, points, avertissements, durée) :
+/// `cargo test -p fabvents-core --release preset_survey -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn preset_survey() {
+    for preset in &presets::PRESETS {
+        for mask in [dial_40(), EngraveMask::Zone] {
+            let mut p = plate_with(Generator::default(), mask.clone());
+            let g = preset.generator(&p.engraving.layers[0], &p.plate);
+            p.engraving.layers[0].generator = g.clone();
+            let t = std::time::Instant::now();
+            let mut pl = Pipeline::new();
+            let f = pl.compute(&p);
+            let pts: usize = f.engraving.strokes.iter().map(|s| s.points.len()).sum();
+            let warn: Vec<String> = f
+                .issues
+                .iter()
+                .filter(|i| i.code.starts_with("engraving"))
+                .map(|i| format!("{} {:?}", i.code, i.value))
+                .collect();
+            println!(
+                "{:22} {:5} traits {:7} pts {:6.0} ms {:?}",
+                preset.id,
+                f.engraving.strokes.len(),
+                pts,
+                t.elapsed().as_secs_f64() * 1e3,
+                warn
+            );
+        }
+    }
 }

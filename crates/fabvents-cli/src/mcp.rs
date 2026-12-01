@@ -3,8 +3,9 @@
 //! standard (les journaux vont sur la sortie d'erreur).
 //!
 //! Outils : guide du format, galerie de motifs, nouveau projet (exemple,
-//! gabarit ou motif de la galerie), calcul (mesures et messages), solveur
-//! de taux d'ouverture, aperçu PNG, export dans un fichier.
+//! gabarit ou motif de la galerie), préréglages de gravure, calcul
+//! (mesures et messages), solveur de taux d'ouverture, aperçu PNG, export
+//! dans un fichier.
 
 use crate::render::base64;
 use crate::tools;
@@ -35,6 +36,12 @@ pub fn tools_list() -> Value {
             "Nouveau projet de départ : `example` (plaque 200 × 150 avec contrôleurs), `default` (grille simple), `fan` (grille de ventilateur, avec `fan_size` 40, 60, 80, 92, 120 ou 140) ou `gallery` (motif `motif` de la galerie, voir fabvents_gallery ; sur la plaque de `project` s'il est donné — contour, dimensions, marge, zone, épaisseur, éléments de plaque et fabrication gardés, motif adapté à la zone utile — sinon sur une plaque 200 × 150 mm).",
             json!({ "kind": { "type": "string", "enum": ["example", "default", "fan", "gallery"] }, "fan_size": { "type": "integer" }, "motif": { "type": "string", "description": "Identifiant d'un motif de la galerie (kind gallery)." }, "project": project_prop() }),
             &["kind"],
+        ),
+        tool(
+            "fabvents_engraving",
+            "Gravure guillochée : sans `project`, la liste des préréglages (identifiant, titre, description) et des générateurs. Avec `project` et l'un de `preset` (identifiant d'un préréglage), `seed` (tirage au hasard reproductible : même graine, même calque → mêmes réglages) ou `generator` (générateur à ses réglages de départ), renvoie le projet dont le calque `layer` (le premier à défaut ; un calque sur la zone utile est créé s'il n'y en a aucun) reçoit ce générateur, adapté à son masque (rayons, écarts).",
+            json!({ "project": project_prop(), "preset": { "type": "string" }, "seed": { "type": "integer", "minimum": 0 }, "generator": { "type": "string", "enum": fabvents_core::project::GENERATORS }, "layer": { "type": "integer", "description": "Identifiant du calque (`engraving.layers[].id`)." } }),
+            &[],
         ),
         tool(
             "fabvents_compute",
@@ -119,6 +126,26 @@ pub fn call(name: &str, args: &Value) -> Value {
                     _ => Project::example(),
                 };
                 Ok(text(p.to_json_pretty()))
+            }
+            "fabvents_engraving" => {
+                if args.get("project").is_none() {
+                    return Ok(text(
+                        serde_json::to_string_pretty(&tools::engrave_presets_json())
+                            .unwrap_or_default(),
+                    ));
+                }
+                let p = project_arg(args)?;
+                let layer = args.get("layer").and_then(Value::as_u64).map(|v| v as u32);
+                let src = if let Some(id) = args.get("preset").and_then(Value::as_str) {
+                    tools::EngraveSource::Preset(id)
+                } else if let Some(seed) = args.get("seed").and_then(Value::as_u64) {
+                    tools::EngraveSource::Random(seed)
+                } else if let Some(kind) = args.get("generator").and_then(Value::as_str) {
+                    tools::EngraveSource::Generator(kind)
+                } else {
+                    return Err("donnez `preset`, `seed` ou `generator`".into());
+                };
+                Ok(text(tools::engrave_apply(&p, layer, src)?.to_json_pretty()))
             }
             "fabvents_compute" => {
                 let p = project_arg(args)?;
@@ -239,7 +266,7 @@ mod tests {
         let r = rpc("initialize", json!({ "protocolVersion": "2025-06-18" }));
         assert_eq!(r["result"]["serverInfo"]["name"], "fabvents");
         let tools = rpc("tools/list", json!({}));
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
         assert!(
             handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none()
         );
@@ -279,6 +306,25 @@ mod tests {
             json!({ "name": "fabvents_export", "arguments": { "project": project, "format": "svg", "path": "relatif.svg" } }),
         );
         assert_eq!(bad["result"]["isError"], true);
+    }
+
+    #[test]
+    fn engraving_presets_are_listed_and_applied() {
+        let r = call("fabvents_engraving", &json!({}));
+        let list: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            list["presets"].as_array().unwrap().len(),
+            fabvents_core::engrave::presets::PRESETS.len()
+        );
+        let p = serde_json::to_value(Project::example()).unwrap();
+        let r = call(
+            "fabvents_engraving",
+            &json!({ "project": p, "preset": "spirograph_10_3" }),
+        );
+        let q = Project::from_json(r["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(q.engraving.layers[0].generator.kind(), "spirograph");
+        let r = call("fabvents_engraving", &json!({ "project": p }));
+        assert_eq!(r["isError"], true);
     }
 
     #[test]

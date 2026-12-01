@@ -2,7 +2,7 @@
 // calcul en cours ; si le projet change pendant ce temps, seul le plus
 // récent est envoyé ensuite. Les exports et lectures passent par des promesses.
 
-import type { FrameData } from './types';
+import type { FrameData, GeneratorType } from './types';
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void };
 
@@ -21,6 +21,8 @@ export class EngineClient {
   scriptExample = '';
   /** Identifiants des motifs de la galerie, dans l'ordre d'affichage. */
   galleryIds: string[] = [];
+  /** Préréglages de gravure (identifiant, générateur), dans l'ordre d'affichage. */
+  engravePresets: { id: string; kind: GeneratorType }[] = [];
   onFailed: (error: string) => void = () => {};
   onFrame: (frame: FrameData) => void = () => {};
   onFrameError: (code: string) => void = () => {};
@@ -38,6 +40,7 @@ export class EngineClient {
       case 'ready':
         this.scriptExample = msg.script ?? '';
         this.galleryIds = msg.gallery ?? [];
+        this.engravePresets = msg.engravePresets ?? [];
         this.onReady(msg.version, msg.example, msg.blank);
         break;
       case 'failed':
@@ -130,6 +133,14 @@ export class EngineClient {
   /** Vignette d'un motif de la galerie (JSON `{ width, height, path }`). */
   galleryThumbnail(motif: string): Promise<string> {
     return this.#call({ kind: 'gallery-thumbnail', motif });
+  }
+
+  /** Générateur de gravure pour le calque `layer`, adapté à son masque
+   *  (JSON du générateur) : préréglage, tirage au hasard (graine), ou
+   *  générateur à ses réglages de départ ; `center` : centre du masque
+   *  (JSON `{x, y}`). */
+  engraveGenerator(project: string, layer: number, how: 'preset' | 'random' | 'kind' | 'center', value = ''): Promise<string> {
+    return this.#call({ kind: 'engrave-generator', project, layer, how, value });
   }
 
   /** Projet d'un gabarit de grille de ventilateur. */

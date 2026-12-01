@@ -1,7 +1,7 @@
 // Web Worker du moteur : charge le WebAssembly de `fabvents-wasm` et répond
 // aux demandes du fil principal. Le calcul ne bloque jamais l'interface.
 
-import init, { Engine, read_project, example_project, default_project, engine_version, import_outline, fan_template, import_shape, shape_preview, solve_open_ratio, script_example, controller_preview, controller_crests, gallery_ids, gallery_apply, gallery_thumbnail } from '../wasm/fabvents.js';
+import init, { Engine, read_project, example_project, default_project, engine_version, import_outline, fan_template, import_shape, shape_preview, solve_open_ratio, script_example, controller_preview, controller_crests, gallery_ids, gallery_apply, gallery_thumbnail, engrave_presets, engrave_preset, engrave_random, engrave_generator, engrave_mask_center } from '../wasm/fabvents.js';
 
 type Request =
   | { kind: 'compute'; id: number; project: string }
@@ -16,7 +16,8 @@ type Request =
   | { kind: 'controller-crests'; id: number; controller: string; channel: string; width: number; height: number; cols: number; rows: number }
   | { kind: 'solve'; id: number; project: string; target: number; param: string }
   | { kind: 'gallery-apply'; id: number; project: string; motif: string }
-  | { kind: 'gallery-thumbnail'; id: number; motif: string };
+  | { kind: 'gallery-thumbnail'; id: number; motif: string }
+  | { kind: 'engrave-generator'; id: number; project: string; layer: number; how: 'preset' | 'random' | 'kind' | 'center'; value: string };
 
 let engine: Engine | null = null;
 
@@ -25,7 +26,7 @@ const post = (msg: unknown, transfer: Transferable[] = []) => (self as unknown a
 
 const ready = init().then(() => {
   engine = new Engine();
-  post({ kind: 'ready', version: engine_version(), example: example_project(), blank: default_project(), script: script_example(), gallery: JSON.parse(gallery_ids()) });
+  post({ kind: 'ready', version: engine_version(), example: example_project(), blank: default_project(), script: script_example(), gallery: JSON.parse(gallery_ids()), engravePresets: JSON.parse(engrave_presets()) });
 });
 ready.catch((e) => post({ kind: 'failed', error: String(e) }));
 
@@ -101,6 +102,16 @@ onmessage = async (ev: MessageEvent<Request>) => {
       post({ kind: 'result', id: req.id, ok: true, value: gallery_apply(req.project, req.motif) });
     } else if (req.kind === 'gallery-thumbnail') {
       post({ kind: 'result', id: req.id, ok: true, value: gallery_thumbnail(req.motif) });
+    } else if (req.kind === 'engrave-generator') {
+      const value =
+        req.how === 'preset'
+          ? engrave_preset(req.project, req.layer, req.value)
+          : req.how === 'random'
+            ? engrave_random(req.project, req.layer, Number(req.value) >>> 0)
+            : req.how === 'kind'
+              ? engrave_generator(req.project, req.layer, req.value)
+              : engrave_mask_center(req.project, req.layer);
+      post({ kind: 'result', id: req.id, ok: true, value });
     } else if (req.kind === 'preview') {
       post({ kind: 'result', id: req.id, ok: true, value: shape_preview(req.shape) });
     } else if (req.kind === 'controller-preview') {

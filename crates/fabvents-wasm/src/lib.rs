@@ -6,6 +6,8 @@
 //! Les erreurs de lecture de projet sont renvoyées par leur code stable
 //! (`project.not_fabvents`…), traduit par l'interface.
 
+use fabvents_core::engrave::presets;
+use fabvents_core::project::EngraveLayer;
 use fabvents_core::{export, Contour, Pipeline, Project};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -489,7 +491,10 @@ pub fn fan_template(size: u32) -> Result<String, JsError> {
 /// Identifiants des motifs de la galerie, dans l'ordre d'affichage (JSON).
 #[wasm_bindgen]
 pub fn gallery_ids() -> String {
-    let ids: Vec<&str> = fabvents_core::gallery::MOTIFS.iter().map(|m| m.id).collect();
+    let ids: Vec<&str> = fabvents_core::gallery::MOTIFS
+        .iter()
+        .map(|m| m.id)
+        .collect();
     serde_json::to_string(&ids).unwrap_or_default()
 }
 
@@ -511,6 +516,78 @@ pub fn gallery_apply(project_json: &str, id: &str) -> Result<String, JsError> {
 pub fn gallery_thumbnail(id: &str) -> Result<String, JsError> {
     let t = fabvents_core::gallery::thumbnail(motif(id)?);
     Ok(json!({ "width": t.width, "height": t.height, "path": t.path }).to_string())
+}
+
+/// Préréglages de gravure, dans l'ordre d'affichage : JSON
+/// `[{"id", "kind"}…]` (`kind` : type de leur générateur).
+#[wasm_bindgen]
+pub fn engrave_presets() -> String {
+    let (layer, plate) = (
+        EngraveLayer::default(),
+        fabvents_core::project::Plate::default(),
+    );
+    let list: Vec<_> = presets::PRESETS
+        .iter()
+        .map(|p| json!({ "id": p.id, "kind": p.generator(&layer, &plate).kind() }))
+        .collect();
+    serde_json::Value::Array(list).to_string()
+}
+
+fn engrave_layer(project: &Project, layer: u32) -> Result<&EngraveLayer, JsError> {
+    project
+        .engraving
+        .layers
+        .iter()
+        .find(|l| l.id == layer)
+        .ok_or_else(|| JsError::new("engraving.unknown_layer"))
+}
+
+fn generator_json(g: &fabvents_core::project::Generator) -> String {
+    serde_json::to_string(g).unwrap_or_default()
+}
+
+/// Générateur d'un préréglage, adapté au masque du calque `layer` (JSON du
+/// générateur).
+#[wasm_bindgen]
+pub fn engrave_preset(project_json: &str, layer: u32, id: &str) -> Result<String, JsError> {
+    let project = read(project_json)?;
+    let l = engrave_layer(&project, layer)?;
+    let p = presets::find(id).ok_or_else(|| JsError::new("engraving.unknown_preset"))?;
+    Ok(generator_json(&p.generator(l, &project.plate)))
+}
+
+/// Tirage au hasard reproductible pour le calque `layer` (JSON du
+/// générateur) : même graine, même masque → même générateur.
+#[wasm_bindgen]
+pub fn engrave_random(project_json: &str, layer: u32, seed: u32) -> Result<String, JsError> {
+    let project = read(project_json)?;
+    let l = engrave_layer(&project, layer)?;
+    Ok(generator_json(&presets::random(
+        seed as u64,
+        l,
+        &project.plate,
+    )))
+}
+
+/// Générateur `kind` (`rosette`…) à ses réglages de départ, adaptés au
+/// masque du calque `layer` (JSON du générateur).
+#[wasm_bindgen]
+pub fn engrave_generator(project_json: &str, layer: u32, kind: &str) -> Result<String, JsError> {
+    let project = read(project_json)?;
+    let l = engrave_layer(&project, layer)?;
+    presets::for_kind(kind, l, &project.plate)
+        .map(|g| generator_json(&g))
+        .ok_or_else(|| JsError::new("engraving.unknown_generator"))
+}
+
+/// Centre du masque du calque `layer` (`{"x", "y"}`) : où se place le
+/// centre d'un générateur qui n'en a pas.
+#[wasm_bindgen]
+pub fn engrave_mask_center(project_json: &str, layer: u32) -> Result<String, JsError> {
+    let project = read(project_json)?;
+    let l = engrave_layer(&project, layer)?;
+    let c = presets::mask_center(l, &project.plate);
+    Ok(json!({ "x": c.x, "y": c.y }).to_string())
 }
 
 /// Projet vide (plaque et grille par défaut, aucun contrôleur).
@@ -589,7 +666,10 @@ mod tests {
         assert_eq!(ids[0], "honeycomb");
         let fan = fan_template(120).unwrap();
         let p = Project::from_json(&gallery_apply(&fan, "truchet").unwrap()).unwrap();
-        assert!(matches!(p.layout, fabvents_core::project::Layout::Truchet(_)));
+        assert!(matches!(
+            p.layout,
+            fabvents_core::project::Layout::Truchet(_)
+        ));
         assert_eq!(p.features.len(), 4);
         let t: serde_json::Value =
             serde_json::from_str(&gallery_thumbnail("honeycomb").unwrap()).unwrap();
@@ -673,6 +753,31 @@ mod tests {
             .export_engraving_svg(&json)
             .unwrap()
             .contains("id=\"engrave\""));
+    }
+
+    #[test]
+    fn engraving_presets_are_exposed() {
+        let mut p = Project::example();
+        p.engraving.layers.push(EngraveLayer {
+            id: 4,
+            ..EngraveLayer::default()
+        });
+        let json = p.to_json();
+        let list: serde_json::Value = serde_json::from_str(&engrave_presets()).unwrap();
+        assert!(list.as_array().unwrap().len() >= 15);
+        assert_eq!(list[0]["kind"], "barleycorn");
+        let g = engrave_preset(&json, 4, list[0]["id"].as_str().unwrap()).unwrap();
+        assert!(g.contains("\"type\":\"barleycorn\""), "{g}");
+        assert_eq!(
+            engrave_random(&json, 4, 12).unwrap(),
+            engrave_random(&json, 4, 12).unwrap()
+        );
+        assert!(engrave_generator(&json, 4, "spirograph")
+            .unwrap()
+            .contains("spirograph"));
+        let c: serde_json::Value =
+            serde_json::from_str(&engrave_mask_center(&json, 4).unwrap()).unwrap();
+        assert!(c["x"].as_f64().unwrap() > 0.0);
     }
 
     #[test]

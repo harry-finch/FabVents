@@ -11,6 +11,7 @@ const cache = new Map<string, Intl.NumberFormat>();
 /** Nombre dans la langue courante : 16 850,5 (fr) ou 16,850.5 (en). */
 export function num(value: number | null | undefined, decimals = 0): string {
   if (value == null || !Number.isFinite(value)) return '—';
+  if (Number(value.toFixed(decimals)) === 0) value = 0; // pas de « -0,0 »
   const loc = intlLocale();
   const key = `${loc}:${decimals}`;
   let f = cache.get(key);
@@ -24,6 +25,7 @@ export function num(value: number | null | undefined, decimals = 0): string {
 /** Nombre avec au plus `decimals` décimales, sans zéros inutiles. */
 export function numTrim(value: number | null | undefined, decimals = 2): string {
   if (value == null || !Number.isFinite(value)) return '—';
+  if (Number(value.toFixed(decimals)) === 0) value = 0; // pas de « -0 »
   return new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: decimals }).format(value);
 }
 

@@ -717,8 +717,113 @@ export interface Waves {
   angle: number;
 }
 
-export type EngraveGenerator = { type: 'waves' } & Waves;
+/** Rosette : r = R₀ + k·d + A_k·sin(nθ + kα) + A₂_k·sin(m(nθ + kα)). */
+export interface Rosette {
+  lobes: number;
+  radius: number;
+  spacing: number;
+  amplitude: number;
+  phase: number;
+  /** Amortissement vers le centre (0 à 1). */
+  damping: number;
+  /** Amplitude de la seconde harmonique (mm). */
+  harmonic: number;
+  /** Rang de la seconde harmonique. */
+  rank: number;
+}
+
+/** Grain d'orge : r = R₀ + k·d ± A·sin(nθ + kα). */
+export interface Barleycorn {
+  lobes: number;
+  radius: number;
+  spacing: number;
+  amplitude: number;
+  phase: number;
+}
+
+/** Moiré : deux familles de n et n + s lobes. */
+export interface Moire {
+  lobes: number;
+  symmetry: number;
+  radius: number;
+  spacing: number;
+  amplitude: number;
+  phase: number;
+}
+
+/** Rose des vents : r = R₀ + k·d + A·|cos(n(θ − rotation))|^p. */
+export interface Compass {
+  lobes: number;
+  radius: number;
+  spacing: number;
+  amplitude: number;
+  sharpness: number;
+  rotation: number;
+}
+
+/** Soleil : N rayons, torsion et ondulation. */
+export interface Sunburst {
+  rays: number;
+  radius: number;
+  twist: number;
+  amplitude: number;
+  wavelength: number;
+  rotation: number;
+}
+
+export type SpiralsKind = 'archimedean' | 'logarithmic';
+
+/** Spirales d'Archimède ou logarithmiques. */
+export interface Spirals {
+  kind: SpiralsKind;
+  arms: number;
+  radius: number;
+  pitch: number;
+  growth: number;
+  /** Absent : faux. */
+  golden?: boolean;
+  amplitude: number;
+  lobes: number;
+  /** Absent : faux. */
+  counter?: boolean;
+  rotation: number;
+}
+
+/** Spirographe : hypotrochoïde ou épitrochoïde de rapport P / Q. */
+export interface Spirograph {
+  kind: 'hypo' | 'epi';
+  p: number;
+  q: number;
+  pen: number;
+  radius: number;
+  copies: number;
+  shrink: number;
+  turn: number;
+  rotation: number;
+}
+
+/** Clous de Paris : deux familles de droites croisées. */
+export interface Hobnail {
+  cell: 'square' | 'diamond';
+  spacing: number;
+  angle: number;
+  rotation: number;
+}
+
+export type EngraveGenerator =
+  | ({ type: 'waves' } & Waves)
+  | ({ type: 'rosette' } & Rosette)
+  | ({ type: 'barleycorn' } & Barleycorn)
+  | ({ type: 'moire' } & Moire)
+  | ({ type: 'compass' } & Compass)
+  | ({ type: 'sunburst' } & Sunburst)
+  | ({ type: 'spirals' } & Spirals)
+  | ({ type: 'spirograph' } & Spirograph)
+  | ({ type: 'hobnail' } & Hobnail);
 export type GeneratorType = EngraveGenerator['type'];
+
+/** Générateurs, dans l'ordre d'affichage (celui du moteur). */
+export const GENERATOR_TYPES: GeneratorType[] = ['waves', 'rosette', 'barleycorn', 'moire', 'compass', 'sunburst', 'spirals', 'spirograph', 'hobnail'];
 
 export type EngraveMask =
   | { type: 'zone' }
@@ -736,6 +841,8 @@ export interface EngraveLayer {
   guard: number;
   /** Épaisseur de l'outil (mm). */
   tool: number;
+  /** Centre du générateur ; absent : centre du masque. */
+  center?: Vec2;
 }
 
 export interface Engraving {

@@ -24,7 +24,7 @@
 
 use crate::boolean::{cut, Cut};
 use crate::contour::Contour;
-use crate::engrave::{self, EngraveMetrics, Engraved, Polyline};
+use crate::engrave::{self, EngraveMetrics, Engraved};
 use crate::field::Field;
 use crate::fit::{fit, Circles};
 use crate::geom::Vec2;
@@ -218,8 +218,11 @@ struct LayerKey {
 struct LayerCache {
     key: LayerKey,
     gen: u64,
-    lines: Vec<Polyline>,
-    issues: Vec<Issue>,
+    strokes: engrave::LayerStrokes,
+    /// Plus petite distance entre traits voisins sous l'épaisseur d'outil
+    /// mesurée (épaisseur, distance) : l'épaisseur n'est pas dans la clé,
+    /// la changer ne refait que cette mesure.
+    near: Option<(f64, Option<f64>)>,
 }
 
 #[derive(Default)]
@@ -753,25 +756,38 @@ impl Pipeline {
                         avoid.len() - 1
                     }
                 };
-                let (lines, layer_issues) =
-                    engrave::layer_strokes(layer, &p.plate, &avoid[a].1, e.tolerance);
+                let strokes = engrave::layer_strokes(layer, &p.plate, &avoid[a].1, e.tolerance);
                 self.engrave_gen += 1;
                 self.engraved_run = true;
                 kept.push(LayerCache {
                     key,
                     gen: self.engrave_gen,
-                    lines,
-                    issues: layer_issues,
+                    strokes,
+                    near: None,
                 });
                 kept.len() - 1
             };
             // Champs des messages relatifs au calque (le cache est partagé
             // par les calques de mêmes réglages, un calque dupliqué).
-            issues.extend(kept[slot].issues.iter().map(|i| {
+            issues.extend(kept[slot].strokes.issues.iter().map(|i| {
                 let mut i = i.clone();
                 i.field = Some(engrave::field(layer, i.field.as_deref().unwrap_or("")));
                 i
             }));
+            // Traits voisins plus proches que l'outil (mesure gardée pour
+            // une même épaisseur).
+            let c = &mut kept[slot];
+            let near = match c.near {
+                Some((tool, d)) if tool == layer.tool => d,
+                _ => {
+                    let d = c.strokes.closest(layer.tool);
+                    c.near = Some((layer.tool, d));
+                    d
+                }
+            };
+            if let Some(d) = near {
+                issues.push(engrave::too_close(layer, d));
+            }
             order_key.push(Some(kept[slot].gen));
             slots.push(Some(slot));
         }
@@ -787,7 +803,7 @@ impl Pipeline {
             for (i, slot) in slots.iter().enumerate() {
                 if let Some(k) = slot {
                     let (s, end) =
-                        engrave::order::order(self.engrave_cache[*k].lines.clone(), i, at);
+                        engrave::order::order(self.engrave_cache[*k].strokes.lines.clone(), i, at);
                     at = end;
                     strokes.extend(s);
                 }

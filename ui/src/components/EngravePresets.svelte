@@ -1,0 +1,112 @@
+<script lang="ts">
+  // Préréglages de la couche de gravure : menu des préréglages (pictogramme
+  // du générateur, nom, usage). Le préréglage choisi est calculé par le
+  // moteur pour le masque du calque (rayons, écarts) et remplace son
+  // générateur, en une étape d'annulation.
+  import { ChevronDown } from '@lucide/svelte';
+  import Popover from './Popover.svelte';
+  import EngraveGlyph from './EngraveGlyph.svelte';
+  import { store } from '../lib/store.svelte';
+  import { t } from '../lib/i18n.svelte';
+  import { tip } from '../lib/tip';
+  import type { EngraveLayer } from '../lib/types';
+
+  let { layer }: { layer: EngraveLayer } = $props();
+</script>
+
+<Popover label={t('engrave.presets')} width={320}>
+  {#snippet trigger({ open, toggle })}
+    <button class="btn pick" class:open type="button" onclick={toggle} aria-haspopup="menu" aria-expanded={open} use:tip={t('engrave.presetsHint')}>
+      <span class="name">{t('engrave.presets')}</span>
+      <ChevronDown size={13} />
+    </button>
+  {/snippet}
+  {#snippet content({ close })}
+    <p class="intro">{t('engrave.presetsIntro')}</p>
+    {#each store.engine.engravePresets as p (p.id)}
+      <button
+        class="row"
+        type="button"
+        onclick={() => {
+          void store.applyEngraveGenerator(layer.id, 'preset', p.id);
+          close();
+        }}
+      >
+        <span class="glyph"><EngraveGlyph kind={p.kind} /></span>
+        <span class="txt">
+          <span class="rname">{t(`engrave.presetItems.${p.id}.name` as never)}</span>
+          <span class="desc">{t(`engrave.presetItems.${p.id}.desc` as never)}</span>
+        </span>
+      </button>
+    {/each}
+  {/snippet}
+</Popover>
+
+<style>
+  .pick {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    width: 100%;
+  }
+
+  .pick.open {
+    border-color: var(--accent);
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .intro {
+    margin: 4px var(--s2) 6px;
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+    line-height: 1.4;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    width: 100%;
+    padding: 6px var(--s2);
+    background: none;
+    border: 0;
+    border-radius: var(--radius);
+    text-align: left;
+  }
+
+  .row:hover {
+    background: var(--bg-hover);
+  }
+
+  .glyph {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    color: var(--text-secondary);
+  }
+
+  .txt {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .rname {
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+
+  .desc {
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+  }
+</style>

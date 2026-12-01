@@ -185,47 +185,7 @@ fn unit(v: Vec2) -> Vec2 {
     }
 }
 
-/// Arc tangente de `y / x` en degrés, dans `]−180, 180]`, sans fonction
-/// transcendante (racines carrées et polynôme) : identique en natif et en
-/// WebAssembly, comme [`cos_sin_deg`]. Erreur < 1e-12 degré.
-pub fn atan2_deg(y: f64, x: f64) -> f64 {
-    let (ax, ay) = (x.abs(), y.abs());
-    if ax == 0.0 && ay == 0.0 {
-        return 0.0;
-    }
-    // Rapport dans [0, 1], puis réduction autour de tan(22,5°) et
-    // demi-angle : |t| ≤ 0,2.
-    let (a, swap) = if ay > ax {
-        (ax / ay, true)
-    } else {
-        (ay / ax, false)
-    };
-    let (t, base) = if a > 0.414_213_562_373_095_1 {
-        ((a - 1.0) / (a + 1.0), 45.0)
-    } else {
-        (a, 0.0)
-    };
-    let h = t / (1.0 + (1.0 + t * t).sqrt());
-    let h2 = h * h;
-    // atan(h) = h − h³/3 + h⁵/5 − … (|h| ≤ 0,1 : 8 termes suffisent).
-    let mut sum = 0.0;
-    for k in (0..10).rev() {
-        let c = if k % 2 == 0 { 1.0 } else { -1.0 } / (2 * k + 1) as f64;
-        sum = c + h2 * sum;
-    }
-    let at = 2.0 * h * sum / DEG;
-    let mut deg = base + at;
-    if swap {
-        deg = 90.0 - deg;
-    }
-    if x < 0.0 {
-        deg = 180.0 - deg;
-    }
-    if y < 0.0 {
-        deg = -deg;
-    }
-    deg
-}
+pub use crate::trig::atan2_deg;
 
 /// Lignes de courant selon les règles de la v1.3 : directions de
 /// [`Directions`] ; deux rubans (et deux passages d'une même ligne) restent

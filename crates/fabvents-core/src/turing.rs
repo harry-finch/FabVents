@@ -126,48 +126,7 @@ pub struct Simulation {
     pub steps: usize,
 }
 
-/// Cosinus et sinus d'un angle en degrés, sans fonction transcendante :
-/// réduction exacte au quart de tour, polynômes de Taylor sur [−π/4, π/4]
-/// (erreur < 1e-12), identiques sur toutes les plateformes.
-pub fn cos_sin_deg(deg: f64) -> (f64, f64) {
-    if !deg.is_finite() {
-        return (1.0, 0.0);
-    }
-    let r = deg - 360.0 * (deg / 360.0).floor();
-    let q = (r / 90.0).floor();
-    let mut x = (r - 90.0 * q) * (std::f64::consts::PI / 180.0);
-    // x ∈ [0, π/2) : au-delà de π/4, par le complémentaire.
-    let swap = x > std::f64::consts::FRAC_PI_4;
-    if swap {
-        x = std::f64::consts::FRAC_PI_2 - x;
-    }
-    let x2 = x * x;
-    let s = x
-        * (1.0
-            - x2 / 6.0
-                * (1.0
-                    - x2 / 20.0
-                        * (1.0
-                            - x2 / 42.0
-                                * (1.0 - x2 / 72.0 * (1.0 - x2 / 110.0 * (1.0 - x2 / 156.0))))));
-    let c = 1.0
-        - x2 / 2.0
-            * (1.0
-                - x2 / 12.0
-                    * (1.0
-                        - x2 / 30.0
-                            * (1.0
-                                - x2 / 56.0
-                                    * (1.0
-                                        - x2 / 90.0 * (1.0 - x2 / 132.0 * (1.0 - x2 / 182.0))))));
-    let (c, s) = if swap { (s, c) } else { (c, s) };
-    match q as i64 {
-        0 => (c, s),
-        1 => (-s, c),
-        2 => (-c, -s),
-        _ => (s, -c),
-    }
-}
+pub use crate::trig::cos_sin_deg;
 
 /// Poids d'une grille 3 × 3 pour `D : ∇²` (tenseur `D` symétrique défini
 /// positif), en somme de dérivées secondes le long de quatre directions

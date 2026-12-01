@@ -1,0 +1,576 @@
+//! Préréglages de la couche de gravure (R-034) : une vingtaine de
+//! générateurs guillochés prêts à l'emploi, et un tirage au hasard
+//! reproductible. Chacun est construit pour le masque du calque auquel on
+//! l'applique : les rayons partent du bord intérieur du masque vu du
+//! centre, les figures (spirographe) remplissent son rayon utile, et les
+//! écarts suivent la largeur de la bande à graver, amortie (racine carrée
+//! du rapport à un cadran de 20 mm de rayon), pour qu'un petit cadran
+//! garde des traits distincts et qu'un grand panneau ne devienne pas
+//! grossier.
+//!
+//! Les identifiants sont stables (CLI, MCP, textes de l'interface
+//! `engrave.presets.<id>`) ; titre et description, en français, servent à
+//! la ligne de commande et au serveur MCP.
+
+use super::generate::GenFrame;
+use super::region;
+use crate::geom::Vec2;
+use crate::project::*;
+use crate::rng::Rng;
+
+/// Rayon de la bande de référence (mm) : cadran de 20 mm de rayon.
+const REF_BAND: f64 = 20.0;
+
+/// Ce qu'un préréglage sait du masque, vu du centre du générateur.
+#[derive(Clone, Copy, Debug)]
+pub struct Fit {
+    /// Distance du centre au masque (0 si le centre est dedans).
+    pub r_in: f64,
+    /// Rayon utile : rayon extérieur d'un cadran, demi-côté le plus court
+    /// de la boîte d'un autre masque.
+    pub outer: f64,
+    /// Distance du centre au point du masque le plus éloigné.
+    pub r_out: f64,
+    /// Unité des écarts (mm) : 0,5 mm sur un cadran de 20 mm de rayon.
+    pub unit: f64,
+}
+
+impl Fit {
+    /// Adaptation au masque du calque sur la plaque (à défaut d'un masque
+    /// sur la plaque : la plaque entière vue de son centre).
+    pub fn of(layer: &EngraveLayer, plate: &Plate) -> Fit {
+        let base = region::mask(&layer.mask, plate);
+        let (r_in, r_out, outer) = match GenFrame::of(&base, &layer.mask, layer.center) {
+            Some(f) => {
+                let outer = match layer.mask {
+                    EngraveMask::Dial { outer, .. } => outer,
+                    _ => (f.max.x - f.min.x).min(f.max.y - f.min.y) / 2.0,
+                };
+                (f.r_in, f.r_out, outer.min(f.r_out).max(f.r_in))
+            }
+            None => {
+                let e = plate.extent();
+                (0.0, e.length() / 2.0, e.x.min(e.y) / 2.0)
+            }
+        };
+        let band = (outer - r_in).max(1.0);
+        let unit = round2(0.5 * (band / REF_BAND).sqrt().clamp(0.4, 3.0));
+        Fit {
+            r_in,
+            outer,
+            r_out,
+            unit,
+        }
+    }
+
+    /// `n` unités d'écart, au centième.
+    fn u(&self, n: f64) -> f64 {
+        round2(n * self.unit)
+    }
+
+    /// Rayon de départ des traits rayonnants : juste au-delà du bord
+    /// intérieur, ou à `n` unités du centre.
+    fn start(&self, n: f64) -> f64 {
+        if self.r_in > 0.0 {
+            round2(self.r_in + self.u(0.5))
+        } else {
+            self.u(n)
+        }
+    }
+}
+
+/// Rayon de départ d'une famille à `n` lobes : au moins là où un lobe
+/// mesure deux unités d'écart le long du cercle (plus près du centre, les
+/// lobes se resserrent jusqu'à se confondre), sans dépasser la moitié du
+/// rayon utile.
+fn lobed_start(f: &Fit, n: u32) -> f64 {
+    let lobes = round2(n as f64 * f.unit / std::f64::consts::PI);
+    f.start(1.0).max(lobes.min(0.5 * f.outer))
+}
+
+fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+/// Un préréglage de gravure.
+pub struct Preset {
+    /// Identifiant stable.
+    pub id: &'static str,
+    /// Titre court (français ; l'interface a ses propres textes).
+    pub title: &'static str,
+    /// Description en une ligne (français).
+    pub description: &'static str,
+    build: fn(&Fit) -> Generator,
+}
+
+impl Preset {
+    /// Générateur construit pour le masque du calque.
+    pub fn generator(&self, layer: &EngraveLayer, plate: &Plate) -> Generator {
+        (self.build)(&Fit::of(layer, plate))
+    }
+}
+
+/// Préréglage par identifiant.
+pub fn find(id: &str) -> Option<&'static Preset> {
+    PRESETS.iter().find(|p| p.id == id)
+}
+
+/// Rayon de départ d'un soleil : les rayons y sont à 0,25 mm au moins les
+/// uns des autres.
+fn sun_start(f: &Fit, rays: u32) -> f64 {
+    round2(f.r_in.max(rays as f64 * 0.25 / std::f64::consts::TAU))
+}
+
+fn rosette(f: &Fit, lobes: u32, spacing: f64, amplitude: f64, phase: f64, damping: f64) -> Rosette {
+    Rosette {
+        lobes,
+        radius: lobed_start(f, lobes),
+        spacing: f.u(spacing),
+        amplitude: f.u(amplitude),
+        phase,
+        damping,
+        harmonic: 0.0,
+        rank: 3,
+    }
+}
+
+fn moire(f: &Fit, symmetry: u32) -> Generator {
+    Generator::Moire(Moire {
+        lobes: 24,
+        symmetry,
+        radius: round2(f.r_in.max(0.15 * f.outer)),
+        spacing: f.u(1.4),
+        amplitude: f.u(0.55),
+        phase: 0.0,
+    })
+}
+
+fn hobnail(f: &Fit, cell: HobnailCell, spacing: f64, angle: f64, rotation: f64) -> Generator {
+    Generator::Hobnail(Hobnail {
+        cell,
+        spacing: f.u(spacing),
+        angle,
+        rotation,
+    })
+}
+
+/// Préréglages, dans l'ordre d'affichage.
+pub static PRESETS: [Preset; 20] = [
+    Preset {
+        id: "barleycorn_medallion",
+        title: "Médaillon grain d'orge",
+        description:
+            "Deux familles d'ondes opposées à 36 lobes : les grains d'orge des fonds de cadran.",
+        build: |f| {
+            Generator::Barleycorn(Barleycorn {
+                lobes: 36,
+                radius: lobed_start(f, 36),
+                spacing: f.u(1.2),
+                amplitude: f.u(0.45),
+                phase: 0.0,
+            })
+        },
+    },
+    Preset {
+        id: "minute_ring",
+        title: "Couronne des minutes",
+        description: "Rosette fine à 60 lobes, une ondulation par minute.",
+        build: |f| Generator::Rosette(rosette(f, 60, 0.8, 0.3, 0.0, 0.0)),
+    },
+    Preset {
+        id: "hour_rosette",
+        title: "Rosette des heures",
+        description: "Douze lobes qui tournent légèrement d'un cercle au suivant.",
+        build: |f| Generator::Rosette(rosette(f, 12, 1.0, 1.2, 4.0, 0.5)),
+    },
+    Preset {
+        id: "damped_rosette",
+        title: "Rosace amortie",
+        description: "Dix-huit lobes, seconde harmonique, ondulation qui s'éteint vers le centre.",
+        build: |f| {
+            let mut r = rosette(f, 18, 1.0, 2.0, 0.0, 1.0);
+            r.harmonic = f.u(0.5);
+            r.rank = 3;
+            Generator::Rosette(r)
+        },
+    },
+    Preset {
+        id: "sunburst",
+        title: "Soleil",
+        description: "Cent vingt rayons droits depuis le centre : le soleillé des cadrans.",
+        build: |f| {
+            Generator::Sunburst(Sunburst {
+                rays: 120,
+                radius: sun_start(f, 120),
+                twist: 0.0,
+                amplitude: 0.0,
+                wavelength: f.u(6.0),
+                rotation: 0.0,
+            })
+        },
+    },
+    Preset {
+        id: "twisted_sun",
+        title: "Soleil tourbillon",
+        description: "Quatre-vingt-dix rayons tordus en spirale d'un quart de tour.",
+        build: |f| {
+            Generator::Sunburst(Sunburst {
+                rays: 90,
+                radius: sun_start(f, 90),
+                twist: 90.0,
+                amplitude: 0.0,
+                wavelength: f.u(6.0),
+                rotation: 0.0,
+            })
+        },
+    },
+    Preset {
+        id: "wavy_sun",
+        title: "Soleil ondulé",
+        description: "Soixante-douze rayons ondulés, comme une flamme.",
+        build: |f| {
+            Generator::Sunburst(Sunburst {
+                rays: 72,
+                radius: sun_start(f, 72),
+                twist: 0.0,
+                amplitude: f.u(0.5),
+                wavelength: f.u(5.0),
+                rotation: 0.0,
+            })
+        },
+    },
+    Preset {
+        id: "golden_spiral",
+        title: "Spirale dorée",
+        description:
+            "Douze spirales logarithmiques au nombre d'or (rayon × φ à chaque quart de tour).",
+        build: |f| {
+            Generator::Spirals(Spirals {
+                kind: SpiralKind::Logarithmic,
+                arms: 12,
+                radius: f.start(1.0),
+                golden: true,
+                ..Spirals::default()
+            })
+        },
+    },
+    Preset {
+        id: "sunflower",
+        title: "Tournesol",
+        description:
+            "Treize spirales dorées dans chaque sens, croisées comme les graines d'un tournesol.",
+        build: |f| {
+            Generator::Spirals(Spirals {
+                kind: SpiralKind::Logarithmic,
+                arms: 13,
+                radius: f.start(2.0),
+                golden: true,
+                counter: true,
+                ..Spirals::default()
+            })
+        },
+    },
+    Preset {
+        id: "archimedes",
+        title: "Spirale d'Archimède",
+        description: "Une seule spirale à pas constant, comme le sillon d'un disque.",
+        build: |f| {
+            Generator::Spirals(Spirals {
+                kind: SpiralKind::Archimedean,
+                arms: 1,
+                radius: f.start(0.0),
+                pitch: f.u(1.2),
+                ..Spirals::default()
+            })
+        },
+    },
+    Preset {
+        id: "wavy_spiral",
+        title: "Spirale ondulée",
+        description: "Trois spirales d'Archimède entrelacées, ondulées de 24 lobes par tour.",
+        build: |f| {
+            Generator::Spirals(Spirals {
+                kind: SpiralKind::Archimedean,
+                arms: 3,
+                radius: f.start(0.0),
+                pitch: f.u(4.5),
+                amplitude: f.u(0.3),
+                lobes: 24,
+                ..Spirals::default()
+            })
+        },
+    },
+    Preset {
+        id: "spirograph_10_3",
+        title: "Spirographe 10:3",
+        description: "Hypotrochoïde de rapport 10 / 3, en 24 copies qui se resserrent en tournant.",
+        build: |f| {
+            let radius = round2(0.97 * f.outer);
+            Generator::Spirograph(Spirograph {
+                kind: Trochoid::Hypo,
+                p: 10,
+                q: 3,
+                pen: 0.85,
+                radius,
+                copies: 24,
+                shrink: round2(0.6 * (radius - f.r_in) / 24.0),
+                turn: 7.5,
+                rotation: 0.0,
+            })
+        },
+    },
+    Preset {
+        id: "spirograph_crown",
+        title: "Couronne épicycloïdale",
+        description:
+            "Épitrochoïde de rapport 12 / 5 en six copies tournées : une couronne de boucles.",
+        build: |f| {
+            Generator::Spirograph(Spirograph {
+                kind: Trochoid::Epi,
+                p: 12,
+                q: 5,
+                pen: 0.6,
+                radius: round2(0.97 * f.outer),
+                copies: 6,
+                shrink: 0.0,
+                turn: 5.0,
+                rotation: 0.0,
+            })
+        },
+    },
+    Preset {
+        id: "clous_de_paris",
+        title: "Clous de Paris",
+        description: "Quadrillage croisé à 45° : les pyramides des boîtiers et des lunettes.",
+        build: |f| hobnail(f, HobnailCell::Square, 2.4, 60.0, 45.0),
+    },
+    Preset {
+        id: "tapestry",
+        title: "Tapisserie",
+        description: "Petits carrés droits et serrés, la « petite tapisserie » des cadrans.",
+        build: |f| hobnail(f, HobnailCell::Square, 1.2, 60.0, 0.0),
+    },
+    Preset {
+        id: "diamonds",
+        title: "Losanges",
+        description: "Deux familles de droites à 60° : des losanges verticaux.",
+        build: |f| hobnail(f, HobnailCell::Diamond, 2.0, 60.0, 60.0),
+    },
+    Preset {
+        id: "moire_2",
+        title: "Moiré à 2 symétries",
+        description: "Deux familles de 24 et 26 lobes : deux pétales de battement.",
+        build: |f| moire(f, 2),
+    },
+    Preset {
+        id: "moire_3",
+        title: "Moiré à 3 symétries",
+        description: "Deux familles de 24 et 27 lobes : trois pétales de battement.",
+        build: |f| moire(f, 3),
+    },
+    Preset {
+        id: "moire_4",
+        title: "Moiré à 4 symétries",
+        description: "Deux familles de 24 et 28 lobes : quatre pétales de battement.",
+        build: |f| moire(f, 4),
+    },
+    Preset {
+        id: "compass_rose",
+        title: "Rose des vents",
+        description: "Seize pointes fines (n = 8), cercles après cercles.",
+        build: |f| {
+            Generator::Compass(Compass {
+                lobes: 8,
+                radius: f.start(1.0),
+                spacing: f.u(1.5),
+                amplitude: f.u(4.0),
+                sharpness: 4.0,
+                rotation: 0.0,
+            })
+        },
+    },
+];
+
+/// Préréglage de départ de chaque générateur, quand on en change.
+pub fn starter(kind: &str) -> Option<&'static Preset> {
+    let id = match kind {
+        "waves" => return None,
+        "rosette" => "hour_rosette",
+        "barleycorn" => "barleycorn_medallion",
+        "moire" => "moire_3",
+        "compass" => "compass_rose",
+        "sunburst" => "sunburst",
+        "spirals" => "wavy_spiral",
+        "spirograph" => "spirograph_10_3",
+        "hobnail" => "clous_de_paris",
+        _ => return None,
+    };
+    find(id)
+}
+
+/// Générateur `kind` (`"rosette"`…) aux réglages de départ adaptés au
+/// masque du calque ; `None` si le nom est inconnu.
+pub fn for_kind(kind: &str, layer: &EngraveLayer, plate: &Plate) -> Option<Generator> {
+    if kind == "waves" {
+        let f = Fit::of(layer, plate);
+        return Some(Generator::Waves(Waves {
+            spacing: f.u(2.0),
+            amplitude: f.u(0.6),
+            wavelength: f.u(16.0),
+            phase: 0.0,
+            angle: 0.0,
+        }));
+    }
+    starter(kind).map(|p| p.generator(layer, plate))
+}
+
+/// Tirage au hasard de réglages plausibles pour le masque du calque : même
+/// graine, même calque et même plaque → même générateur.
+pub fn random(seed: u64, layer: &EngraveLayer, plate: &Plate) -> Generator {
+    let f = Fit::of(layer, plate);
+    let mut r = Rng::new(seed);
+    // Entier dans [a, b].
+    let int = |r: &mut Rng, a: u32, b: u32| a + (r.next_u64() % (b - a + 1) as u64) as u32;
+    let s = |r: &mut Rng, a: f64, b: f64| round2(f.unit * r.range(a, b));
+    let deg = |r: &mut Rng, a: f64, b: f64| r.range(a, b).round();
+    let kind = int(&mut r, 0, GENERATORS.len() as u32 - 1) as usize;
+    match GENERATORS[kind] {
+        "waves" => Generator::Waves(Waves {
+            spacing: s(&mut r, 0.8, 2.4),
+            amplitude: s(&mut r, 0.0, 1.5),
+            wavelength: s(&mut r, 6.0, 24.0),
+            phase: deg(&mut r, 0.0, 30.0),
+            angle: deg(&mut r, 0.0, 180.0),
+        }),
+        "rosette" => {
+            let spacing = s(&mut r, 0.7, 1.6);
+            let harmonic = if r.unit() < 0.4 {
+                s(&mut r, 0.2, 0.8)
+            } else {
+                0.0
+            };
+            let lobes = int(&mut r, 6, 72);
+            Generator::Rosette(Rosette {
+                lobes,
+                radius: lobed_start(&f, lobes),
+                spacing,
+                amplitude: s(&mut r, 0.2, 2.0),
+                phase: deg(&mut r, 0.0, 12.0),
+                damping: round2(r.range(0.0, 1.0)),
+                harmonic,
+                rank: int(&mut r, 2, 5),
+            })
+        }
+        "barleycorn" => {
+            let lobes = int(&mut r, 12, 60);
+            Generator::Barleycorn(Barleycorn {
+                lobes,
+                radius: lobed_start(&f, lobes),
+                spacing: s(&mut r, 0.8, 1.8),
+                amplitude: s(&mut r, 0.3, 0.9),
+                phase: deg(&mut r, 0.0, 10.0),
+            })
+        }
+        "moire" => Generator::Moire(Moire {
+            lobes: int(&mut r, 12, 48),
+            symmetry: int(&mut r, 1, 4),
+            radius: round2(f.r_in.max(r.range(0.05, 0.3) * f.outer)),
+            spacing: s(&mut r, 0.9, 1.8),
+            amplitude: s(&mut r, 0.4, 1.2),
+            phase: 0.0,
+        }),
+        "compass" => Generator::Compass(Compass {
+            lobes: int(&mut r, 3, 16),
+            radius: f.start(1.0),
+            spacing: s(&mut r, 0.9, 2.0),
+            amplitude: s(&mut r, 1.0, 5.0),
+            sharpness: round2(r.range(1.0, 8.0)),
+            rotation: deg(&mut r, 0.0, 45.0),
+        }),
+        "sunburst" => {
+            let rays = int(&mut r, 36, 180);
+            let wavy = r.unit() < 0.5;
+            Generator::Sunburst(Sunburst {
+                rays,
+                radius: sun_start(&f, rays),
+                twist: if r.unit() < 0.5 {
+                    deg(&mut r, -120.0, 120.0)
+                } else {
+                    0.0
+                },
+                amplitude: if wavy { s(&mut r, 0.2, 0.8) } else { 0.0 },
+                wavelength: s(&mut r, 3.0, 10.0),
+                rotation: 0.0,
+            })
+        }
+        "spirals" => {
+            let log = r.unit() < 0.5;
+            let lobes = int(&mut r, 6, 36);
+            Generator::Spirals(Spirals {
+                kind: if log {
+                    SpiralKind::Logarithmic
+                } else {
+                    SpiralKind::Archimedean
+                },
+                arms: int(&mut r, 1, 21),
+                radius: f.start(1.0),
+                pitch: s(&mut r, 2.0, 12.0),
+                growth: round2(r.range(1.5, 6.0)),
+                golden: log && r.unit() < 0.4,
+                amplitude: if r.unit() < 0.4 {
+                    s(&mut r, 0.1, 0.5)
+                } else {
+                    0.0
+                },
+                lobes,
+                counter: r.unit() < 0.35,
+                rotation: 0.0,
+            })
+        }
+        "spirograph" => {
+            let hypo = r.unit() < 0.6;
+            let p = int(&mut r, 5, 17);
+            let q = if hypo {
+                int(&mut r, 2, p - 1)
+            } else {
+                int(&mut r, 2, 9)
+            };
+            let copies = int(&mut r, 1, 24);
+            let radius = round2(0.97 * f.outer);
+            Generator::Spirograph(Spirograph {
+                kind: if hypo { Trochoid::Hypo } else { Trochoid::Epi },
+                p,
+                q,
+                pen: round2(r.range(0.3, 1.0)),
+                radius,
+                copies,
+                shrink: round2(r.range(0.0, 0.7) * (radius - f.r_in) / copies as f64),
+                turn: deg(&mut r, 0.0, 15.0),
+                rotation: 0.0,
+            })
+        }
+        _ => {
+            let diamond = r.unit() < 0.5;
+            Generator::Hobnail(Hobnail {
+                cell: if diamond {
+                    HobnailCell::Diamond
+                } else {
+                    HobnailCell::Square
+                },
+                spacing: s(&mut r, 1.2, 3.0),
+                angle: deg(&mut r, 40.0, 80.0),
+                rotation: deg(&mut r, 0.0, 90.0),
+            })
+        }
+    }
+}
+
+/// Centre du masque d'un calque (centre du cadran, ou milieu de la boîte
+/// du masque sur la plaque) : là où se place le centre d'un générateur
+/// qui n'en a pas.
+pub fn mask_center(layer: &EngraveLayer, plate: &Plate) -> Vec2 {
+    let base = region::mask(&layer.mask, plate);
+    GenFrame::of(&base, &layer.mask, None)
+        .map(|f| f.center)
+        .unwrap_or_else(|| plate.extent() * 0.5)
+}

@@ -3,7 +3,7 @@
 
 use fabvents_core::export::{self, step};
 use fabvents_core::solve::{solve_open_ratio, SolveParam};
-use fabvents_core::{Pipeline, Project};
+use fabvents_core::{engrave, Pipeline, Project};
 use serde_json::{json, Value};
 
 /// Formats d'export (`engrave_svg`, `engrave_dxf` : gravure seule).
@@ -127,6 +127,80 @@ pub fn gallery_json() -> Value {
     )
 }
 
+/// Préréglages de gravure, un par ligne (`fabvents engrave --list`).
+pub fn engrave_list() -> String {
+    use std::fmt::Write;
+    let mut s =
+        String::from("Préréglages de gravure (fabvents engrave <projet.json> --preset <id>) :\n");
+    for p in &engrave::presets::PRESETS {
+        let _ = writeln!(s, "  {:<22} {} — {}", p.id, p.title, p.description);
+    }
+    s.push_str("\nGénérateurs (--generator <nom>) : ");
+    s.push_str(&fabvents_core::project::GENERATORS.join(", "));
+    s.push_str("\nTirage au hasard reproductible : --random <graine>\n");
+    s
+}
+
+/// Préréglages de gravure (serveur MCP).
+pub fn engrave_presets_json() -> Value {
+    json!({
+        "presets": engrave::presets::PRESETS
+            .iter()
+            .map(|p| json!({ "id": p.id, "title": p.title, "description": p.description }))
+            .collect::<Vec<_>>(),
+        "generators": fabvents_core::project::GENERATORS,
+    })
+}
+
+/// Ce qu'un calque de gravure reçoit.
+pub enum EngraveSource<'a> {
+    /// Préréglage par identifiant.
+    Preset(&'a str),
+    /// Tirage au hasard de graine donnée.
+    Random(u64),
+    /// Générateur à ses réglages de départ.
+    Generator(&'a str),
+}
+
+/// Projet dont le calque `layer` (le premier à défaut ; un calque sur la
+/// zone utile s'il n'y en a aucun) reçoit le générateur demandé, adapté à
+/// son masque.
+pub fn engrave_apply(
+    p: &Project,
+    layer: Option<u32>,
+    src: EngraveSource,
+) -> Result<Project, String> {
+    let mut q = p.clone();
+    if q.engraving.layers.is_empty() && layer.is_none() {
+        q.engraving
+            .layers
+            .push(fabvents_core::project::EngraveLayer::default());
+    }
+    let l = match layer {
+        Some(id) => q
+            .engraving
+            .layers
+            .iter_mut()
+            .find(|l| l.id == id)
+            .ok_or_else(|| format!("calque de gravure {id} introuvable"))?,
+        None => &mut q.engraving.layers[0],
+    };
+    l.generator = match src {
+        EngraveSource::Preset(id) => engrave::presets::find(id)
+            .ok_or_else(|| format!("préréglage inconnu « {id} » (fabvents engrave --list)"))?
+            .generator(l, &p.plate),
+        EngraveSource::Random(seed) => engrave::presets::random(seed, l, &p.plate),
+        EngraveSource::Generator(kind) => engrave::presets::for_kind(kind, l, &p.plate)
+            .ok_or_else(|| {
+                format!(
+                    "générateur inconnu « {kind} » ({})",
+                    fabvents_core::project::GENERATORS.join(", ")
+                )
+            })?,
+    };
+    Ok(q)
+}
+
 pub fn parse_param(s: &str) -> Result<SolveParam, String> {
     match s {
         "size" | "taille" => Ok(SolveParam::Size),
@@ -198,7 +272,17 @@ Partez d'un projet existant (outil `fabvents_new_project`) et modifiez seulement
 - Contrôleur Bruit (`noise`) : bruit lissé sur toute la plaque, sans portée (`reach` ignoré) ; `scale` = taille des motifs (mm, > 0), `octaves` de 1 à 6 ; ses maxima atteignent `target`. Options de l'influence : `contrast` (1 par défaut), `invert` (minima vers la cible), `hard_edge` (seuil), `symmetric` (angle : de `target` à son opposé), `step`, `cull`.
 - Contrôleur Image (`image`) : `{"type":"image","at":{x,y} (coin bas gauche),"width","height" (mm),"raster":{"width","height" (px, ≤ 512 × 512),"luma": octets de luminance en base64, ligne du haut d'abord}}`, sans portée ; les zones sombres atteignent `target`. Options de l'influence, dans cet ordre : `black`, `white` (niveaux 0 à 255, `black` < `white`, défaut 0 et 255 : la plage est étalée), `gamma` (> 0, défaut 1 : luminance^(1/gamma), plus grand éclaircit), `edges` (`{"width": mm ≥ 0}` : mode Contours, le poids vient de la force des contours de l'image — gradient de Sobel après un léger flou, 1 sur le contour le plus fort — étendue sur `width` mm ; utile sur le canal Forme pour changer la forme des trous le long du contour d'un logo), `threshold` (0 à 255, défaut 0 = désactivé : luminance — ou force des contours — en deux niveaux), puis `invert`, `contrast`, `hard_edge`. Erreurs `value.out_of_range`, `controller.levels_inverted` ; ces options sur un autre contrôleur : avertissement `controller.image_options_ignored`.
 - `features` : trous de fixation et zones réservées `[{ "id", "shape": {"type":"circle","center","diameter"} | {"type":"rectangle",…}, "cut": true|false, "clearance" }]`.
-- `engraving` (couche de gravure, absente par défaut : traits fins gravés à la fraise en V, au laser en vectoriel ou au stylo d'un traceur, en plus des perforations) : `{"layers": [calque…], "feed": avance en mm/min (1000, temps estimé), "tolerance": simplification des traits en mm (0.005, ≥ 0.0001)}`. Un calque : `{"id", "generator": {"type": "waves", "spacing": écart d entre lignes (mm, > 0), "amplitude": A (mm, ≥ 0), "wavelength": λ (mm, > 0), "phase": déphasage α ajouté d'une ligne à la suivante (degrés), "angle": direction des lignes (degrés)}, "mask": {"type": "zone"} (zone utile : plaque moins la marge ∩ zone perforée) | {"type": "dial", "center": {x,y}, "outer": rayon, "inner": rayon intérieur (0 : disque)} | {"type": "curve", "points": [{x,y}…], "closed": true, "fillets"}, "visible": true, "guard": garde autour des perforations, trous de fixation et zones réservées (mm, 0.5), "tool": épaisseur d'outil (mm, 0.1)}`. Vagues : ligne k d'équation y = k·d + A·sin(2πx/λ + k·α) dans le repère tourné de l'angle autour du centre du masque (centre du cadran, ou de la boîte du masque). Les traits s'arrêtent toujours à la marge, évitent les contours découpés élargis de la garde, et sont ordonnés (plus proche voisin, sens alterné, depuis le coin bas gauche) ; `fabvents_compute` donne `engraving.metrics` (`strokes`, `length`, `travel` à vide en mm, `time` en s = (longueur + vide) / avance). Calques masqués : ni exportés ni mesurés. Exports : la gravure sur le calque DXF `ENGRAVE` (couleur 7) et le groupe SVG `engrave` (trait `#000000`), écrits avant les découpes ; `engrave_svg` et `engrave_dxf` donnent la gravure seule. Erreurs du calque (`value.*`, `engraving.dial_inverted`, `engraving.too_dense` : trop de points) : le calque n'est pas gravé, l'export est refusé ; info `engraving.layer_empty` si un calque ne donne aucun trait.
+- `engraving` (couche de gravure, absente par défaut : traits fins gravés à la fraise en V, au laser en vectoriel ou au stylo d'un traceur, en plus des perforations) : `{"layers": [calque…], "feed": avance en mm/min (1000, temps estimé), "tolerance": simplification des traits en mm (0.005, ≥ 0.0001)}`. Un calque : `{"id", "generator": {…}, "mask": {"type": "zone"} (zone utile : plaque moins la marge ∩ zone perforée) | {"type": "dial", "center": {x,y}, "outer": rayon, "inner": rayon intérieur (0 : disque)} | {"type": "curve", "points": [{x,y}…], "closed": true, "fillets"}, "center": {x,y} (centre du générateur ; absent : centre du masque — centre du cadran ou de la boîte du masque), "visible": true, "guard": garde autour des perforations, trous de fixation et zones réservées (mm, 0.5), "tool": épaisseur d'outil (mm, 0.1)}`. Angles en degrés, θ compté autour du centre ; rayonnants : traits k ≥ 0 au rayon nominal R₀ + k·d, seuls ceux qui rencontrent le masque sont tracés. Générateurs (`type`) :
+  - `waves` : `spacing` d (> 0), `amplitude` A (≥ 0), `wavelength` λ (> 0), `phase` α, `angle` — ligne k : y = k·d + A·sin(360·x/λ + k·α) dans le repère tourné de l'angle autour du centre ;
+  - `rosette` : `lobes` n (≥ 1), `radius` R₀ (≥ 0), `spacing` d, `amplitude` A, `phase` α, `damping` a (0 à 1), `harmonic` A₂ (≥ 0), `rank` m (≥ 1) — r = R₀ + k·d + A_k·sin(nθ + kα) + A₂_k·sin(m(nθ + kα)), A_k = A·(1 − a + a·min(1, R/R_ext)) (R_ext : distance du centre au point du masque le plus éloigné) ; courbes fermées ;
+  - `barleycorn` (grain d'orge) : `lobes`, `radius`, `spacing`, `amplitude`, `phase` — deux ondes par k : R₀ + k·d ± A·sin(nθ + kα) ;
+  - `moire` : `lobes` n, `symmetry` s (1 à 4), `radius` R₀ (centre dégagé), `spacing`, `amplitude`, `phase` — deux familles de mêmes rayons, n et n + s lobes ;
+  - `compass` (rose des vents) : `lobes` n (2n pointes), `radius`, `spacing`, `amplitude`, `sharpness` p (> 0), `rotation` — r = R₀ + k·d + A·|cos(n(θ − rotation))|^p ;
+  - `sunburst` (soleil) : `rays` N, `radius` R₀ (départ des rayons), `twist` τ (degrés au bord), `amplitude` A, `wavelength` λ (> 0), `rotation` — rayon i : centre + r·u(φ) + A·sin(360·r/λ)·u(φ + 90°), φ = rotation + 360·i/N + τ·r/R_ext, r de R₀ au bord ;
+  - `spirals` : `kind` (`archimedean` : r = R₀ + `pitch`·θ/360, `pitch` > 0 ; `logarithmic` : r = R₀·`growth`^(θ/360), `growth` > 1, R₀ > 0, `golden`: true → rayon × φ à chaque quart de tour), `arms` N (bras décalés de 360/N), `radius` R₀, `amplitude` A et `lobes` m (modulation A·sin(mθ)), `counter` (autant de bras en sens contraire), `rotation` ;
+  - `spirograph` : `kind` (`hypo` : roue dans l'anneau, Q < P ; `epi` : autour), `p` P et `q` Q (dents, 1 à 1000), `pen` h (stylo à h × rayon de la roue, ≥ 0), `radius` (rayon extérieur de la figure, > 0), `copies` (≥ 1), `shrink` (réduction du rayon par copie, mm), `turn` (rotation par copie), `rotation` — courbe fermée après Q/pgcd(P, Q) tours ;
+  - `hobnail` (clous de Paris) : `cell` (`square` : familles à 90° ; `diamond` : à `angle`, entre 0 et 180 exclus), `spacing` d, `rotation` — deux familles de droites d'écart d.
+  Préréglages (une vingtaine : médaillon grain d'orge, couronne des minutes, rosette des heures, soleil, spirale dorée, tournesol, spirographe 10:3, clous de Paris, tapisserie, moirés à 2, 3 ou 4 symétries, rose des vents…) et tirage au hasard reproductible (graine) : outil `fabvents_engraving`, qui les adapte au masque du calque. Les traits s'arrêtent toujours à la marge, évitent les contours découpés élargis de la garde, et sont ordonnés (plus proche voisin, sens alterné, depuis le coin bas gauche) ; `fabvents_compute` donne `engraving.metrics` (`strokes`, `length`, `travel` à vide en mm, `time` en s = (longueur + vide) / avance) et `engraving.fingerprint`. Calques masqués : ni exportés ni mesurés. Exports : la gravure sur le calque DXF `ENGRAVE` (couleur 7) et le groupe SVG `engrave` (trait `#000000`), écrits avant les découpes ; `engrave_svg` et `engrave_dxf` donnent la gravure seule. Erreurs du calque (`value.*`, `engraving.dial_inverted`, `engraving.wheel_too_large` : roue d'hypotrochoïde pas plus petite que l'anneau, `engraving.too_dense` : trop de points) : le calque n'est pas gravé, l'export est refusé ; avertissement `engraving.strokes_too_close` (`value` : plus petite distance, en mm, entre deux traits voisins qui ne se croisent pas, sous l'épaisseur d'outil) ; info `engraving.layer_empty` si un calque ne donne aucun trait.
 
 Le moteur ne corrige jamais une valeur : lisez `issues` (code, gravité, champ). Une erreur empêche le calcul ; `bridge.thin` signale des nervures plus fines que `min_bridge`.
 "#;
@@ -214,6 +298,28 @@ mod tests {
         for m in &fabvents_core::gallery::MOTIFS {
             assert!(s.contains(m.id) && s.contains(m.title), "{}", m.id);
         }
+    }
+
+    #[test]
+    fn engraving_presets_apply_to_a_layer() {
+        let s = engrave_list();
+        for p in &engrave::presets::PRESETS {
+            assert!(s.contains(p.id) && s.contains(p.title), "{}", p.id);
+        }
+        let p = Project::example();
+        let q = engrave_apply(&p, None, EngraveSource::Preset("sunflower")).unwrap();
+        assert_eq!(q.engraving.layers.len(), 1);
+        assert_eq!(q.engraving.layers[0].generator.kind(), "spirals");
+        let r1 = engrave_apply(&q, Some(1), EngraveSource::Random(7)).unwrap();
+        let r2 = engrave_apply(&q, Some(1), EngraveSource::Random(7)).unwrap();
+        assert_eq!(r1, r2);
+        let fp = |p: &Project| report(p)["engraving"]["fingerprint"].clone();
+        assert_eq!(fp(&r1), fp(&r2));
+        let g = engrave_apply(&q, None, EngraveSource::Generator("hobnail")).unwrap();
+        assert_eq!(g.engraving.layers[0].generator.kind(), "hobnail");
+        assert!(engrave_apply(&q, Some(9), EngraveSource::Random(1)).is_err());
+        assert!(engrave_apply(&q, None, EngraveSource::Preset("rien")).is_err());
+        assert!(engrave_apply(&q, None, EngraveSource::Generator("rien")).is_err());
     }
 
     #[test]

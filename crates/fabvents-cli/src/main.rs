@@ -11,6 +11,9 @@
 //! fabvents template <40|60|80|92|120|140>             gabarit de grille de ventilateur
 //! fabvents template <motif> [--on <projet.json>]      motif de la galerie (sur la plaque
 //!                                                     du projet donné, ou 200 × 150 mm)
+//! fabvents engrave --list                             préréglages de gravure
+//! fabvents engrave <projet.json> --preset <id> | --random <graine> | --generator <nom>
+//!                  [--layer <id>]                     générateur guilloché sur un calque
 //! fabvents example                                    projet d'exemple
 //! fabvents mcp                                        serveur MCP sur stdio
 //! ```
@@ -28,6 +31,8 @@ const USAGE: &str = "Usage :
   fabvents template --list
   fabvents template <40|60|80|92|120|140>
   fabvents template <motif> [--on <projet.json>]
+  fabvents engrave --list
+  fabvents engrave <projet.json> --preset <id> | --random <graine> | --generator <nom> [--layer <id>]
   fabvents example
   fabvents mcp";
 
@@ -60,15 +65,37 @@ fn run(args: &[String]) -> Result<(), String> {
                 fabvents_core::templates::fan_grill(size)
                     .ok_or("taille de ventilateur inconnue (40, 60, 80, 92, 120 ou 140)")?
             } else {
-                let m = fabvents_core::gallery::find(id).ok_or_else(|| {
-                    format!("motif inconnu « {id} » (fabvents template --list)")
-                })?;
+                let m = fabvents_core::gallery::find(id)
+                    .ok_or_else(|| format!("motif inconnu « {id} » (fabvents template --list)"))?;
                 match option(args, &["--on"]) {
                     Some(path) => m.apply(&read(path)?),
                     None => m.project(),
                 }
             };
             println!("{}", p.to_json_pretty());
+            Ok(())
+        }
+        Some("engrave") => {
+            let first = args.get(1).ok_or(USAGE)?;
+            if first == "--list" || first == "-l" {
+                print!("{}", tools::engrave_list());
+                return Ok(());
+            }
+            let p = read(first)?;
+            let layer = match option(args, &["--layer"]) {
+                Some(s) => Some(s.parse::<u32>().map_err(|_| USAGE)?),
+                None => None,
+            };
+            let src = if let Some(id) = option(args, &["--preset"]) {
+                tools::EngraveSource::Preset(id)
+            } else if let Some(s) = option(args, &["--random"]) {
+                tools::EngraveSource::Random(s.parse().map_err(|_| USAGE)?)
+            } else if let Some(kind) = option(args, &["--generator"]) {
+                tools::EngraveSource::Generator(kind)
+            } else {
+                return Err(USAGE.into());
+            };
+            println!("{}", tools::engrave_apply(&p, layer, src)?.to_json_pretty());
             Ok(())
         }
         Some("info") => {

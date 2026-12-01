@@ -25,6 +25,7 @@ import {
   type Controller,
   type CtrlGeometry,
   type Curve,
+  type EngraveGenerator,
   type EngraveLayer,
   type EngraveMask,
   type Engraving,
@@ -744,6 +745,56 @@ class Store {
     if (this.selection?.kind === 'engrave' && !this.itemExists(this.selection)) this.select(null);
   }
 
+  /** Graine du dernier tirage « Au hasard » de chaque calque (affichée pour
+   *  le reproduire ; pas enregistrée dans le projet). */
+  engraveSeeds = $state<Record<number, number>>({});
+
+  /** Générateur du calque `id` calculé par le moteur et adapté à son
+   *  masque : préréglage (`preset`), tirage au hasard de graine `value`
+   *  (`random`), ou générateur `value` à ses réglages de départ (`kind`).
+   *  Une étape d'annulation. */
+  async applyEngraveGenerator(id: number, how: 'preset' | 'random' | 'kind', value: string) {
+    if (!this.project) return;
+    try {
+      const json = await this.engine.engraveGenerator(this.#snapshot(), id, how, value);
+      const g = JSON.parse(json) as EngraveGenerator;
+      this.editEngraveLayer(id, (l) => {
+        l.generator = g;
+      });
+      if (how === 'random') this.engraveSeeds[id] = Number(value);
+      else delete this.engraveSeeds[id];
+      if (how === 'preset') this.toast(t('engrave.presetApplied', { name: t(`engrave.presetItems.${value}.name` as never) }));
+    } catch (e) {
+      const code = e instanceof Error ? e.message : '';
+      this.toast(t(`errors.${code}` as never));
+    }
+  }
+
+  /** Nouveau tirage au hasard pour le calque `id` (graine au hasard). */
+  rollEngraveLayer(id: number) {
+    void this.applyEngraveGenerator(id, 'random', String(Math.floor(Math.random() * 100000)));
+  }
+
+  /** Centre du générateur du calque `id` : celui du masque (`mask`), ou un
+   *  point déplaçable (`point`), posé au centre du masque. */
+  async setEngraveCenter(id: number, mode: 'mask' | 'point') {
+    const l = this.engraveLayers.find((x) => x.id === id);
+    if (!l || (mode === 'point') === !!l.center) return;
+    if (mode === 'mask') {
+      this.editEngraveLayer(id, (x) => delete x.center);
+      return;
+    }
+    try {
+      const at = JSON.parse(await this.engine.engraveGenerator(this.#snapshot(), id, 'center')) as Vec2;
+      this.editEngraveLayer(id, (x) => {
+        x.center = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
+      });
+    } catch (e) {
+      const code = e instanceof Error ? e.message : '';
+      this.toast(t(`errors.${code}` as never));
+    }
+  }
+
   /** Masque du calque `id` : zone utile, cadran (centré sur la plaque, aux
    *  deux tiers de son plus petit côté) ou tracé (rectangle au centre, à
    *  redessiner sur le canevas). */
@@ -1103,11 +1154,13 @@ class Store {
         const g = maskGeometry(e.mask);
         const m = g && toMask(scaleGeometry(g, kx, ky, k, all));
         if (m) e.mask = m;
+        if (e.center) e.center = { x: e.center.x * kx, y: e.center.y * ky };
         if (all) {
-          const w = e.generator;
-          w.spacing = r(w.spacing);
-          w.amplitude = r(w.amplitude);
-          w.wavelength = r(w.wavelength);
+          // Longueurs du générateur (mm) ; nombres, angles et rapports gardés.
+          const w = e.generator as unknown as Record<string, unknown>;
+          for (const key of ['spacing', 'amplitude', 'wavelength', 'radius', 'harmonic', 'pitch', 'shrink']) {
+            if (typeof w[key] === 'number') w[key] = r(w[key]);
+          }
         }
       }
       if (l.mode === 'veins' && l.points) l.points = l.points.map((q) => ({ x: q.x * kx, y: q.y * ky }));
