@@ -340,9 +340,10 @@ class Store {
     if (!this.project) return ['size', 'angle'];
     const l = this.p.layout;
     // Canal Forme : avec une forme cible (pas pour une forme posée par la
-    // disposition), ou pour le congé du maillage. Canal Angle : sans effet
+    // disposition), pour le congé du maillage ou l'orientation des tuiles
+    // de Truchet. Canal Angle : sans effet
     // sur les cellules du maillage.
-    const morph = l.mode === 'mesh' || (!!this.p.shape.morph && !shapesHoles(l));
+    const morph = l.mode === 'mesh' || l.mode === 'truchet' || (!!this.p.shape.morph && !shapesHoles(l));
     const out: Tab[] = CHANNELS.filter(
       (c) => (c !== 'spacing' || baseSpacing(l) != null) && (c !== 'morph' || morph) && (c !== 'angle' || followsAngle(l)),
     );
@@ -773,7 +774,9 @@ class Store {
               ? cur.pitch
               : cur.mode === 'turing'
                 ? 2 * cur.scale
-                : cur.spacing;
+                : cur.mode === 'truchet'
+                  ? Math.round((cur.side / 1.5) * 10) / 10
+                  : cur.spacing;
     // Nervures : une racine posée au milieu du bas de la plaque, déplaçable.
     const ext = this.plateExtent();
     const trunk = 3.5;
@@ -795,6 +798,8 @@ class Store {
       turing: { mode: 'turing', preset: 'labyrinth', scale: Math.max(1, Math.round(s * 5) / 10), open: 40, smoothing: 0.3, angle: 0, seed: 1 },
       // Écart : les trois quarts du pas (des branches plus serrées que des perforations).
       veins: { mode: 'veins', roots: 'points', points: [root], spacing: Math.max(2, Math.round(s * 7.5) / 10), coverage: 80, depth: 6, trunk, tip: 1, smoothing: 0.5, angle: 90, bias: 0.2, seed: 1 },
+      // Côté : une fois et demie le pas (deux fentes par tuile).
+      truchet: { mode: 'truchet', tile: 'arcs', side: Math.max(8, Math.round(s * 15) / 10), width: 2, bridge: 1.5, proportion: 0.5, seed: 1, angle: 0, ...off },
       script: { mode: 'script', source: this.engine.scriptExample, params: {}, seed: 1 },
     };
     // Le mode de pas suit d'une disposition qui pose des formes à l'autre.
@@ -937,6 +942,13 @@ class Store {
           l.spacing = r(l.spacing);
           l.trunk = r(l.trunk);
           l.tip = r(l.tip);
+          break;
+        case 'truchet':
+          l.side = r(l.side);
+          l.width = r(l.width);
+          l.bridge = r(l.bridge);
+          l.offset_x = r(l.offset_x);
+          l.offset_y = r(l.offset_y);
           break;
       }
     }, 'plate.size');

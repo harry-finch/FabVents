@@ -85,7 +85,7 @@
       const l = q.layout;
       if (ch === 'size') {
         if (l.mode === 'voronoi' || l.mode === 'mesh') l.rib = v;
-        else if (l.mode === 'flow') l.width = v;
+        else if (l.mode === 'flow' || l.mode === 'truchet') l.width = v;
         else if (l.mode === 'turing') l.open = v;
         else if (l.mode === 'veins') l.trunk = v;
         else q.shape.size = v;
@@ -94,7 +94,7 @@
         else q.shape.rotation = v;
       } else if (l.mode === 'polar') l.pitch = v;
       else if (l.mode === 'turing') l.scale = v;
-      else if (l.mode !== 'grid' && l.mode !== 'cross_hatch' && l.mode !== 'script' && l.mode !== 'mesh') l.spacing = v;
+      else if (l.mode !== 'grid' && l.mode !== 'cross_hatch' && l.mode !== 'script' && l.mode !== 'mesh' && l.mode !== 'truchet') l.spacing = v;
     }, `base.${ch}`);
   }
 
@@ -622,7 +622,7 @@
     {@const ch = store.channel}
     <Section id={`channel.${ch}`} title={t(`channels.${ch}`)}>
       {#if ch === 'morph'}
-        <p class="muted">{t(store.p.layout.mode === 'mesh' ? 'channels.morphMesh' : 'channels.morphBase')}</p>
+        <p class="muted">{t(store.p.layout.mode === 'mesh' ? 'channels.morphMesh' : store.p.layout.mode === 'truchet' ? 'channels.morphTruchet' : 'channels.morphBase')}</p>
       {:else if ch === 'spacing' && pitchLinked(store.p.layout)}
         <p class="muted">{t('channels.spacingLinked')}</p>
       {:else}

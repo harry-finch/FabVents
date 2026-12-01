@@ -49,6 +49,9 @@ pub struct Seeds {
     pub islands: Vec<Vec<Vec<Vec2>>>,
     /// Messages de la disposition (taux d'ouverture hors d'atteinte).
     pub issues: Vec<Issue>,
+    /// Indices entiers de la tuile de chaque germe (Truchet), rangés comme
+    /// `seeds` ; vide pour les autres dispositions.
+    pub tiles: Vec<[i32; 2]>,
 }
 
 pub fn seeds(layout: &Layout, plate: &Plate, spacing: &ChannelField) -> Result<Vec<Seed>, Issue> {
@@ -203,6 +206,7 @@ pub fn layout_seeds(
     let raw = match layout {
         Layout::Voronoi(v) => return voronoi(v, plate, spacing),
         Layout::Mesh(m) => return mesh(m, plate),
+        Layout::Truchet(t) => return crate::truchet::tiles(t, plate),
         Layout::Flow(f) => return flow(f, plate, features, spacing, field),
         Layout::Turing(t) => {
             let sim = crate::turing::simulate(t, plate, spacing, &field.channel(Channel::Angle))?;

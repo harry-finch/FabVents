@@ -45,6 +45,9 @@
   {:else if mode === 'veins'}
     <!-- Nervure centrale depuis une racine en bas, ramifications obliques. -->
     <path d="M12 21V4M12 16l-6-5M12 16l6-5M12 10l-4-4M12 10l4-4M6 11l-2-3M18 11l2-3" />
+  {:else if mode === 'truchet'}
+    <!-- Quatre tuiles de Truchet : quarts de cercle arrêtés avant les bords. -->
+    <path d="M6.89 3.04A5 5 0 0 1 3.04 6.89M7.11 10.96A5 5 0 0 1 10.96 7.11M16.89 3.04A5 5 0 0 1 13.04 6.89M17.11 10.96A5 5 0 0 1 20.96 7.11M6.89 13.04A5 5 0 0 1 3.04 16.89M7.11 20.96A5 5 0 0 1 10.96 17.11M16.89 13.04A5 5 0 0 1 13.04 16.89M17.11 20.96A5 5 0 0 1 20.96 17.11" />
   {:else if mode === 'script'}
     <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" />
   {:else if mode === 'flow'}

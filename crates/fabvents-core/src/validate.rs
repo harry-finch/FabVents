@@ -272,6 +272,32 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                 }
             }
         }
+        Layout::Truchet(l) => {
+            positive(l.side, "layout.side", &mut out);
+            positive(l.width, "layout.width", &mut out);
+            positive(l.bridge, "layout.bridge", &mut out);
+            if !(l.proportion.is_finite() && (0.0..=1.0).contains(&l.proportion)) {
+                out.push(
+                    Issue::error("value.out_of_range", "layout.proportion").value(l.proportion),
+                );
+            }
+            finite(l.angle, "layout.angle", &mut out);
+            finite(l.offset_x, "layout.offset_x", &mut out);
+            finite(l.offset_y, "layout.offset_y", &mut out);
+            // Fente et pont qui ne laissent pas d'arc (ou de diagonale) dans la tuile.
+            let min = crate::truchet::min_side(l.tile, l.width, l.bridge);
+            if l.side > 0.0 && l.width > 0.0 && l.bridge > 0.0 && l.side <= min * (1.0 + 1e-9) {
+                out.push(Issue::error("layout.tile_too_small", "layout.side").value(min));
+            }
+            // Pont plus étroit que la nervure minimale.
+            if l.bridge > 0.0 && l.bridge < p.fabrication.min_bridge {
+                out.push(
+                    Issue::warning("layout.bridge_thin")
+                        .field("layout.bridge")
+                        .value(p.fabrication.min_bridge),
+                );
+            }
+        }
         Layout::Path(l) => {
             positive(l.spacing, "layout.spacing", &mut out);
             non_negative(l.row_gap, "layout.row_gap", &mut out);
@@ -463,8 +489,10 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                         .value(i.target),
                 );
             }
-            // Maillage : le canal Forme règle le congé, sans forme cible.
-            if p.shape.morph.is_none() && !matches!(p.layout, Layout::Mesh(_)) {
+            // Maillage : le canal Forme règle le congé ; Truchet : il oriente
+            // les tuiles. Ni l'un ni l'autre n'a de forme cible.
+            if p.shape.morph.is_none() && !matches!(p.layout, Layout::Mesh(_) | Layout::Truchet(_))
+            {
                 out.push(Issue::warning("shape.morph_without_target").field("shape.morph"));
             }
         }

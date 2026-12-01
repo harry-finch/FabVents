@@ -317,6 +317,28 @@ export interface VeinsLayout {
   seed: number;
 }
 
+export type TruchetTile = 'arcs' | 'diagonals';
+
+/** Tuiles de Truchet : deux quarts de cercle (ou une diagonale) par tuile
+ *  carrée, orientés au hasard ou par le canal Forme ; chaque fente s'arrête
+ *  à pont / 2 du bord de sa tuile, sans îlot (ADR-0017). */
+export interface TruchetLayout {
+  mode: 'truchet';
+  tile: TruchetTile;
+  /** Côté d'une tuile (mm). */
+  side: number;
+  /** Largeur des fentes (mm), base du canal Taille. */
+  width: number;
+  /** Pont entre les fentes de deux tuiles voisines (mm). */
+  bridge: number;
+  /** Part des tuiles dans l'orientation B (0 à 1), sans effet si le canal Forme est piloté. */
+  proportion: number;
+  seed: number;
+  angle: number;
+  offset_x: number;
+  offset_y: number;
+}
+
 /** Disposition scriptée : script Rhai, valeurs des curseurs qu'il déclare. */
 export interface ScriptLayout {
   mode: 'script';
@@ -348,30 +370,31 @@ export type Layout =
   | FlowLayout
   | TuringLayout
   | VeinsLayout
+  | TruchetLayout
   | ScriptLayout;
 export type LayoutMode = Layout['mode'];
-export const LAYOUT_MODES: LayoutMode[] = ['grid', 'mesh', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path', 'voronoi', 'flow', 'turing', 'veins', 'script'];
+export const LAYOUT_MODES: LayoutMode[] = ['grid', 'mesh', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path', 'voronoi', 'flow', 'turing', 'veins', 'truchet', 'script'];
 
 /** La disposition donne-t-elle la forme des perforations (cellules, rubans, labyrinthe) ? */
-export const shapesHoles = (l: Layout) => l.mode === 'voronoi' || l.mode === 'flow' || l.mode === 'mesh' || l.mode === 'turing' || l.mode === 'veins';
+export const shapesHoles = (l: Layout) => l.mode === 'voronoi' || l.mode === 'flow' || l.mode === 'mesh' || l.mode === 'turing' || l.mode === 'veins' || l.mode === 'truchet';
 
 /** Valeur de base du canal Taille : nervure, largeur de ruban, taux d'ouverture (%) ou taille de la forme. */
 export function baseSize(p: Project): number {
   const l = p.layout;
-  return l.mode === 'voronoi' || l.mode === 'mesh' ? l.rib : l.mode === 'flow' ? l.width : l.mode === 'turing' ? l.open : l.mode === 'veins' ? l.trunk : p.shape.size;
+  return l.mode === 'voronoi' || l.mode === 'mesh' ? l.rib : l.mode === 'flow' || l.mode === 'truchet' ? l.width : l.mode === 'turing' ? l.open : l.mode === 'veins' ? l.trunk : p.shape.size;
 }
 
 /** Champ du moteur qui porte la valeur de base du canal Taille. */
 export function baseSizeField(l: Layout): string {
-  return l.mode === 'voronoi' || l.mode === 'mesh' ? 'layout.rib' : l.mode === 'flow' ? 'layout.width' : l.mode === 'turing' ? 'layout.open' : l.mode === 'veins' ? 'layout.trunk' : 'shape.size';
+  return l.mode === 'voronoi' || l.mode === 'mesh' ? 'layout.rib' : l.mode === 'flow' || l.mode === 'truchet' ? 'layout.width' : l.mode === 'turing' ? 'layout.open' : l.mode === 'veins' ? 'layout.trunk' : 'shape.size';
 }
 
 /** Le canal Taille est-il un taux d'ouverture en % (labyrinthe de Turing) plutôt qu'une longueur ? */
 export const sizeIsPercent = (l: Layout) => l.mode === 'turing';
 
-/** Le canal Angle agit-il ? (Pas sur les cellules du maillage, ni sur un
- *  labyrinthe isotrope.) */
-export const followsAngle = (l: Layout) => l.mode !== 'mesh' && (l.mode !== 'turing' || turingOriented(l.preset));
+/** Le canal Angle agit-il ? (Pas sur les cellules du maillage ni sur les
+ *  tuiles de Truchet, ni sur un labyrinthe isotrope.) */
+export const followsAngle = (l: Layout) => l.mode !== 'mesh' && l.mode !== 'truchet' && (l.mode !== 'turing' || turingOriented(l.preset));
 
 /** Valeur de base du canal Angle : direction des lignes fluides ou des bandes, sinon rotation de la forme. */
 export function baseAngle(p: Project): number {
@@ -420,7 +443,7 @@ export const spacingActive = (l: Layout) => baseSpacing(l) != null && !pitchLink
 
 /** Valeur de base du canal Espacement (null : la disposition ne le suit pas). */
 export function baseSpacing(l: Layout): number | null {
-  if (l.mode === 'grid' || l.mode === 'cross_hatch' || l.mode === 'script' || l.mode === 'mesh') return null;
+  if (l.mode === 'grid' || l.mode === 'cross_hatch' || l.mode === 'script' || l.mode === 'mesh' || l.mode === 'truchet') return null;
   return l.mode === 'polar' ? l.pitch : l.mode === 'turing' ? l.scale : l.spacing;
 }
 
@@ -648,6 +671,8 @@ export interface Stats {
   shape_dropped: number;
   /** Cellules du maillage ramenées à leur cercle inscrit (congé trop grand). */
   fillet_limited: number;
+  /** Fentes de Truchet retirées, trop larges pour leur tuile. */
+  too_wide: number;
 }
 
 export interface Report {

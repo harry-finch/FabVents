@@ -83,6 +83,9 @@ pub struct Stats {
     /// Cellules du maillage dont le congé dépasse le cercle inscrit : elles
     /// deviennent ce cercle.
     pub fillet_limited: usize,
+    /// Fentes de Truchet retirées car le canal Taille les rend trop larges
+    /// pour leur tuile et le pont.
+    pub too_wide: usize,
 }
 
 /// Résultat d'un calcul.
@@ -542,6 +545,15 @@ impl Pipeline {
             }
             issues.push(i);
         }
+        if self.stats.too_wide > 0 {
+            let mut i = Issue::warning("layout.slots_too_wide")
+                .count(self.stats.too_wide)
+                .field("layout.width");
+            if let Layout::Truchet(t) = &p.layout {
+                i.value = Some(crate::truchet::max_width(t));
+            }
+            issues.push(i);
+        }
         if self.stats.shape_dropped > 0 {
             issues.push(
                 Issue::warning("shape.parts_dropped")
@@ -785,6 +797,10 @@ fn clips(p: &Project) -> bool {
 /// Turing ; vide pour les autres dispositions).
 #[allow(clippy::type_complexity)]
 fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats, Vec<Vec<Vec<Vec2>>>) {
+    if let Layout::Truchet(t) = &p.layout {
+        let (holes, stats) = truchet_holes(p, t, seeds);
+        return (holes, stats, Vec::new());
+    }
     let field = Field::new(&p.controllers);
     let size_field = field.channel(Channel::Size);
     let angle_field = field.channel(Channel::Angle);
@@ -985,6 +1001,103 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats, Vec<Vec<Vec<Vec
         islands.resize(holes.len(), Vec::new());
     }
     (holes, stats, islands)
+}
+
+/// Fentes des tuiles de Truchet (R-023). Par tuile : largeur (canal Taille
+/// au centre de la tuile), disparition, orientation (canal Forme s'il est
+/// piloté : au-dessus de 0,5, orientation B ; sinon tirage de la graine
+/// selon la proportion), puis chaque fente est jugée seule au bord : son
+/// milieu en mode « centre », la fente entière en mode « entiers », coupée
+/// au contour en mode « découpe ». Les fentes retirées sont comptées une à
+/// une.
+fn truchet_holes(p: &Project, t: &crate::project::Truchet, seeds: &Seeds) -> (Vec<Hole>, Stats) {
+    let field = Field::new(&p.controllers);
+    let size_field = field.channel(Channel::Size);
+    let morph = field.channel(Channel::Morph);
+    let driven = !morph.is_empty();
+    let margin = p.plate.margin;
+    let plate = p.plate.region();
+    let zone = p.plate.zone_region();
+    let features: Vec<(Region, f64)> = p
+        .features
+        .iter()
+        .map(|f| (feature_region(f), f.clearance))
+        .collect();
+    let per_tile = crate::truchet::pieces_per_tile(t);
+    let reach = t.side * std::f64::consts::FRAC_1_SQRT_2 + t.width;
+    let mut stats = Stats {
+        seeds: seeds.seeds.len(),
+        ..Stats::default()
+    };
+    let mut holes = Vec::with_capacity(seeds.seeds.len() * per_tile);
+    for (k, s) in seeds.seeds.iter().enumerate() {
+        // Tuile entièrement hors de la zone (avec la largeur de fente pour marge).
+        if plate.sdf(s.pos) > reach - margin || zone.as_ref().is_some_and(|z| z.sdf(s.pos) > reach)
+        {
+            stats.removed_edge += per_tile;
+            continue;
+        }
+        let width = size_field.value(t.width, s.pos);
+        if width < p.fabrication.min_size || width <= 0.0 {
+            stats.removed_small += per_tile;
+            continue;
+        }
+        if size_field.culled(s.pos) {
+            stats.removed_cull += per_tile;
+            continue;
+        }
+        let b = if driven {
+            morph.value(0.0, s.pos) > 0.5
+        } else {
+            crate::truchet::random_b(t, seeds.tiles.get(k).copied().unwrap_or([0, 0]))
+        };
+        let pieces = crate::truchet::pieces(t, s.pos, b, width);
+        if pieces.is_empty() {
+            stats.too_wide += per_tile;
+            continue;
+        }
+        for piece in pieces {
+            let g = piece.geom;
+            match p.edge {
+                EdgeMode::Clip => {
+                    // Hors de la zone, ou entièrement dans une zone réservée.
+                    if plate.sdf(s.pos) > g.bound - margin
+                        || zone.as_ref().is_some_and(|z| z.sdf(s.pos) > g.bound)
+                        || features.iter().any(|(r, c)| r.sdf(s.pos) < -(g.bound + c))
+                    {
+                        stats.removed_edge += 1;
+                        continue;
+                    }
+                }
+                mode => {
+                    let out = if mode == EdgeMode::Whole {
+                        !plate.fits(&g.core, g.round, margin)
+                            || zone
+                                .as_ref()
+                                .is_some_and(|z| !z.fits(&g.core, g.round, 0.0))
+                    } else {
+                        plate.sdf(piece.anchor) > -margin
+                            || zone.as_ref().is_some_and(|z| z.sdf(piece.anchor) > 0.0)
+                    };
+                    if out {
+                        stats.removed_edge += 1;
+                        continue;
+                    }
+                    if features.iter().any(|(r, c)| r.gap(&g.core, g.round) < *c) {
+                        stats.removed_feature += 1;
+                        continue;
+                    }
+                }
+            }
+            holes.push(Hole {
+                center: s.pos,
+                size: width,
+                angle: s.angle,
+                geom: g,
+            });
+        }
+    }
+    (holes, stats)
 }
 
 /// Trous à fusionner ou à couper, et leurs découpes.

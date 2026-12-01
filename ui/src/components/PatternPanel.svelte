@@ -8,14 +8,14 @@
   import Disclosure from './Disclosure.svelte';
   import ShapeGlyph from './ShapeGlyph.svelte';
   import LayoutPicker from './LayoutPicker.svelte';
-  import { Dices, PenTool, Spline, Upload, Ban, Triangle, Crosshair } from '@lucide/svelte';
-  import { pickOutline } from '../lib/files';
+  import { Dices, PenTool, Spline, Upload, Ban, Triangle, Crosshair, Image } from '@lucide/svelte';
+  import { pickImage, pickOutline } from '../lib/files';
   import { toCustom } from '../lib/shapes';
   import { triangleTiling } from '../lib/geometry';
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type TruchetTile, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
@@ -181,6 +181,14 @@
   function drawPath() {
     store.setTab('path');
     store.tool = 'curve';
+  }
+
+  /** Truchet : le canal Forme est-il piloté (il impose alors l'orientation) ? */
+  const morphDriven = $derived(p.controllers.some((c) => c.morph));
+  /** Truchet : orienter les tuiles par une image (onglet Forme, import). */
+  function orientByImage() {
+    store.setTab('morph');
+    pickImage();
   }
 
   /** Nervures : poser une racine (outil Point dans l'onglet Racines). */
@@ -677,6 +685,31 @@
         <span class="val tabular">{l.seed}</span>
         <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
       </Field>
+    {:else if l.mode === 'truchet'}
+      <p class="sub" use:tip={t('layout.truchet.tileHint')}>{t('layout.truchet.tile')}</p>
+      <Segmented
+        label={t('layout.truchet.tile')}
+        value={l.tile}
+        options={[
+          { id: 'arcs', label: t('layout.truchet.arcs'), hint: t('layout.truchet.arcsHint') },
+          { id: 'diagonals', label: t('layout.truchet.diagonals'), hint: t('layout.truchet.diagonalsHint') },
+        ]}
+        onchange={(v: TruchetTile) => setL('tile', v)}
+      />
+      <NumField label={t('layout.truchet.side')} hint={t('layout.truchet.sideHint')} field="layout.side" min={0} value={l.side} onchange={(v) => setL('side', v)} />
+      <NumField label={t('layout.truchet.width')} hint={t('layout.truchet.widthHint')} field="layout.width" min={0} value={l.width} onchange={(v) => setL('width', v)} />
+      <NumField label={t('layout.truchet.bridge')} hint={t('layout.truchet.bridgeHint')} field="layout.bridge" min={0} value={l.bridge} onchange={(v) => setL('bridge', v)} />
+      {#if morphDriven}
+        <p class="note">{t('layout.truchet.driven')}</p>
+      {:else}
+        <NumField label={t('layout.truchet.proportion')} hint={t('layout.truchet.proportionHint')} kind="percent" decimals={0} step={5} field="layout.proportion" min={0} max={1} value={l.proportion} onchange={(v) => setL('proportion', v)} />
+        <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
+          <span class="val tabular">{l.seed}</span>
+          <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+        </Field>
+        <button class="btn" type="button" use:tip={t('layout.truchet.byImageHint')} onclick={orientByImage}><Image size={14} /> {t('layout.truchet.byImage')}</button>
+      {/if}
+      <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
     {/if}
     {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'path' || l.mode === 'fibonacci'}
       <label class="check" use:tip={t(l.mode === 'fibonacci' ? 'layout.orientRadialHint' : 'layout.orientHint')}>
@@ -684,7 +717,7 @@
         {t(l.mode === 'fibonacci' ? 'layout.orientRadial' : 'layout.orient')}
       </label>
     {/if}
-    {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'fibonacci' || l.mode === 'cross_hatch' || l.mode === 'mesh' || l.mode === 'polar'}
+    {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'fibonacci' || l.mode === 'cross_hatch' || l.mode === 'mesh' || l.mode === 'polar' || l.mode === 'truchet'}
       <Disclosure id="layout.advanced" label={t('layout.advanced')}>
         <NumField label={t('layout.offsetX')} hint={t('layout.offsetHint')} field="layout.offset_x" value={l.offset_x} onchange={(v) => setL('offset_x', v)} />
         <NumField label={t('layout.offsetY')} field="layout.offset_y" value={l.offset_y} onchange={(v) => setL('offset_y', v)} />
@@ -694,7 +727,7 @@
 
   <Section id="shape" title={t('shape.title')} step={3}>
     {#if shapesHoles(l)}
-      <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : l.mode === 'mesh' ? 'shape.byMesh' : l.mode === 'turing' ? 'shape.byTuring' : l.mode === 'veins' ? 'shape.byVeins' : 'shape.byFlow')}</p>
+      <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : l.mode === 'mesh' ? 'shape.byMesh' : l.mode === 'turing' ? 'shape.byTuring' : l.mode === 'veins' ? 'shape.byVeins' : l.mode === 'truchet' ? 'shape.byTruchet' : 'shape.byFlow')}</p>
     {:else}
     <div class="shapes" role="radiogroup" aria-label={t('shape.type')}>
       {#each SHAPES as s (s)}

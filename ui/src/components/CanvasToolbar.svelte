@@ -2,7 +2,15 @@
   // Barre d'outils du canevas : outils (sélection, main, point, ligne,
   // courbe, image, bruit, règle), onglet affiché (canaux Taille, Espacement, Angle,
   // et tracés du Chemin), annuler / rétablir, zoom et cadrage.
-  import { Hand, Maximize, MousePointer2, Redo2, Slash, Undo2, ZoomIn, ZoomOut, Crosshair, Spline, Image, Ruler, WavesHorizontal } from '@lucide/svelte';
+  //
+  // Barre étroite (canevas réduit par les panneaux, vers 1100 px de large) :
+  // rien ne passe sous l'inspecteur. La barre se compacte par paliers selon
+  // la place mesurée : 1. le zoom garde son pourcentage et le cadrage (−/+ :
+  // molette) ; 2. image, bruit et règle passent dans un menu « Plus
+  // d'outils » ; 3. les onglets deviennent un menu à l'onglet actif.
+  // Raccourcis inchangés.
+  import { Check, ChevronDown, Ellipsis, Hand, Maximize, MousePointer2, Redo2, Slash, Undo2, ZoomIn, ZoomOut, Crosshair, Spline, Image, Ruler, WavesHorizontal } from '@lucide/svelte';
+  import Popover from './Popover.svelte';
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
@@ -30,10 +38,33 @@
   const KEYS: Record<Tab, string> = { size: '1', spacing: '2', angle: '3', path: '4', plate: '5', morph: '6' };
   /** Onglet des éléments de la disposition : tracés du Chemin, racines des Nervures. */
   const tabName = (tab: Tab) => (tab === 'path' && store.p.layout.mode === 'veins' ? 'roots' : tab);
+  const tabTip = (tab: Tab) =>
+    `${tab === 'spacing' && pitchLinked(store.p.layout) ? t('channels.spacingLinkedTab') : t(`channels.hint.${tabName(tab)}`)} (${KEYS[tab]})`;
+
+  // Place mesurée : largeur de la barre, largeur naturelle des onglets
+  // (copie invisible), du menu d'onglets. Le reste suit les dimensions du
+  // design system : marges 2 × 8, six écarts de 8, deux séparateurs,
+  // annuler / rétablir 62, outils 8 × 30 + 7 × 2 (6 × 30 + 5 × 2 avec le
+  // menu), zoom 3 × 30 + 48 + 3 × 2 (48 + 30 + 2 réduit).
+  let barW = $state(0);
+  let tabsW = $state(0);
+  const FIXED = 16 + 48 + 2 + 62;
+  const W_TOOLS = 254;
+  const W_TOOLS_SHORT = 190;
+  const W_ZOOM = 144;
+  const W_ZOOM_SHORT = 80;
+  /** 0 : tout ; 1 : zoom réduit ; 2 : outils secondaires en menu ; 3 : onglets en menu aussi. */
+  const level = $derived.by(() => {
+    if (barW === 0) return 0;
+    if (barW >= FIXED + W_TOOLS + W_ZOOM + tabsW) return 0;
+    if (barW >= FIXED + W_TOOLS + W_ZOOM_SHORT + tabsW) return 1;
+    if (barW >= FIXED + W_TOOLS_SHORT + W_ZOOM_SHORT + tabsW) return 2;
+    return 3;
+  });
 
 </script>
 
-<div class="bar" role="toolbar" aria-label={t('canvas.toolbar')}>
+<div class="bar" role="toolbar" aria-label={t('canvas.toolbar')} bind:clientWidth={barW}>
   <div class="group" role="radiogroup" aria-label={t('canvas.tool')}>
     {#each TOOLS as tl (tl.id)}
       {@const Icon = tl.icon}
@@ -48,6 +79,7 @@
         onclick={() => (store.tool = tl.id)}><Icon size={16} /></button
       >
     {/each}
+    {#if level < 2}
     <button
       type="button"
       class="tool"
@@ -74,10 +106,40 @@
       use:tip={`${t('canvas.tools.ruler')} (R)\n${t('canvas.toolHints.ruler')}`}
       onclick={() => (store.tool = 'ruler')}><Ruler size={16} /></button
     >
+    {:else}
+      <Popover label={t('canvas.moreTools')} width={220}>
+        {#snippet trigger({ open, toggle })}
+          <button
+            type="button"
+            class="tool"
+            class:on={store.tool === 'ruler' || open}
+            aria-label={t('canvas.moreTools')}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            use:tip={t('canvas.moreTools')}
+            onclick={toggle}><Ellipsis size={16} /></button
+          >
+        {/snippet}
+        {#snippet content({ close })}
+          <div role="menu" aria-label={t('canvas.moreTools')}>
+            <button type="button" role="menuitem" class="mrow" disabled={!store.channel} onclick={() => { close(); pickImage(); }}>
+              <Image size={14} /><span class="mname">{t('canvas.tools.image')}</span><kbd>I</kbd>
+            </button>
+            <button type="button" role="menuitem" class="mrow" disabled={!store.channel} onclick={() => { close(); store.addNoise(); }}>
+              <WavesHorizontal size={14} /><span class="mname">{t('canvas.tools.noise')}</span><kbd>N</kbd>
+            </button>
+            <button type="button" role="menuitemradio" aria-checked={store.tool === 'ruler'} class="mrow" class:selected={store.tool === 'ruler'} onclick={() => { close(); store.tool = 'ruler'; }}>
+              <Ruler size={14} /><span class="mname">{t('canvas.tools.ruler')}</span><kbd>R</kbd>
+            </button>
+          </div>
+        {/snippet}
+      </Popover>
+    {/if}
   </div>
 
   <span class="sep"></span>
 
+  {#if level < 3}
   <div class="channels" role="tablist" aria-label={t('canvas.channel')}>
     {#each store.tabs as tab (tab)}
       <button
@@ -86,9 +148,63 @@
         aria-selected={store.tab === tab}
         class:on={store.tab === tab}
         class:inactive={tab === 'spacing' && pitchLinked(store.p.layout)}
-        use:tip={`${tab === 'spacing' && pitchLinked(store.p.layout) ? t('channels.spacingLinkedTab') : t(`channels.hint.${tabName(tab)}`)} (${KEYS[tab]})`}
+        use:tip={tabTip(tab)}
         onclick={() => store.setTab(tab)}
       >
+        {t(`channels.${tabName(tab)}`)}
+        {#if count(tab)}<span class="count tabular">{count(tab)}</span>{/if}
+      </button>
+    {/each}
+  </div>
+  {:else}
+  <div class="channels picker">
+    <Popover label={t('canvas.channel')} width={240}>
+      {#snippet trigger({ open, toggle })}
+        <button
+          type="button"
+          class="on"
+          class:inactive={store.tab === 'spacing' && pitchLinked(store.p.layout)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={`${t('canvas.channel')} : ${t(`channels.${tabName(store.tab)}`)}`}
+          use:tip={tabTip(store.tab)}
+          onclick={toggle}
+        >
+          <span class="pname">{t(`channels.${tabName(store.tab)}`)}</span>
+          {#if count(store.tab)}<span class="count tabular">{count(store.tab)}</span>{/if}
+          <ChevronDown size={13} />
+        </button>
+      {/snippet}
+      {#snippet content({ close })}
+        <div role="menu" aria-label={t('canvas.channel')}>
+          {#each store.tabs as tab (tab)}
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={store.tab === tab}
+              class="mrow"
+              class:selected={store.tab === tab}
+              class:inactive={tab === 'spacing' && pitchLinked(store.p.layout)}
+              onclick={() => {
+                close();
+                store.setTab(tab);
+              }}
+            >
+              <span class="mname">{t(`channels.${tabName(tab)}`)}</span>
+              {#if count(tab)}<span class="count tabular">{count(tab)}</span>{/if}
+              <kbd>{KEYS[tab]}</kbd>
+              <span class="mcheck">{#if store.tab === tab}<Check size={14} />{/if}</span>
+            </button>
+          {/each}
+        </div>
+      {/snippet}
+    </Popover>
+  </div>
+  {/if}
+  <!-- Largeur naturelle des onglets, pour choisir le palier. -->
+  <div class="channels measure" aria-hidden="true" inert bind:offsetWidth={tabsW}>
+    {#each store.tabs as tab (tab)}
+      <button type="button" tabindex="-1">
         {t(`channels.${tabName(tab)}`)}
         {#if count(tab)}<span class="count tabular">{count(tab)}</span>{/if}
       </button>
@@ -103,15 +219,20 @@
   </div>
   <span class="sep"></span>
   <div class="group">
-    <button type="button" class="tool" aria-label={t('canvas.zoomOut')} use:tip={t('canvas.zoomOut')} onclick={() => store.zoomBy(1 / 1.25)}><ZoomOut size={16} /></button>
+    {#if level === 0}
+      <button type="button" class="tool" aria-label={t('canvas.zoomOut')} use:tip={t('canvas.zoomOut')} onclick={() => store.zoomBy(1 / 1.25)}><ZoomOut size={16} /></button>
+    {/if}
     <span class="zoom tabular" use:tip={t('canvas.zoomHint')}>{pct(zoomPct)}</span>
-    <button type="button" class="tool" aria-label={t('canvas.zoomIn')} use:tip={t('canvas.zoomIn')} onclick={() => store.zoomBy(1.25)}><ZoomIn size={16} /></button>
+    {#if level === 0}
+      <button type="button" class="tool" aria-label={t('canvas.zoomIn')} use:tip={t('canvas.zoomIn')} onclick={() => store.zoomBy(1.25)}><ZoomIn size={16} /></button>
+    {/if}
     <button type="button" class="tool" aria-label={t('canvas.fit')} use:tip={`${t('canvas.fit')} (F)`} onclick={() => store.fit()}><Maximize size={16} /></button>
   </div>
 </div>
 
 <style>
   .bar {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--s2);
@@ -201,6 +322,88 @@
   .channels button.inactive,
   .channels button.inactive.on {
     color: var(--text-disabled);
+  }
+
+  /* Copie hors flux qui mesure la largeur naturelle des onglets. */
+  .channels.measure {
+    position: absolute;
+    left: 0;
+    top: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* Onglets en menu : l'onglet actif, souligné, ouvre la liste. */
+  .channels.picker :global(.pop) {
+    display: flex;
+    height: 100%;
+  }
+
+  .channels.picker button {
+    max-width: 160px;
+  }
+
+  .pname {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mrow {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    width: 100%;
+    height: 28px;
+    padding: 0 var(--s2);
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--text-secondary);
+    font-size: var(--fs-md);
+    text-align: left;
+  }
+
+  .mrow:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .mrow.selected {
+    background: var(--bg-selected);
+    color: var(--text-primary);
+  }
+
+  .mrow.inactive {
+    color: var(--text-disabled);
+  }
+
+  .mrow:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .mname {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .mcheck {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    color: var(--accent-text);
+  }
+
+  kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--bg-control);
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    font-family: inherit;
   }
 
   .count {

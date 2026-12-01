@@ -40,6 +40,7 @@ pub mod shape;
 pub mod solid;
 pub mod solve;
 pub mod templates;
+pub mod truchet;
 pub mod turing;
 pub mod validate;
 pub mod veins;

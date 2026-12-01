@@ -40,7 +40,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Labyrinthes, empreintes et bandes par réaction-diffusion, orientés et mis à l'échelle localement par les contrôleurs.
 12. **[R-022 Disposition Nervures de feuille](roadmap/items/R-022-disposition-nervures-de-feuille.md)** · En cours · jalon v1.2
    Fentes ramifiées et effilées qui poussent depuis des racines, sans îlot par construction.
-13. **[R-023 Disposition Truchet](roadmap/items/R-023-disposition-truchet.md)** · Spécifiée · jalon v1.2
+13. **[R-023 Disposition Truchet](roadmap/items/R-023-disposition-truchet.md)** · En cours · jalon v1.2
    Labyrinthe de fentes en quarts de cercle orientés au hasard ou par une image, interrompus par des ponts pour éviter les îlots.
 14. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · Spécifiée · jalon v1.2
    Rangées de perforations parallèles au contour de la zone utile, y compris un contour libre importé.

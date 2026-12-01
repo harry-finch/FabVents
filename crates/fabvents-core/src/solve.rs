@@ -67,6 +67,7 @@ pub fn get(p: &Project, param: SolveParam) -> Option<f64> {
             Layout::Grid(g) => Some(g.pitch_x),
             Layout::CrossHatch(c) => Some(c.step),
             Layout::Mesh(m) => Some(m.pitch),
+            Layout::Truchet(t) => Some(t.side),
             l => l.base_spacing(),
         },
     }
@@ -125,6 +126,7 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
             Layout::Mesh(l) => l.rib = v,
             Layout::Flow(l) => l.width = v,
             Layout::Turing(l) => l.open = v,
+            Layout::Truchet(l) => l.width = v,
             Layout::Veins(l) => {
                 // Largeurs au tronc et aux pointes dans la même proportion.
                 if l.trunk > 0.0 {
@@ -183,6 +185,7 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
             Layout::Polar(l) => l.pitch = v,
             Layout::Turing(l) => l.scale = v,
             Layout::Veins(l) => l.spacing = v,
+            Layout::Truchet(l) => l.side = v,
             Layout::Script(_) => {}
         },
     }

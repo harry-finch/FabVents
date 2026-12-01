@@ -2,10 +2,10 @@
 id: R-023
 titre: "Disposition Truchet"
 resume: "Labyrinthe de fentes en quarts de cercle orientés au hasard ou par une image, interrompus par des ponts pour éviter les îlots."
-statut: specifiee
+statut: en-cours
 jalon: v1.2
 cree: 2026-11-30
-maj: 2026-11-30
+maj: 2026-12-01
 livree:
 ---
 ## But

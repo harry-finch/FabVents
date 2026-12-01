@@ -13,8 +13,8 @@
 //! fluides, formes dessinées, disposition scriptée) ; 6 (v1.1, contrôleur
 //! Bruit, dispersion des formes, dispositions Maillage et Rayons, six
 //! formes de plus, pas lié à la taille ; v1.2 : dispositions Labyrinthe de
-//! Turing et Nervures, sans changement de version). Les versions précédentes se lisent
-//! telles quelles.
+//! Turing, Nervures et Truchet, sans changement de version). Les versions
+//! précédentes se lisent telles quelles.
 
 use crate::geom::Vec2;
 use serde::{Deserialize, Serialize};
@@ -275,6 +275,7 @@ pub enum Layout {
     Polar(Polar),
     Turing(Turing),
     Veins(Veins),
+    Truchet(Truchet),
 }
 
 impl Layout {
@@ -297,7 +298,8 @@ impl Layout {
             | Layout::Script(_)
             | Layout::Mesh(_)
             | Layout::Turing(_)
-            | Layout::Veins(_) => None,
+            | Layout::Veins(_)
+            | Layout::Truchet(_) => None,
         }
     }
 
@@ -316,7 +318,8 @@ impl Layout {
             | Layout::Script(_)
             | Layout::Mesh(_)
             | Layout::Turing(_)
-            | Layout::Veins(_) => None,
+            | Layout::Veins(_)
+            | Layout::Truchet(_) => None,
         }
     }
 
@@ -340,15 +343,16 @@ impl Layout {
             Layout::Polar(l) => Some(l.pitch),
             Layout::Turing(l) => Some(l.scale),
             Layout::Veins(l) => Some(l.spacing),
-            Layout::Script(_) | Layout::Mesh(_) => None,
+            Layout::Script(_) | Layout::Mesh(_) | Layout::Truchet(_) => None,
         }
     }
 
     /// La disposition donne-t-elle elle-même la forme des perforations
     /// (cellules de Voronoï ou du maillage, rubans des lignes fluides,
-    /// contours du labyrinthe de Turing, arborescences des nervures) ? Le
-    /// canal Taille y règle alors la nervure, la largeur du ruban ou des
-    /// branches, ou le taux d'ouverture local.
+    /// contours du labyrinthe de Turing, arborescences des nervures, fentes
+    /// des tuiles de Truchet) ? Le canal Taille y règle alors la nervure, la
+    /// largeur du ruban, des branches ou des fentes, ou le taux d'ouverture
+    /// local.
     pub fn shapes_holes(&self) -> bool {
         matches!(
             self,
@@ -357,12 +361,14 @@ impl Layout {
                 | Layout::Mesh(_)
                 | Layout::Turing(_)
                 | Layout::Veins(_)
+                | Layout::Truchet(_)
         )
     }
 
     /// Valeur de base du canal Taille : nervure (Voronoï, maillage), largeur
     /// du ruban (lignes fluides), taux d'ouverture en % (labyrinthe de
-    /// Turing), largeur au tronc (nervures), sinon taille de la forme.
+    /// Turing), largeur au tronc (nervures), largeur des fentes (Truchet),
+    /// sinon taille de la forme.
     pub fn base_size(&self, shape: &Shape) -> f64 {
         match self {
             Layout::Voronoi(l) => l.rib,
@@ -370,6 +376,7 @@ impl Layout {
             Layout::Flow(l) => l.width,
             Layout::Turing(l) => l.open,
             Layout::Veins(l) => l.trunk,
+            Layout::Truchet(l) => l.width,
             _ => shape.size,
         }
     }
@@ -1036,6 +1043,61 @@ impl Default for Veins {
             angle: 90.0,
             bias: 0.2,
             seed: 1,
+        }
+    }
+}
+
+/// Tuile de Truchet : deux quarts de cercle ou une diagonale.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TruchetTile {
+    /// Deux quarts de cercle centrés sur deux coins opposés (classique).
+    #[default]
+    Arcs,
+    /// Une fente droite le long d'une diagonale.
+    Diagonals,
+}
+
+/// Tuiles de Truchet (R-023) : réseau de tuiles carrées, chacune porte deux
+/// fentes en quart de cercle (ou une fente diagonale) dans l'une de ses deux
+/// orientations. Orientation A : arcs centrés sur les coins bas gauche et
+/// haut droit (diagonale de haut gauche à bas droit) ; orientation B : la
+/// tuile tournée d'un quart de tour. Chaque fente s'arrête à `bridge / 2`
+/// du bord de sa tuile : deux fentes de tuiles voisines restent séparées
+/// d'au moins `bridge`, sans boucle fermée, donc sans îlot (ADR-0017).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Truchet {
+    pub tile: TruchetTile,
+    /// Côté d'une tuile (mm).
+    pub side: f64,
+    /// Largeur des fentes (mm), base du canal Taille.
+    pub width: f64,
+    /// Pont (mm) : écart laissé entre les fentes de deux tuiles voisines,
+    /// la moitié de chaque côté du bord commun.
+    pub bridge: f64,
+    /// Part des tuiles dans l'orientation B (0 à 1), tirées au hasard selon
+    /// la graine ; sans effet quand le canal Forme est piloté.
+    pub proportion: f64,
+    pub seed: u64,
+    /// Rotation du réseau (degrés).
+    pub angle: f64,
+    pub offset_x: f64,
+    pub offset_y: f64,
+}
+
+impl Default for Truchet {
+    fn default() -> Self {
+        Self {
+            tile: TruchetTile::Arcs,
+            side: 12.0,
+            width: 2.0,
+            bridge: 1.5,
+            proportion: 0.5,
+            seed: 1,
+            angle: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
         }
     }
 }
