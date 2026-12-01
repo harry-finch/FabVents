@@ -2,7 +2,7 @@
 id: R-032
 titre: "Aperçu en situation sur photo"
 resume: "Poser la plaque en perspective sur la photo d'un mur ou d'un meuble, avec la matière, le fond ou un rétroéclairage, et exporter l'image."
-statut: en-cours
+statut: a-tester
 jalon: v1.3
 cree: 2026-11-30
 maj: 2026-12-01

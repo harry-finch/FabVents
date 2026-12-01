@@ -44,15 +44,15 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Labyrinthe de fentes en quarts de cercle orientés au hasard ou par une image, interrompus par des ponts pour éviter les îlots.
 14. **[R-024 Disposition Le long du contour](roadmap/items/R-024-disposition-le-long-du-contour.md)** · À tester · jalon v1.2
    Rangées de perforations parallèles au contour de la zone utile, y compris un contour libre importé.
-15. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · En cours · jalon v1.3
+15. **[R-025 Lignes fluides : turbulence, ondulation, tourbillon](roadmap/items/R-025-lignes-fluides-turbulence-ondulation-tourbillon.md)** · À tester · jalon v1.3
    Turbulence, ondulation et direction autour d'un centre pour les lignes fluides, avec un semis qui comble les zones vides.
-16. **[R-026 Voronoï étiré](roadmap/items/R-026-voronoi-etire.md)** · En cours · jalon v1.3
+16. **[R-026 Voronoï étiré](roadmap/items/R-026-voronoi-etire.md)** · À tester · jalon v1.3
    Cellules de Voronoï allongées dans une direction (bois, écorce), nervure exacte conservée.
-17. **[R-027 Image : gamma, seuil, niveaux et contours](roadmap/items/R-027-image-gamma-seuil-niveaux-et-contours.md)** · En cours · jalon v1.3
+17. **[R-027 Image : gamma, seuil, niveaux et contours](roadmap/items/R-027-image-gamma-seuil-niveaux-et-contours.md)** · À tester · jalon v1.3
    Réglages de l'image pour des logos lisibles, et mode Contours où la force des bords pilote un canal.
-18. **[R-032 Aperçu en situation sur photo](roadmap/items/R-032-apercu-en-situation-sur-photo.md)** · En cours · jalon v1.3
+18. **[R-032 Aperçu en situation sur photo](roadmap/items/R-032-apercu-en-situation-sur-photo.md)** · À tester · jalon v1.3
    Poser la plaque en perspective sur la photo d'un mur ou d'un meuble, avec la matière, le fond ou un rétroéclairage, et exporter l'image.
-19. **[R-028 Galerie de motifs intégrée](roadmap/items/R-028-galerie-de-motifs-integree.md)** · En cours · jalon v1.3
+19. **[R-028 Galerie de motifs intégrée](roadmap/items/R-028-galerie-de-motifs-integree.md)** · À tester · jalon v1.3
    Une douzaine de motifs prêts à l'emploi dans le menu Fichier, adaptés à la plaque en cours, aussi dans la CLI et le MCP.
 20. **[R-033 Couche de gravure (traits guillochés)](roadmap/items/R-033-couche-de-gravure-traits-guilloches.md)** · Spécifiée · jalon v1.4
    Nouvelle couche de traits gravés sur la plaque, avec masque en cadran, évitement des perforations, exports DXF / SVG / PNG ordonnés et temps de gravure estimé ; premier générateur : Vagues.
@@ -96,6 +96,12 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 - [ ] [A-028](roadmap/actions/A-028-decouper-une-plaque-en-nervures-et-verifier-sa.md) Découper une plaque en nervures et vérifier sa rigidité. (tester, R-022)
 - [ ] [A-029](roadmap/actions/A-029-composer-un-truchet-aleatoire-et-un-truchet.md) Composer un Truchet aléatoire et un Truchet piloté par une image, et juger le rendu. (tester, R-023)
 - [ ] [A-030](roadmap/actions/A-030-importer-un-contour-libre-et-le-remplir-le-long.md) Importer un contour libre et le remplir le long du contour, puis juger le rendu. (tester, R-024)
+- [ ] [A-031](roadmap/actions/A-031-essayer-les-trois-prereglages-et-juger-leur.md) Essayer les trois préréglages et juger leur rendu. (tester, R-025)
+- [ ] [A-032](roadmap/actions/A-032-composer-un-voronoi-etire-facon-bois-et-juger-le.md) Composer un Voronoï étiré façon bois et juger le rendu. (tester, R-026)
+- [ ] [A-033](roadmap/actions/A-033-importer-un-logo-de-l-utilisateur-l-accentuer.md) Importer un logo de l'utilisateur, l'accentuer par le mode Contours et juger la lisibilité. (tester, R-027)
+- [ ] [A-034](roadmap/actions/A-034-poser-un-claustra-sur-une-photo-de-mur-de-chez.md) Poser un claustra sur une photo de mur de chez vous et juger le réalisme du rendu. (tester, R-032)
+- [ ] [A-035](roadmap/actions/A-035-essayer-le-retroeclairage-sur-un-caisson-et.md) Essayer le rétroéclairage sur un caisson et juger le rendu. (tester, R-032)
+- [ ] [A-036](roadmap/actions/A-036-parcourir-la-galerie-et-dire-quels-motifs-garder.md) Parcourir la galerie et dire quels motifs garder, retoucher ou ajouter. (valider, R-028)
 
 ## Livré
 

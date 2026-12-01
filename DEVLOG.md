@@ -180,3 +180,16 @@ Feuille de route étendue de R-015 à R-037 après l'examen de HoleSnap, MuralDX
 **Vérification.** 299 tests ; FreeCAD relit les STEP des quatre dispositions ; empreintes identiques natif / wasm ; temps mesurés dans Chrome sans fenêtre : Turing 0,4 à 0,6 s (200 × 150, échelle 4), nervures 16 à 70 ms, contour de 5 000 sommets 1,1 s. Captures des quatre dispositions à 1440 et 1100 px.
 
 **Limites.** STEP du labyrinthe lourds (contours facettisés) ; pas de solveur pour les nervures ; le côté de tuile du Truchet ne permet d'approcher le taux visé que par paliers.
+
+## 2026-12-01 — v1.3 : raffinements et galerie
+
+**Choix.**
+- Lignes fluides : les règles v1.3 (nervure garantie entre rubans, pas de ligne refermée en anneau) s'appliquent dès qu'un réglage v1.3 est présent ; un ancien projet garde le semis et le code d'origine. Trigonométrie polynomiale (`cos_sin_deg`, `atan2_deg`) : la première version avec `sin` / `atan2` de la bibliothèque différait entre natif et wasm sur un projet (ADR-0009).
+- Voronoï étiré : cellules calculées dans l'espace comprimé puis ramenées ; nervure et congé appliqués sur la plaque ; la taille de cellule reste celle d'une cellule ronde de même aire.
+- Image : niveaux → gamma → seuil, puis inversion, contraste, tout ou rien ; contours par Sobel après flou, normalisés au maximum, élargis par chanfrein (ADR-0006). La case « Seuil » de l'image devient « Tout ou rien ».
+- Aperçu en situation : interface seulement ; homographie (Hartley), contours exacts projetés, cercles en ellipses tangentes sous 0,2 px d'écart ; photo réduite à 2 560 px pour l'affichage, pleine résolution à l'export ; IndexedDB (ADR-0019). Premier outillage de tests TypeScript (`npm test`).
+- Galerie : facteur d'échelle amorti (racine quatrième du rapport des aires) et nervures fixes, plutôt que la règle des préréglages qui affinait trop les petites plaques (ADR-0020).
+
+**Vérification.** 335 tests Rust, 10 tests TypeScript ; empreintes natif / wasm identiques ; FreeCAD sur les STEP du Voronoï étiré et du tourbillon ; tous les motifs de la galerie sains sur 200 × 150 et sur un disque de 120 mm ; vignettes en 0,83 s à froid ; aperçu en situation fluide (16,7 ms par image en déplaçant un coin) ; captures à 1440 et 1100 px.
+
+**Limites.** Contours d'image normalisés au maximum global (un pixel isolé affaiblit les autres) ; labyrinthe de la galerie avec îlots signalés ; aperçu en situation non mesuré dans le WebView de l'application de bureau.
