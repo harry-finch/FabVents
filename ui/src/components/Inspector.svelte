@@ -87,9 +87,10 @@
         if (l.mode === 'voronoi' || l.mode === 'mesh') l.rib = v;
         else if (l.mode === 'flow') l.width = v;
         else if (l.mode === 'turing') l.open = v;
+        else if (l.mode === 'veins') l.trunk = v;
         else q.shape.size = v;
       } else if (ch === 'angle') {
-        if (l.mode === 'flow' || l.mode === 'turing') l.angle = v;
+        if (l.mode === 'flow' || l.mode === 'turing' || l.mode === 'veins') l.angle = v;
         else q.shape.rotation = v;
       } else if (l.mode === 'polar') l.pitch = v;
       else if (l.mode === 'turing') l.scale = v;
@@ -105,7 +106,8 @@
 <aside class="panel" aria-label={t('panel.inspector')}>
   {#if key && geom}
     {@const g = geom}
-    <Section id="item" title={key.kind === 'path' ? t('ctrl.pathTitle') : key.kind === 'feature' ? t('features.title') : t('ctrl.title')}>
+    {@const root = key.kind === 'path' && store.p.layout.mode === 'veins'}
+    <Section id="item" title={root ? t('ctrl.rootTitle') : key.kind === 'path' ? t('ctrl.pathTitle') : key.kind === 'feature' ? t('features.title') : t('ctrl.title')}>
       {#snippet actions()}
         <button class="btn quiet icon" type="button" aria-label={t('ctrl.duplicate')} use:tip={t('ctrl.duplicate')} onclick={() => store.duplicateSelected()}><Copy size={14} /></button>
         <button class="btn quiet icon" type="button" aria-label={t('ctrl.delete')} use:tip={`${t('ctrl.delete')} (⌫)`} onclick={() => store.removeSelected()}><Trash2 size={14} /></button>
@@ -113,7 +115,9 @@
       <div class="kind">
         <GeometryIcon type={g.type} />
         <span
-          >{key.kind === 'path'
+          >{root
+            ? t('ctrl.rootName', { n: key.index + 1 })
+            : key.kind === 'path'
             ? t('ctrl.pathName', { n: key.index + 1 })
             : key.kind === 'feature'
               ? `${feat?.cut ? t('features.hole') : t('features.reserved')} ${key.id}`
@@ -578,6 +582,24 @@
         <button class="btn" type="button" onclick={() => addAtCenter('rect')}><Square size={14} /> {t('features.addRect')}</button>
       </div>
     </Section>
+  {:else if store.tab === 'path' && store.p.layout.mode === 'veins'}
+    <Section id="roots" title={t('channels.roots')}>
+      {#if store.items.length}
+        <ul class="list">
+          {#each store.items as it, n (n)}
+            <li>
+              <button type="button" class="row" onclick={() => store.select(it.key)}>
+                <GeometryIcon type="point" size={13} />
+                <span class="rname">{t('ctrl.rootName', { n: n + 1 })}</span>
+                <span class="rval tabular">{it.geometry.type === 'point' ? `${fmtLen(it.geometry.at.x, store.units, 1)} · ${fmtLen(it.geometry.at.y, store.units, 1)}` : ''}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="muted">{t('canvas.empty.roots')}</p>
+      {/if}
+    </Section>
   {:else if store.tab === 'path'}
     <Section id="paths" title={t('channels.path')}>
       {#if store.items.length}
@@ -681,6 +703,9 @@
             {:else if store.p.layout.mode === 'turing'}
               <!-- Labyrinthe : le solveur corrige le taux visé, l'échelle ne règle pas le taux. -->
               <p class="muted">{t('solve.turingNote')}</p>
+            {:else if store.p.layout.mode === 'veins'}
+              <!-- Nervures : pas de solveur (chaque essai refait la croissance). -->
+              <p class="muted">{t('solve.veinsNote')}</p>
             {:else}
               <p class="sub">{t('solve.vary')}</p>
               <Segmented
@@ -699,7 +724,7 @@
             <button
               class="btn primary"
               type="button"
-              disabled={solving}
+              disabled={solving || store.p.layout.mode === 'veins'}
               onclick={async () => {
                 solving = true;
                 await store.solveOpenRatio(solveTarget * 100, link === 'proportional' ? 'spacing' : store.p.layout.mode === 'turing' ? 'size' : solveParam);

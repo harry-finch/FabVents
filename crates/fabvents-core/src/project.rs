@@ -12,8 +12,8 @@
 //! découpe au contour) ; 4 et 5 (v0.4 à v1.0, fabrication, Voronoï, lignes
 //! fluides, formes dessinées, disposition scriptée) ; 6 (v1.1, contrôleur
 //! Bruit, dispersion des formes, dispositions Maillage et Rayons, six
-//! formes de plus, pas lié à la taille ; v1.2 : disposition Labyrinthe de
-//! Turing, sans changement de version). Les versions précédentes se lisent
+//! formes de plus, pas lié à la taille ; v1.2 : dispositions Labyrinthe de
+//! Turing et Nervures, sans changement de version). Les versions précédentes se lisent
 //! telles quelles.
 
 use crate::geom::Vec2;
@@ -274,6 +274,7 @@ pub enum Layout {
     Mesh(Mesh),
     Polar(Polar),
     Turing(Turing),
+    Veins(Veins),
 }
 
 impl Layout {
@@ -295,7 +296,8 @@ impl Layout {
             | Layout::Flow(_)
             | Layout::Script(_)
             | Layout::Mesh(_)
-            | Layout::Turing(_) => None,
+            | Layout::Turing(_)
+            | Layout::Veins(_) => None,
         }
     }
 
@@ -313,7 +315,8 @@ impl Layout {
             | Layout::Flow(_)
             | Layout::Script(_)
             | Layout::Mesh(_)
-            | Layout::Turing(_) => None,
+            | Layout::Turing(_)
+            | Layout::Veins(_) => None,
         }
     }
 
@@ -336,30 +339,37 @@ impl Layout {
             Layout::Flow(l) => Some(l.spacing),
             Layout::Polar(l) => Some(l.pitch),
             Layout::Turing(l) => Some(l.scale),
+            Layout::Veins(l) => Some(l.spacing),
             Layout::Script(_) | Layout::Mesh(_) => None,
         }
     }
 
     /// La disposition donne-t-elle elle-même la forme des perforations
     /// (cellules de Voronoï ou du maillage, rubans des lignes fluides,
-    /// contours du labyrinthe de Turing) ? Le canal Taille y règle alors la
-    /// nervure, la largeur du ruban ou le taux d'ouverture local.
+    /// contours du labyrinthe de Turing, arborescences des nervures) ? Le
+    /// canal Taille y règle alors la nervure, la largeur du ruban ou des
+    /// branches, ou le taux d'ouverture local.
     pub fn shapes_holes(&self) -> bool {
         matches!(
             self,
-            Layout::Voronoi(_) | Layout::Flow(_) | Layout::Mesh(_) | Layout::Turing(_)
+            Layout::Voronoi(_)
+                | Layout::Flow(_)
+                | Layout::Mesh(_)
+                | Layout::Turing(_)
+                | Layout::Veins(_)
         )
     }
 
     /// Valeur de base du canal Taille : nervure (Voronoï, maillage), largeur
     /// du ruban (lignes fluides), taux d'ouverture en % (labyrinthe de
-    /// Turing), sinon taille de la forme.
+    /// Turing), largeur au tronc (nervures), sinon taille de la forme.
     pub fn base_size(&self, shape: &Shape) -> f64 {
         match self {
             Layout::Voronoi(l) => l.rib,
             Layout::Mesh(l) => l.rib,
             Layout::Flow(l) => l.width,
             Layout::Turing(l) => l.open,
+            Layout::Veins(l) => l.trunk,
             _ => shape.size,
         }
     }
@@ -965,6 +975,66 @@ impl Default for Turing {
             open: 40.0,
             smoothing: 0.3,
             angle: 0.0,
+            seed: 1,
+        }
+    }
+}
+
+/// Racines des nervures.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VeinRoots {
+    /// Points posés sur le canevas (`points`) ; sans point, une racine au
+    /// milieu du bas de la zone utile.
+    #[default]
+    Points,
+    /// Racines réparties le long du bas de la zone utile.
+    Bottom,
+}
+
+/// Nervures de feuille : arborescences calculées par colonisation de
+/// l'espace depuis des racines, tracées en fentes effilées ; une découpe
+/// par racine, sans îlot (ADR-0016).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Veins {
+    pub roots: VeinRoots,
+    /// Racines posées (mode `points`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<Vec2>,
+    /// Écart entre branches voisines (mm, d'axe à axe) : rayon des
+    /// attracteurs, base du canal Espacement.
+    pub spacing: f64,
+    /// Couverture (%, dans ]0, 100]) : part des attracteurs gardés.
+    pub coverage: f64,
+    /// Profondeur de ramification maximale (0 : branches sans ramification).
+    pub depth: u32,
+    /// Largeur au tronc (mm), base du canal Taille.
+    pub trunk: f64,
+    /// Largeur aux pointes (mm).
+    pub tip: f64,
+    /// Lissage des branches (0 à 1).
+    pub smoothing: f64,
+    /// Direction de croissance privilégiée (degrés), base du canal Angle.
+    pub angle: f64,
+    /// Force de la direction privilégiée (0 à 1).
+    pub bias: f64,
+    pub seed: u64,
+}
+
+impl Default for Veins {
+    fn default() -> Self {
+        Self {
+            roots: VeinRoots::Points,
+            points: Vec::new(),
+            spacing: 6.0,
+            coverage: 80.0,
+            depth: 6,
+            trunk: 3.5,
+            tip: 1.0,
+            smoothing: 0.5,
+            angle: 90.0,
+            bias: 0.2,
             seed: 1,
         }
     }
@@ -1771,6 +1841,30 @@ mod tests {
             let s = serde_json::to_string(&preset).unwrap();
             assert_eq!(s, format!("\"{name}\""));
         }
+    }
+
+    #[test]
+    fn veins_layout_roundtrips_with_defaults() {
+        let json = r#"{"format":"fabvents.project","version":6,"layout":{"mode":"veins","roots":"bottom","trunk":4}}"#;
+        let p = Project::from_json(json).unwrap();
+        let Layout::Veins(v) = &p.layout else {
+            panic!("{:?}", p.layout)
+        };
+        assert_eq!(v.roots, VeinRoots::Bottom);
+        assert_eq!(v.trunk, 4.0);
+        assert_eq!(v.tip, Veins::default().tip);
+        assert!(v.points.is_empty());
+        let out = p.to_json();
+        assert!(!out.contains("points"), "{out}");
+        assert_eq!(Project::from_json(&out).unwrap(), p);
+        let json = r#"{"format":"fabvents.project","version":6,"layout":{"mode":"veins","points":[{"x":10,"y":5}]}}"#;
+        let p = Project::from_json(json).unwrap();
+        let Layout::Veins(v) = &p.layout else {
+            unreachable!()
+        };
+        assert_eq!(v.roots, VeinRoots::Points);
+        assert_eq!(v.points, vec![Vec2::new(10.0, 5.0)]);
+        assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
     }
 
     #[test]

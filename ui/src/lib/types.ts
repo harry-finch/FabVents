@@ -289,6 +289,34 @@ export interface TuringLayout {
 /** Préréglages dont le canal Angle oriente les bandes. */
 export const turingOriented = (p: TuringPreset) => p === 'fingerprint' || p === 'stripes';
 
+export type VeinRoots = 'points' | 'bottom';
+
+/** Nervures de feuille : arborescences par colonisation de l'espace,
+ *  fentes effilées, une découpe par racine (ADR-0016). */
+export interface VeinsLayout {
+  mode: 'veins';
+  /** Racines posées (`points`, sans point : milieu du bas de la zone), ou bas de la zone utile. */
+  roots: VeinRoots;
+  points?: Vec2[];
+  /** Écart entre branches voisines, d'axe à axe (mm), base du canal Espacement. */
+  spacing: number;
+  /** Couverture (%, dans ]0, 100]) : part des attracteurs gardés. */
+  coverage: number;
+  /** Profondeur de ramification maximale (0 à 16). */
+  depth: number;
+  /** Largeur au tronc (mm), base du canal Taille. */
+  trunk: number;
+  /** Largeur aux pointes (mm). */
+  tip: number;
+  /** Lissage des branches (0 à 1). */
+  smoothing: number;
+  /** Direction de croissance privilégiée (degrés), base du canal Angle. */
+  angle: number;
+  /** Force de cette direction (0 à 1). */
+  bias: number;
+  seed: number;
+}
+
 /** Disposition scriptée : script Rhai, valeurs des curseurs qu'il déclare. */
 export interface ScriptLayout {
   mode: 'script';
@@ -319,22 +347,23 @@ export type Layout =
   | VoronoiLayout
   | FlowLayout
   | TuringLayout
+  | VeinsLayout
   | ScriptLayout;
 export type LayoutMode = Layout['mode'];
-export const LAYOUT_MODES: LayoutMode[] = ['grid', 'mesh', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path', 'voronoi', 'flow', 'turing', 'script'];
+export const LAYOUT_MODES: LayoutMode[] = ['grid', 'mesh', 'random', 'spiral', 'concentric', 'polar', 'fibonacci', 'cross_hatch', 'path', 'voronoi', 'flow', 'turing', 'veins', 'script'];
 
 /** La disposition donne-t-elle la forme des perforations (cellules, rubans, labyrinthe) ? */
-export const shapesHoles = (l: Layout) => l.mode === 'voronoi' || l.mode === 'flow' || l.mode === 'mesh' || l.mode === 'turing';
+export const shapesHoles = (l: Layout) => l.mode === 'voronoi' || l.mode === 'flow' || l.mode === 'mesh' || l.mode === 'turing' || l.mode === 'veins';
 
 /** Valeur de base du canal Taille : nervure, largeur de ruban, taux d'ouverture (%) ou taille de la forme. */
 export function baseSize(p: Project): number {
   const l = p.layout;
-  return l.mode === 'voronoi' || l.mode === 'mesh' ? l.rib : l.mode === 'flow' ? l.width : l.mode === 'turing' ? l.open : p.shape.size;
+  return l.mode === 'voronoi' || l.mode === 'mesh' ? l.rib : l.mode === 'flow' ? l.width : l.mode === 'turing' ? l.open : l.mode === 'veins' ? l.trunk : p.shape.size;
 }
 
 /** Champ du moteur qui porte la valeur de base du canal Taille. */
 export function baseSizeField(l: Layout): string {
-  return l.mode === 'voronoi' || l.mode === 'mesh' ? 'layout.rib' : l.mode === 'flow' ? 'layout.width' : l.mode === 'turing' ? 'layout.open' : 'shape.size';
+  return l.mode === 'voronoi' || l.mode === 'mesh' ? 'layout.rib' : l.mode === 'flow' ? 'layout.width' : l.mode === 'turing' ? 'layout.open' : l.mode === 'veins' ? 'layout.trunk' : 'shape.size';
 }
 
 /** Le canal Taille est-il un taux d'ouverture en % (labyrinthe de Turing) plutôt qu'une longueur ? */
@@ -346,12 +375,12 @@ export const followsAngle = (l: Layout) => l.mode !== 'mesh' && (l.mode !== 'tur
 
 /** Valeur de base du canal Angle : direction des lignes fluides ou des bandes, sinon rotation de la forme. */
 export function baseAngle(p: Project): number {
-  return p.layout.mode === 'flow' || p.layout.mode === 'turing' ? p.layout.angle : p.shape.rotation;
+  return p.layout.mode === 'flow' || p.layout.mode === 'turing' || p.layout.mode === 'veins' ? p.layout.angle : p.shape.rotation;
 }
 
 /** Champ du moteur qui porte la valeur de base du canal Angle. */
 export function baseAngleField(l: Layout): string {
-  return l.mode === 'flow' || l.mode === 'turing' ? 'layout.angle' : 'shape.rotation';
+  return l.mode === 'flow' || l.mode === 'turing' || l.mode === 'veins' ? 'layout.angle' : 'shape.rotation';
 }
 
 /** Dispositions qui posent des formes et ont un mode de pas. */

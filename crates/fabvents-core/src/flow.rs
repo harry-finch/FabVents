@@ -28,7 +28,7 @@ pub struct Bounds<'a> {
 
 impl Bounds<'_> {
     /// Un disque de rayon `r` centré en `p` tient-il dans la zone utile ?
-    fn free(&self, p: Vec2, r: f64) -> bool {
+    pub fn free(&self, p: Vec2, r: f64) -> bool {
         self.plate.sdf(p) <= -(self.margin + r)
             && self.zone.is_none_or(|z| z.sdf(p) <= -r)
             && self.keepouts.iter().all(|(k, c)| k.sdf(p) >= r + c)
@@ -131,8 +131,15 @@ pub fn streamlines(
 /// extrémités rondes ou plates, auto-intersections fondues, sommets alignés
 /// retirés (écart 0,005 mm). Sens trigonométrique.
 pub fn ribbon(line: &[Vec2], width: &dyn Fn(Vec2) -> f64, ends: FlowEnds) -> Option<Vec<Vec2>> {
+    let widths: Vec<f64> = line.iter().map(|&p| width(p)).collect();
+    ribbon_widths(line, &widths, ends)
+}
+
+/// Comme [`ribbon`], avec la largeur donnée en chaque sommet de la ligne
+/// (branches des nervures).
+pub fn ribbon_widths(line: &[Vec2], widths: &[f64], ends: FlowEnds) -> Option<Vec<Vec2>> {
     let n = line.len();
-    if n < 2 {
+    if n < 2 || widths.len() != n {
         return None;
     }
     let tangent = |i: usize| {
@@ -143,7 +150,7 @@ pub fn ribbon(line: &[Vec2], width: &dyn Fn(Vec2) -> f64, ends: FlowEnds) -> Opt
     let mut left = Vec::with_capacity(n);
     let mut right = Vec::with_capacity(n);
     for (i, &p) in line.iter().enumerate() {
-        let nrm = tangent(i).left() * (width(p) / 2.0);
+        let nrm = tangent(i).left() * (widths[i] / 2.0);
         left.push(p + nrm);
         right.push(p - nrm);
     }

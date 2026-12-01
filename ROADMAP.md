@@ -38,7 +38,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Le pas suit la taille des trous, en facteur ou avec une nervure constante, pour garder les proportions quand la taille change.
 11. **[R-021 Disposition Labyrinthe de Turing](roadmap/items/R-021-disposition-labyrinthe-de-turing.md)** · En cours · jalon v1.2
    Labyrinthes, empreintes et bandes par réaction-diffusion, orientés et mis à l'échelle localement par les contrôleurs.
-12. **[R-022 Disposition Nervures de feuille](roadmap/items/R-022-disposition-nervures-de-feuille.md)** · Spécifiée · jalon v1.2
+12. **[R-022 Disposition Nervures de feuille](roadmap/items/R-022-disposition-nervures-de-feuille.md)** · En cours · jalon v1.2
    Fentes ramifiées et effilées qui poussent depuis des racines, sans îlot par construction.
 13. **[R-023 Disposition Truchet](roadmap/items/R-023-disposition-truchet.md)** · Spécifiée · jalon v1.2
    Labyrinthe de fentes en quarts de cercle orientés au hasard ou par une image, interrompus par des ponts pour éviter les îlots.

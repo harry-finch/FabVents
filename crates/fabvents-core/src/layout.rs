@@ -211,6 +211,12 @@ pub fn layout_seeds(
                 t,
             ));
         }
+        Layout::Veins(v) => {
+            // Sans la fabrication : nervure minimale par défaut (le pipeline
+            // passe celle du projet, `veins_seeds`).
+            let min_bridge = crate::project::Fabrication::default().min_bridge;
+            return veins_seeds(v, plate, features, min_bridge, field);
+        }
         Layout::Script(s) => {
             let r = crate::script::run(s, plate)?;
             return Ok(Seeds {
@@ -469,6 +475,49 @@ pub(crate) fn turing_seeds(c: crate::turing::Contours, t: &crate::project::Turin
     out
 }
 
+/// Nervures : arborescences (`veins::grow`), une découpe par racine (son
+/// contour imposé et ses îlots éventuels) ; racines sans branche signalées.
+pub(crate) fn veins_seeds(
+    v: &crate::project::Veins,
+    plate: &Plate,
+    features: &[Feature],
+    min_bridge: f64,
+    field: &Field,
+) -> Result<Seeds, Issue> {
+    let (spacing, angle, size) = (
+        field.channel(Channel::Spacing),
+        field.channel(Channel::Angle),
+        field.channel(Channel::Size),
+    );
+    let sk = crate::veins::grow(&crate::veins::Inputs {
+        veins: v,
+        plate,
+        features,
+        min_bridge,
+        spacing: &spacing,
+        angle: &angle,
+        size: &size,
+    })?;
+    let mut out = Seeds::default();
+    for o in crate::veins::outlines(&sk) {
+        out.seeds.push(Seed {
+            pos: crate::turing::centroid(&o.outer),
+            angle: 0.0,
+            shape: Some(out.shapes.len() as u32),
+        });
+        out.shapes.push(o.outer);
+        out.islands.push(o.islands);
+    }
+    if sk.blocked > 0 {
+        out.issues.push(
+            Issue::warning("layout.roots_blocked")
+                .field("layout.points")
+                .count(sk.blocked),
+        );
+    }
+    Ok(out)
+}
+
 fn too_many(field: &str, n: usize) -> Issue {
     Issue::new("layout.too_many_holes", Severity::Error)
         .field(field)
@@ -568,6 +617,27 @@ fn along(
         angle: if orient { q.angle } else { 0.0 },
     }));
     Ok(())
+}
+
+/// Points Poisson-disc dans l'emprise de la plaque, au pas du canal
+/// Espacement (attracteurs des nervures).
+pub(crate) fn poisson(
+    spacing: f64,
+    seed: u64,
+    plate: &Plate,
+    field: &ChannelField,
+) -> Result<Vec<Vec2>, Issue> {
+    let r = Random {
+        spacing,
+        seed,
+        ..Random::default()
+    };
+    let sp = Spacing { field, size: None };
+    let raw = random(&r, plate, &sp)?;
+    Ok(inside_extent(raw, plate)
+        .into_iter()
+        .map(|s| s.pos)
+        .collect())
 }
 
 /// Poisson-disc à rayon variable (Bridson généralisé) : deux points restent

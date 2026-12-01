@@ -246,6 +246,32 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             }
             finite(l.angle, "layout.angle", &mut out);
         }
+        Layout::Veins(l) => {
+            positive(l.spacing, "layout.spacing", &mut out);
+            if !(l.coverage.is_finite() && l.coverage > 0.0 && l.coverage <= 100.0) {
+                out.push(Issue::error("value.out_of_range", "layout.coverage").value(l.coverage));
+            }
+            if l.depth > crate::veins::MAX_DEPTH {
+                out.push(Issue::error("value.out_of_range", "layout.depth").value(l.depth as f64));
+            }
+            positive(l.trunk, "layout.trunk", &mut out);
+            positive(l.tip, "layout.tip", &mut out);
+            if !(l.smoothing.is_finite() && (0.0..=1.0).contains(&l.smoothing)) {
+                out.push(Issue::error("value.out_of_range", "layout.smoothing").value(l.smoothing));
+            }
+            if !(l.bias.is_finite() && (0.0..=1.0).contains(&l.bias)) {
+                out.push(Issue::error("value.out_of_range", "layout.bias").value(l.bias));
+            }
+            finite(l.angle, "layout.angle", &mut out);
+            for (i, q) in l.points.iter().enumerate() {
+                if !(q.x.is_finite() && q.y.is_finite()) {
+                    out.push(Issue::error(
+                        "value.must_be_finite",
+                        format!("layout.points.{i}"),
+                    ));
+                }
+            }
+        }
         Layout::Path(l) => {
             positive(l.spacing, "layout.spacing", &mut out);
             non_negative(l.row_gap, "layout.row_gap", &mut out);

@@ -8,14 +8,14 @@
   import Disclosure from './Disclosure.svelte';
   import ShapeGlyph from './ShapeGlyph.svelte';
   import LayoutPicker from './LayoutPicker.svelte';
-  import { Dices, PenTool, Spline, Upload, Ban, Triangle } from '@lucide/svelte';
+  import { Dices, PenTool, Spline, Upload, Ban, Triangle, Crosshair } from '@lucide/svelte';
   import { pickOutline } from '../lib/files';
   import { toCustom } from '../lib/shapes';
   import { triangleTiling } from '../lib/geometry';
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type GridPattern, type MeshCell, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
@@ -181,6 +181,12 @@
   function drawPath() {
     store.setTab('path');
     store.tool = 'curve';
+  }
+
+  /** Nervures : poser une racine (outil Point dans l'onglet Racines). */
+  function placeRoot() {
+    store.setTab('path');
+    store.tool = 'point';
   }
 
   const SHAPES: ShapeType[] = ['circle', 'rectangle', 'polygon', 'star', 'slot', 'ellipse', 'diamond', 'cross', 'chevron', 'leaf', 'bridged_ring', 'custom'];
@@ -640,6 +646,37 @@
         <span class="val tabular">{l.seed}</span>
         <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
       </Field>
+    {:else if l.mode === 'veins'}
+      <p class="sub" use:tip={t('layout.veins.rootsHint')}>{t('layout.veins.roots')}</p>
+      <Segmented
+        label={t('layout.veins.roots')}
+        value={l.roots}
+        options={[
+          { id: 'points', label: t('layout.veins.points'), hint: t('layout.veins.pointsHint') },
+          { id: 'bottom', label: t('layout.veins.bottom'), hint: t('layout.veins.bottomHint') },
+        ]}
+        onchange={(v: VeinRoots) => {
+          setL('roots', v);
+          // Racines au bas de la zone : l'onglet Racines disparaît.
+          if (!store.tabs.includes(store.tab)) store.setTab('size');
+          if (store.selection?.kind === 'path' && v === 'bottom') store.select(null);
+        }}
+      />
+      {#if l.roots === 'points'}
+        <button class="btn" type="button" onclick={placeRoot}><Crosshair size={14} /> {t('layout.veins.placeRoot')}</button>
+      {/if}
+      <NumField label={t('layout.veins.spacing')} hint={t('layout.veins.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
+      <NumField label={t('layout.veins.coverage')} hint={t('layout.veins.coverageHint')} kind="plain" unit="%" decimals={0} step={5} field="layout.coverage" min={0} max={100} value={l.coverage} onchange={(v) => setL('coverage', v)} />
+      <NumField label={t('layout.veins.depth')} hint={t('layout.veins.depthHint')} kind="count" field="layout.depth" min={0} max={16} value={l.depth} onchange={(v) => setL('depth', Math.round(v))} />
+      <NumField label={t('layout.veins.trunk')} hint={t('layout.veins.trunkHint')} field="layout.trunk" min={0} value={l.trunk} onchange={(v) => setL('trunk', v)} />
+      <NumField label={t('layout.veins.tip')} hint={t('layout.veins.tipHint')} field="layout.tip" min={0} value={l.tip} onchange={(v) => setL('tip', v)} />
+      <NumField label={t('layout.veins.smoothing')} hint={t('layout.veins.smoothingHint')} kind="percent" decimals={0} step={5} field="layout.smoothing" min={0} max={1} value={l.smoothing} onchange={(v) => setL('smoothing', v)} />
+      <NumField label={t('layout.veins.angle')} hint={t('layout.veins.angleHint')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+      <NumField label={t('layout.veins.bias')} hint={t('layout.veins.biasHint')} kind="percent" decimals={0} step={5} field="layout.bias" min={0} max={1} value={l.bias} onchange={(v) => setL('bias', v)} />
+      <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
+        <span class="val tabular">{l.seed}</span>
+        <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+      </Field>
     {/if}
     {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'path' || l.mode === 'fibonacci'}
       <label class="check" use:tip={t(l.mode === 'fibonacci' ? 'layout.orientRadialHint' : 'layout.orientHint')}>
@@ -657,7 +694,7 @@
 
   <Section id="shape" title={t('shape.title')} step={3}>
     {#if shapesHoles(l)}
-      <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : l.mode === 'mesh' ? 'shape.byMesh' : l.mode === 'turing' ? 'shape.byTuring' : 'shape.byFlow')}</p>
+      <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : l.mode === 'mesh' ? 'shape.byMesh' : l.mode === 'turing' ? 'shape.byTuring' : l.mode === 'veins' ? 'shape.byVeins' : 'shape.byFlow')}</p>
     {:else}
     <div class="shapes" role="radiogroup" aria-label={t('shape.type')}>
       {#each SHAPES as s (s)}
@@ -791,8 +828,8 @@
   </Section>
 
   <Section id="edge" title={t('edge.title')} step={4}>
-    {#if l.mode === 'turing'}
-      <p class="note">{t('edge.byTuring')}</p>
+    {#if l.mode === 'turing' || l.mode === 'veins'}
+      <p class="note">{t(l.mode === 'veins' ? 'edge.byVeins' : 'edge.byTuring')}</p>
     {:else}
     <Segmented
       label={t('edge.title')}

@@ -745,6 +745,12 @@
       drag = { kind: 'ruler' };
       return;
     }
+    // Onglet Racines (Nervures) : seulement des points.
+    if (store.tab === 'path' && store.p.layout.mode === 'veins' && (store.tool === 'line' || store.tool === 'curve')) {
+      store.toast(t('canvas.rootsOnlyPoints'));
+      store.tool = 'point';
+      return;
+    }
     if (store.tool === 'curve') {
       if (draft && draft.length >= 3) {
         const first = toScreen(draft[0]);
@@ -757,7 +763,7 @@
       draft = draft ? [...draft, p] : [p];
       return;
     }
-    if (!store.channel && (store.tool === 'line' || (store.tool === 'point' && store.tab !== 'plate'))) {
+    if (!store.channel && (store.tool === 'line' || (store.tool === 'point' && store.tab !== 'plate' && store.p.layout.mode !== 'veins'))) {
       store.toast(t(store.tab === 'plate' ? 'features.closedOnly' : 'canvas.pathOnlyCurves'));
       store.tool = 'curve';
       return;
@@ -940,7 +946,7 @@
       case 'ruler':
         return t('canvas.useRuler');
       default:
-        return empty ? t(`canvas.empty.${store.tab}`) : '';
+        return empty ? t(`canvas.empty.${store.tab === 'path' && store.p.layout.mode === 'veins' ? 'roots' : store.tab}`) : '';
     }
   });
 </script>

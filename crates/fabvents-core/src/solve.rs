@@ -125,6 +125,13 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
             Layout::Mesh(l) => l.rib = v,
             Layout::Flow(l) => l.width = v,
             Layout::Turing(l) => l.open = v,
+            Layout::Veins(l) => {
+                // Largeurs au tronc et aux pointes dans la même proportion.
+                if l.trunk > 0.0 {
+                    l.tip *= v / l.trunk;
+                }
+                l.trunk = v;
+            }
             _ => p.shape.size = v,
         },
         SolveParam::Spacing => match &mut p.layout {
@@ -175,6 +182,7 @@ pub fn set(p: &mut Project, param: SolveParam, v: f64) {
             Layout::Mesh(l) => l.pitch = v,
             Layout::Polar(l) => l.pitch = v,
             Layout::Turing(l) => l.scale = v,
+            Layout::Veins(l) => l.spacing = v,
             Layout::Script(_) => {}
         },
     }
@@ -195,6 +203,11 @@ pub fn solve_open_ratio(
 ) -> Result<(Project, Solution), &'static str> {
     if matches!(p.layout, Layout::Turing(_)) {
         return solve_turing(p, target, param);
+    }
+    // Nervures : chaque essai refait toute la croissance, et l'élagage rend
+    // le taux irrégulier ; pas de solveur (ADR-0016).
+    if matches!(p.layout, Layout::Veins(_)) {
+        return Err("solve.unsupported");
     }
     let link = p.layout.linked_pitch().map(|l| l.mode);
     if param == SolveParam::Size && link == Some(PitchMode::Proportional) {

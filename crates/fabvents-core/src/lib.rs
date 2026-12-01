@@ -42,6 +42,7 @@ pub mod solve;
 pub mod templates;
 pub mod turing;
 pub mod validate;
+pub mod veins;
 pub mod voronoi;
 
 pub use contour::{Contour, Vertex};

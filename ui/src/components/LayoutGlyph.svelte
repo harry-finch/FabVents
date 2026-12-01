@@ -42,6 +42,9 @@
   {:else if mode === 'turing'}
     <!-- Arches emboîtées et bande interrompue : labyrinthe, empreinte. -->
     <path d="M4 20V11a8 8 0 0 1 16 0v1M8 20v-8a4 4 0 0 1 8 0v8M12 20v-7M20 16v4" />
+  {:else if mode === 'veins'}
+    <!-- Nervure centrale depuis une racine en bas, ramifications obliques. -->
+    <path d="M12 21V4M12 16l-6-5M12 16l6-5M12 10l-4-4M12 10l4-4M6 11l-2-3M18 11l2-3" />
   {:else if mode === 'script'}
     <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" />
   {:else if mode === 'flow'}

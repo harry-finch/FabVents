@@ -154,6 +154,8 @@ struct SeedsKey {
     shape: Option<Shape>,
     /// Simulation du labyrinthe de Turing dont les contours sont tirés.
     sim_gen: u64,
+    /// Nervure minimale (nervures seulement : écart entre les branches).
+    min_bridge: f64,
 }
 
 /// Entrées de la simulation du labyrinthe de Turing : la disposition sans
@@ -301,6 +303,10 @@ impl Pipeline {
 
         // Étage 1 : germes.
         let is_flow = matches!(p.layout, Layout::Flow(_));
+        let veins = match &p.layout {
+            Layout::Veins(v) => Some(v),
+            _ => None,
+        };
         let link = p.layout.linked_pitch();
         let spacing: Vec<Controller> = if turing.is_some() {
             // Labyrinthe : le canal Taille (taux local) règle les contours.
@@ -314,7 +320,7 @@ impl Pipeline {
                     ..c.clone()
                 })
                 .collect()
-        } else if is_flow {
+        } else if is_flow || veins.is_some() {
             p.controllers.clone()
         } else if link.is_some() {
             // Pas lié : le canal Espacement est inactif ; les dispositions
@@ -345,20 +351,32 @@ impl Pipeline {
             layout: p.layout.clone(),
             plate: p.plate.clone(),
             spacing,
-            features: if is_flow || turing.is_some() {
+            features: if is_flow || turing.is_some() || veins.is_some() {
                 p.features.clone()
             } else {
                 Vec::new()
             },
             shape: link.map(|_| p.shape.clone()),
             sim_gen: if turing.is_some() { self.sim_gen } else { 0 },
+            min_bridge: if veins.is_some() {
+                p.fabrication.min_bridge
+            } else {
+                0.0
+            },
         };
         if self.seeds_key.as_ref() != Some(&key) {
             let field = Field::new(&key.spacing);
             let size = link.map(|l| SizeRef::new(l, &p.shape, &field));
-            let result = match (turing, &self.sim_error) {
-                (Some(_), Some(e)) => Err(e.clone()),
-                (Some(t), None) => Ok(crate::layout::turing_seeds(
+            let result = match (turing, &self.sim_error, veins) {
+                (_, _, Some(v)) => crate::layout::veins_seeds(
+                    v,
+                    &p.plate,
+                    &key.features,
+                    p.fabrication.min_bridge,
+                    &field,
+                ),
+                (Some(_), Some(e), _) => Err(e.clone()),
+                (Some(t), None, _) => Ok(crate::layout::turing_seeds(
                     crate::turing::contours(
                         &self.sim,
                         t,
@@ -458,7 +476,7 @@ impl Pipeline {
             min_bridge: p.fabrication.min_bridge,
         };
         if self.metrics_key.as_ref() != Some(&key) {
-            let (m, overlapping) = if turing.is_some() {
+            let (m, overlapping) = if turing.is_some() || veins.is_some() {
                 crate::metrics::measure_regions(
                     &self.holes,
                     p.plate.area(),
@@ -756,11 +774,11 @@ fn region_geometry(poly: &[Vec2], center: Vec2) -> HoleGeometry {
     }
 }
 
-/// Le labyrinthe de Turing remplit la zone utile : ses perforations sont
-/// toujours découpées au contour de la zone et autour des éléments, quel
-/// que soit le mode de bord.
+/// Le labyrinthe de Turing remplit la zone utile, les nervures s'arrêtent
+/// à son bord : leurs perforations sont toujours découpées au contour de la
+/// zone et autour des éléments, quel que soit le mode de bord.
 fn clips(p: &Project) -> bool {
-    p.edge == EdgeMode::Clip || matches!(p.layout, Layout::Turing(_))
+    p.edge == EdgeMode::Clip || matches!(p.layout, Layout::Turing(_) | Layout::Veins(_))
 }
 
 /// Trous, statistiques et îlots de matière de chaque trou (labyrinthe de
@@ -876,7 +894,7 @@ fn build_holes(p: &Project, seeds: &Seeds) -> (Vec<Hole>, Stats, Vec<Vec<Vec<Vec
                     }
                 }
             }
-            (Some(k), Layout::Turing(_)) => {
+            (Some(k), Layout::Turing(_) | Layout::Veins(_)) => {
                 let g = region_geometry(&seeds.shapes[k as usize], s.pos);
                 if 2.0 * (g.area / std::f64::consts::PI).sqrt() < p.fabrication.min_size {
                     stats.removed_small += 1;

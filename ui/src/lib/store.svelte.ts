@@ -83,7 +83,8 @@ export interface View {
   oy: number;
 }
 
-/** Élément éditable sur le canevas. */
+/** Élément éditable sur le canevas. `path` : élément de la disposition,
+ *  tracé du Chemin ou racine des Nervures (rang dans `paths` ou `points`). */
 export type ItemKey = { kind: 'ctrl'; id: number } | { kind: 'path'; index: number } | { kind: 'feature'; id: number };
 export interface Item {
   key: ItemKey;
@@ -333,7 +334,8 @@ class Store {
   // ---- Onglets
 
   /** Onglets du canevas : Taille, Espacement (si la disposition le suit),
-   *  Angle, Chemin (disposition Chemin), Plaque (fixations, zones réservées). */
+   *  Angle, Chemin (disposition Chemin) ou Racines (Nervures à racines
+   *  posées), Plaque (fixations, zones réservées). */
   get tabs(): Tab[] {
     if (!this.project) return ['size', 'angle'];
     const l = this.p.layout;
@@ -344,7 +346,7 @@ class Store {
     const out: Tab[] = CHANNELS.filter(
       (c) => (c !== 'spacing' || baseSpacing(l) != null) && (c !== 'morph' || morph) && (c !== 'angle' || followsAngle(l)),
     );
-    if (l.mode === 'path') out.push('path');
+    if (l.mode === 'path' || (l.mode === 'veins' && l.roots === 'points')) out.push('path');
     out.push('plate');
     return out;
   }
@@ -373,6 +375,7 @@ class Store {
     }
     if (!ch) {
       const l = this.p.layout;
+      if (l.mode === 'veins') return (l.points ?? []).map((at, index) => ({ key: { kind: 'path', index }, geometry: { type: 'point', at }, influence: null, fill: false }));
       return l.mode === 'path'
         ? l.paths.map((c, index) => ({ key: { kind: 'path', index }, geometry: curveGeometry(c), influence: null, fill: false }))
         : [];
@@ -387,6 +390,7 @@ class Store {
     if (k.kind === 'ctrl') return this.p.controllers.some((c) => c.id === k.id);
     if (k.kind === 'feature') return (this.p.features ?? []).some((f) => f.id === k.id);
     const l = this.p.layout;
+    if (l.mode === 'veins') return k.index < (l.points ?? []).length;
     return l.mode === 'path' && k.index < l.paths.length;
   }
 
@@ -419,6 +423,10 @@ class Store {
       return f ? featureGeometry(f.shape) : null;
     }
     const l = this.p.layout;
+    if (l.mode === 'veins') {
+      const at = l.points?.[s.index];
+      return at ? { type: 'point', at } : null;
+    }
     return l.mode === 'path' && l.paths[s.index] ? curveGeometry(l.paths[s.index]) : null;
   }
 
@@ -432,6 +440,8 @@ class Store {
         const f = (p.features ?? []).find((x) => x.id === k.id);
         const shape = toFeatureShape(g);
         if (f && shape) f.shape = shape;
+      } else if (p.layout.mode === 'veins' && g.type === 'point' && p.layout.points?.[k.index]) {
+        p.layout.points[k.index] = g.at;
       } else if (p.layout.mode === 'path' && g.type === 'curve' && p.layout.paths[k.index]) {
         p.layout.paths[k.index] = { points: g.points, closed: g.closed, fillets: g.fillets?.length ? g.fillets : undefined };
       }
@@ -452,6 +462,19 @@ class Store {
       }
       const cut = geometry.type === 'point';
       this.addFeature({ shape, cut, clearance: cut ? 2 : 1 });
+      return;
+    }
+    if (!ch && this.p.layout.mode === 'veins') {
+      // Onglet Racines : un point posé est une racine.
+      if (geometry.type !== 'point') return;
+      let index = 0;
+      this.edit((p) => {
+        if (p.layout.mode !== 'veins') return;
+        p.layout.points ??= [];
+        index = p.layout.points.length;
+        p.layout.points.push(geometry.at);
+      });
+      this.select({ kind: 'path', index });
       return;
     }
     if (!ch) {
@@ -495,6 +518,7 @@ class Store {
       if (s.kind === 'ctrl') p.controllers = p.controllers.filter((c) => c.id !== s.id);
       else if (s.kind === 'feature') p.features = (p.features ?? []).filter((f) => f.id !== s.id);
       else if (p.layout.mode === 'path') p.layout.paths.splice(s.index, 1);
+      else if (p.layout.mode === 'veins') p.layout.points?.splice(s.index, 1);
     });
     this.select(null);
   }
@@ -721,6 +745,7 @@ class Store {
       if (p.layout.mode === 'path') {
         p.layout.paths = p.layout.paths.map((c) => ({ ...c, points: c.points.map((q) => ({ x: q.x + d.x, y: q.y + d.y })) }));
       }
+      if (p.layout.mode === 'veins' && p.layout.points) p.layout.points = p.layout.points.map((q) => ({ x: q.x + d.x, y: q.y + d.y }));
       if (p.plate.zone && p.plate.zone.type !== 'plate') p.plate.zone.center = { x: p.plate.zone.center.x + d.x, y: p.plate.zone.center.y + d.y };
       p.plate.outline = 'custom';
       p.plate.custom = pts.map((q) => ({ x: q.x + d.x, y: q.y + d.y }));
@@ -749,6 +774,10 @@ class Store {
               : cur.mode === 'turing'
                 ? 2 * cur.scale
                 : cur.spacing;
+    // Nervures : une racine posée au milieu du bas de la plaque, déplaçable.
+    const ext = this.plateExtent();
+    const trunk = 3.5;
+    const root = { x: Math.round(ext.x * 5) / 10, y: Math.round((this.p.plate.margin + trunk / 2 + 0.5) * 10) / 10 };
     const off = 'offset_x' in cur ? { offset_x: cur.offset_x, offset_y: cur.offset_y } : { offset_x: 0, offset_y: 0 };
     const next: Record<LayoutMode, Layout> = {
       grid: { mode: 'grid', pattern: 'hexagonal', pitch_x: s, pitch_y: s, angle: 0, row_twist: 0, col_twist: 0, ...off },
@@ -764,6 +793,8 @@ class Store {
       flow: { mode: 'flow', spacing: s, angle: 0, width: Math.max(1, Math.round(s * 4) / 10), ends: 'round' },
       // Échelle : la moitié du pas (une bande perforée et une nervure par pas).
       turing: { mode: 'turing', preset: 'labyrinth', scale: Math.max(1, Math.round(s * 5) / 10), open: 40, smoothing: 0.3, angle: 0, seed: 1 },
+      // Écart : les trois quarts du pas (des branches plus serrées que des perforations).
+      veins: { mode: 'veins', roots: 'points', points: [root], spacing: Math.max(2, Math.round(s * 7.5) / 10), coverage: 80, depth: 6, trunk, tip: 1, smoothing: 0.5, angle: 90, bias: 0.2, seed: 1 },
       script: { mode: 'script', source: this.engine.scriptExample, params: {}, seed: 1 },
     };
     // Le mode de pas suit d'une disposition qui pose des formes à l'autre.
@@ -830,6 +861,7 @@ class Store {
       // Le mode de pas et ses valeurs (facteur, écart) ne changent pas : un
       // facteur suit la taille d'elle-même, un écart est une nervure de
       // fabrication (préréglages, EXP-10).
+      if (l.mode === 'veins' && l.points) l.points = l.points.map((q) => ({ x: q.x * kx, y: q.y * ky }));
       if (l.mode === 'path') {
         l.paths = l.paths.map((c) => {
           const g = scaleGeometry(curveGeometry(c), kx, ky, k, all) as Extract<CtrlGeometry, { type: 'curve' }>;
@@ -900,6 +932,11 @@ class Store {
           break;
         case 'turing':
           l.scale = r(l.scale);
+          break;
+        case 'veins':
+          l.spacing = r(l.spacing);
+          l.trunk = r(l.trunk);
+          l.tip = r(l.tip);
           break;
       }
     }, 'plate.size');
