@@ -13,6 +13,7 @@ fn waves(spacing: f64, amplitude: f64, angle: f64) -> Generator {
         wavelength: 8.0,
         phase: 0.0,
         angle,
+        distortion: None,
     })
 }
 
@@ -368,6 +369,7 @@ fn too_dense_a_layer_is_an_error() {
         wavelength: 0.5,
         phase: 0.0,
         angle: 0.0,
+        distortion: None,
     });
     let mut pl = Pipeline::new();
     let f = pl.compute(&p);
@@ -980,6 +982,13 @@ fn unmodulated_engraving_is_unchanged_since_r034() {
         ("moire_3", "266f06389d8b552b"),
         ("moire_4", "be032417e82b9a7e"),
         ("compass_rose", "9752e23a7e7f0fdf"),
+        // R-050, R-051 : préréglages ajoutés (figés à leur livraison).
+        ("contour_lines", "aab3594365471bfe"),
+        ("fabric", "0488b3750e801f51"),
+        ("dunes", "e00120af4f34789c"),
+        ("truchet_maze", "f0ffe29ba0b8c589"),
+        ("regular_meanders", "4b6b0c6a91ca06c2"),
+        ("mirror_truchet", "fb6daea191091c4c"),
         ("example_waves", "0109f409407a741b"),
         ("example_straight", "a1ee1da51648efb8"),
     ];
@@ -1236,7 +1245,7 @@ mod modulated {
         let frame = generate::GenFrame::of(&base, &p.engraving.layers[0].mask, None).unwrap();
         let ctl = modulate::Controls::of(&p.engraving.layers[0], &field);
         let fam =
-            modulate::families(&p.engraving.layers[0].generator, &frame, 0.005, &ctl).unwrap();
+            modulate::families(&p.engraving.layers[0].generator, &frame, 0.005, 0.1, &ctl).unwrap();
         let half = fam.lines.len() / 2;
         for part in [&fam.lines[..half], &fam.lines[half..]] {
             assert!(near::crossings(part, 0.0, &|_| true).is_empty());
@@ -1318,6 +1327,7 @@ mod modulated {
             wavelength: 5.0,
             phase: 0.0,
             angle: 70.0,
+            distortion: None,
         }));
         p.controllers = vec![Controller {
             fill: true,
@@ -1706,6 +1716,523 @@ mod no_perforation {
             }));
         }
         // Traits pleins d'un bord à l'autre de la zone (10 à 100 mm).
-        assert!((lo - 10.0).abs() < 0.01 && (hi - 100.0).abs() < 0.01, "{lo} {hi}");
+        assert!(
+            (lo - 10.0).abs() < 0.01 && (hi - 100.0).abs() < 0.01,
+            "{lo} {hi}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Vagues distordues (R-050) et Truchet gravé (R-051)
+
+mod distorted_and_truchet {
+    use super::*;
+    use crate::field::Field;
+    use crate::project::{
+        Controller, Distortion, EngraveTruchet, Follow, Geometry, Influence, Raster,
+        TruchetSymmetry, TruchetTile,
+    };
+
+    /// Plaque de `w` × `h` mm sans perforation, un calque sur la zone utile.
+    fn bare(w: f64, h: f64, g: Generator) -> Project {
+        let mut p = plate_with(g, EngraveMask::Zone);
+        p.plate.width = w;
+        p.plate.height = h;
+        p.perforate = false;
+        p
+    }
+
+    fn compute(p: &Project) -> crate::pipeline::Frame<'static> {
+        // Pipeline propre à chaque appel (le cadre emprunte la pipeline).
+        let pl = Box::leak(Box::new(Pipeline::new()));
+        pl.compute(p)
+    }
+
+    fn errors_of(issues: &[crate::issue::Issue]) -> Vec<String> {
+        issues
+            .iter()
+            .filter(|i| i.severity == Severity::Error)
+            .map(|i| format!("{} {:?}", i.code, i.field))
+            .collect()
+    }
+
+    fn crossings_of(strokes: &[Stroke]) -> Vec<(u32, u32)> {
+        let lines: Vec<Polyline> = strokes
+            .iter()
+            .map(|s| Polyline {
+                points: s.points.clone(),
+                closed: s.closed,
+            })
+            .collect();
+        near::crossings(&lines, 0.0, &|_| true)
+    }
+
+    fn distorted(spacing: f64, amplitude: f64, phase: f64, d: Distortion) -> Generator {
+        Generator::Waves(Waves {
+            spacing,
+            amplitude,
+            wavelength: 6.0,
+            phase,
+            angle: 15.0,
+            distortion: Some(d),
+        })
+    }
+
+    #[test]
+    fn zero_intensity_is_the_plain_waves_to_the_micron() {
+        // Empreinte figée de `example_waves` (R-034).
+        let mut g = waves(1.2, 0.4, 20.0);
+        if let Generator::Waves(w) = &mut g {
+            w.distortion = Some(Distortion {
+                intensity: 0.0,
+                ..Distortion::default()
+            });
+        }
+        let p = example(g, EngraveMask::Zone);
+        assert_eq!(
+            fingerprint(&compute(&p).engraving.strokes),
+            "0109f409407a741b"
+        );
+        // Absente : rien n'est écrit dans le fichier.
+        let plain = example(waves(1.2, 0.4, 20.0), EngraveMask::Zone);
+        assert!(!plain.to_json().contains("distortion"));
+        let json = p.to_json();
+        assert!(json.contains("\"distortion\""));
+        assert_eq!(Project::from_json(&json).unwrap(), p);
+    }
+
+    #[test]
+    fn strong_distortion_never_crosses_neighbouring_lines_on_twenty_seeds() {
+        let mut bounded = 0;
+        for seed in 0..20u64 {
+            // Écart 1 mm, déplacement jusqu'à 12 mm sur des ondulations de
+            // 20 mm, quatre octaves, plus une sinusoïde déphasée de 90° d'une
+            // ligne à l'autre : sans mise en ordre, les lignes se
+            // croiseraient partout.
+            let g = distorted(
+                1.0,
+                0.8,
+                90.0,
+                Distortion {
+                    intensity: 12.0,
+                    scale: 20.0,
+                    octaves: 4,
+                    seed,
+                },
+            );
+            let p = bare(70.0, 50.0, g);
+            let f = compute(&p);
+            assert!(errors_of(&f.issues).is_empty(), "{seed} {:?}", f.issues);
+            assert!(f.engraving.strokes.len() > 30);
+            assert_eq!(crossings_of(&f.engraving.strokes), vec![], "graine {seed}");
+            assert!(
+                f.issues
+                    .iter()
+                    .all(|i| i.code != "engraving.strokes_too_close"),
+                "graine {seed} : {:?}",
+                f.issues
+            );
+            if let Some(w) = f
+                .issues
+                .iter()
+                .find(|i| i.code == "engraving.amplitude_bounded")
+            {
+                assert_eq!(w.severity, Severity::Info);
+                assert_eq!(w.field.as_deref(), Some("engraving.1.distortion.intensity"));
+                assert!(w.count.unwrap() > 0);
+                bounded += 1;
+            }
+        }
+        assert_eq!(bounded, 20);
+    }
+
+    #[test]
+    fn neighbouring_lines_keep_the_tool_apart_in_every_column() {
+        // Directement sur les familles : dans chaque colonne, deux lignes
+        // voisines restent à l'outil (0,3 mm) au moins.
+        let g = distorted(
+            0.8,
+            0.0,
+            0.0,
+            Distortion {
+                intensity: 10.0,
+                scale: 15.0,
+                octaves: 3,
+                seed: 4,
+            },
+        );
+        let p = bare(60.0, 40.0, g.clone());
+        let base = region::mask(&EngraveMask::Zone, &p.plate);
+        let frame = generate::GenFrame::of(&base, &EngraveMask::Zone, None).unwrap();
+        let fam = modulate::families(&g, &frame, 0.005, 0.3, &modulate::Controls::none()).unwrap();
+        assert!(fam.bounded > 0);
+        let (c, s) = crate::trig::cos_sin_deg(15.0);
+        let local = |q: Vec2| {
+            let d = q - frame.center;
+            Vec2::new(d.x * c + d.y * s, -d.x * s + d.y * c)
+        };
+        for w in fam.lines.windows(2) {
+            for (a, b) in w[0].points.iter().zip(&w[1].points) {
+                let (a, b) = (local(*a), local(*b));
+                assert!((a.x - b.x).abs() < 1e-9);
+                assert!(b.y - a.y >= 0.3 - 1e-9, "{}", b.y - a.y);
+            }
+        }
+    }
+
+    #[test]
+    fn same_seed_same_lines_other_seed_other_lines() {
+        let d = |seed| Distortion {
+            intensity: 6.0,
+            scale: 25.0,
+            octaves: 2,
+            seed,
+        };
+        let a = fingerprint(
+            &compute(&bare(80.0, 60.0, distorted(1.2, 0.3, 0.0, d(7))))
+                .engraving
+                .strokes,
+        );
+        let b = fingerprint(
+            &compute(&bare(80.0, 60.0, distorted(1.2, 0.3, 0.0, d(7))))
+                .engraving
+                .strokes,
+        );
+        let c = fingerprint(
+            &compute(&bare(80.0, 60.0, distorted(1.2, 0.3, 0.0, d(8))))
+                .engraving
+                .strokes,
+        );
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+    }
+
+    #[test]
+    fn distortion_presets_engrave_a_bare_plate_cleanly() {
+        for id in ["contour_lines", "fabric", "dunes"] {
+            let mut p = bare(200.0, 150.0, Generator::default());
+            p.engraving.layers[0].generator = presets::find(id)
+                .unwrap()
+                .generator(&p.engraving.layers[0], &p.plate);
+            let Generator::Waves(w) = &p.engraving.layers[0].generator else {
+                panic!("{id}")
+            };
+            assert!(w.distortion.as_ref().unwrap().intensity > 0.0);
+            let f = compute(&p);
+            assert!(errors_of(&f.issues).is_empty(), "{id} {:?}", f.issues);
+            assert!(
+                f.issues
+                    .iter()
+                    .all(|i| i.code != "engraving.strokes_too_close"),
+                "{id}"
+            );
+            assert_eq!(crossings_of(&f.engraving.strokes), vec![], "{id}");
+            assert!(f.engraving.strokes.len() > 50, "{id}");
+        }
+    }
+
+    #[test]
+    fn distortion_adds_to_controllers_and_feeds_path_holes() {
+        // R-035 : amplitude pilotée par un bruit, plus la distorsion.
+        let mut p = bare(
+            70.0,
+            50.0,
+            distorted(
+                1.0,
+                0.2,
+                30.0,
+                Distortion {
+                    intensity: 5.0,
+                    scale: 18.0,
+                    octaves: 2,
+                    seed: 2,
+                },
+            ),
+        );
+        p.engraving.layers[0].follow = Follow {
+            size: true,
+            ..Follow::default()
+        };
+        p.controllers = vec![Controller {
+            size: Some(Influence::new(1.0, 1.5)),
+            ..Controller::new(
+                1,
+                Geometry::Noise {
+                    scale: 12.0,
+                    octaves: 2,
+                    seed: 3,
+                    offset: Vec2::ZERO,
+                },
+            )
+        }];
+        let f = compute(&p);
+        assert!(errors_of(&f.issues).is_empty(), "{:?}", f.issues);
+        assert_eq!(crossings_of(&f.engraving.strokes), vec![]);
+        // R-036 : un Chemin qui suit ce calque reçoit ses courbes.
+        let src = crate::project::PathSource::Layer { layer: 1 };
+        let curves =
+            source::curves(&p.engraving.layers[0], &src, &p.plate, &p.controllers).unwrap();
+        assert!(curves.len() > 20);
+    }
+
+    #[test]
+    fn line_count_follows_the_mask() {
+        // Zone utile 100 × 60 mm (marge 0), lignes horizontales tous les
+        // 2 mm autour du centre : de −30 à 30 mm, 31 lignes.
+        let mut p = bare(100.0, 60.0, waves(2.0, 0.5, 0.0));
+        p.plate.margin = 0.0;
+        assert_eq!(line_count(&p.engraving.layers[0], &p.plate), Some(31));
+        // Verticales : de −50 à 50 mm, 51 lignes.
+        p.engraving.layers[0].generator = waves(2.0, 0.5, 90.0);
+        assert_eq!(line_count(&p.engraving.layers[0], &p.plate), Some(51));
+        // Cadran de 20,5 mm de rayon : de −20 à 20 mm, 21 lignes.
+        p.engraving.layers[0].mask = EngraveMask::Dial {
+            center: Vec2::new(50.0, 30.0),
+            outer: 20.5,
+            inner: 0.0,
+        };
+        assert_eq!(line_count(&p.engraving.layers[0], &p.plate), Some(21));
+        p.engraving.layers[0].generator = Generator::Truchet(EngraveTruchet::default());
+        assert_eq!(line_count(&p.engraving.layers[0], &p.plate), None);
+    }
+
+    #[test]
+    fn out_of_range_distortion_and_truchet_values_are_errors() {
+        let check = |g: Generator, want: &[&str]| {
+            let p = bare(60.0, 40.0, g);
+            let f = compute(&p);
+            let mut got: Vec<String> = f
+                .issues
+                .iter()
+                .filter(|i| i.severity == Severity::Error)
+                .map(|i| i.field.clone().unwrap_or_default())
+                .collect();
+            got.sort();
+            assert_eq!(got, want);
+        };
+        check(
+            distorted(
+                1.0,
+                0.0,
+                0.0,
+                Distortion {
+                    intensity: -1.0,
+                    scale: 0.0,
+                    octaves: 5,
+                    seed: 1,
+                },
+            ),
+            &[
+                "engraving.1.distortion.intensity",
+                "engraving.1.distortion.octaves",
+                "engraving.1.distortion.scale",
+            ],
+        );
+        check(
+            Generator::Truchet(EngraveTruchet {
+                side: 0.0,
+                proportion: 1.5,
+                ..EngraveTruchet::default()
+            }),
+            &["engraving.1.proportion", "engraving.1.side"],
+        );
+    }
+
+    // --- Truchet gravé (R-051)
+
+    fn truchet(side: f64, proportion: f64, seed: u64) -> Generator {
+        Generator::Truchet(EngraveTruchet {
+            tile: TruchetTile::Arcs,
+            side,
+            proportion,
+            seed,
+            ..EngraveTruchet::default()
+        })
+    }
+
+    #[test]
+    fn truchet_engraves_continuous_strokes_and_is_deterministic() {
+        let p = bare(100.0, 80.0, truchet(6.0, 0.5, 3));
+        let f = compute(&p);
+        assert!(f.issues.is_empty(), "{:?}", f.issues);
+        let fp = fingerprint(&f.engraving.strokes);
+        assert_eq!(fingerprint(&compute(&p).engraving.strokes), fp);
+        assert!(f.engraving.strokes.iter().any(|s| s.closed));
+        // Une autre graine, un autre labyrinthe.
+        let q = bare(100.0, 80.0, truchet(6.0, 0.5, 4));
+        assert_ne!(fingerprint(&compute(&q).engraving.strokes), fp);
+        // Rien ne se croise ; aucun trait sous l'outil.
+        assert_eq!(crossings_of(&f.engraving.strokes), vec![]);
+        // Le format retrouve le générateur.
+        let back = Project::from_json(&p.to_json()).unwrap();
+        assert_eq!(back, p);
+        assert!(!p.to_json().contains("symmetry"));
+    }
+
+    #[test]
+    fn chaining_halves_the_travel_of_isolated_arcs() {
+        let p = bare(200.0, 150.0, truchet(7.5, 0.5, 1));
+        let f = compute(&p);
+        let chained = f.engraving.metrics.travel;
+        // Arcs isolés, dans l'ordre des tuiles (un trait par quart de
+        // cercle), découpés et simplifiés comme les traits chaînés.
+        let Generator::Truchet(t) = &p.engraving.layers[0].generator else {
+            unreachable!()
+        };
+        let base = region::mask(&EngraveMask::Zone, &p.plate);
+        let frame = generate::GenFrame::of(&base, &EngraveMask::Zone, None).unwrap();
+        let l = truchet::Lattice::of(t, &frame).unwrap();
+        let orient = truchet::orientations(t, &l, &generate::Unmodulated);
+        let mut clipper = clip::Clipper::new(&base);
+        let pieces: Vec<Stroke> = truchet::isolated(t, &l, &orient, 0.005)
+            .iter()
+            .flat_map(|a| clipper.clip(a))
+            .map(|a| Stroke {
+                points: simplify(&a, 0.005).points,
+                closed: false,
+                layer: 0,
+            })
+            .collect();
+        let alone = order::travel(&pieces, START);
+        let lifts = pieces.len();
+        assert!(
+            chained <= 0.5 * alone,
+            "chaînés {chained:.0} mm, isolés {alone:.0} mm"
+        );
+        // Et bien moins de levées d'outil.
+        assert!(
+            f.engraving.metrics.strokes * 4 < lifts,
+            "{} {lifts}",
+            f.engraving.metrics.strokes
+        );
+    }
+
+    #[test]
+    fn the_morphing_channel_draws_a_two_tone_image_tile_by_tile() {
+        // Image 2 × 1 px sur toute la plaque : noire à gauche (Forme 1 :
+        // orientation B), blanche à droite (A).
+        let mut p = bare(60.0, 40.0, truchet(5.0, 0.5, 9));
+        p.plate.margin = 0.0;
+        p.engraving.layers[0].follow = Follow {
+            morph: true,
+            ..Follow::default()
+        };
+        p.controllers = vec![Controller {
+            morph: Some(Influence::new(1.0, 1.0)),
+            ..Controller::new(
+                1,
+                Geometry::Image {
+                    at: Vec2::ZERO,
+                    width: 60.0,
+                    height: 40.0,
+                    raster: Raster {
+                        width: 2,
+                        height: 1,
+                        luma: crate::raster::base64_encode(&[0, 255]),
+                    },
+                },
+            )
+        }];
+        let f = compute(&p);
+        assert!(errors_of(&f.issues).is_empty(), "{:?}", f.issues);
+        assert!(f.issues.iter().all(|i| i.code != "engraving.blend_missing"));
+        let Generator::Truchet(t) = &p.engraving.layers[0].generator else {
+            unreachable!()
+        };
+        let field = Field::new(&p.controllers);
+        let ctl = modulate::Controls::of(&p.engraving.layers[0], &field);
+        let base = region::mask(&EngraveMask::Zone, &p.plate);
+        let frame = generate::GenFrame::of(&base, &EngraveMask::Zone, None).unwrap();
+        let l = truchet::Lattice::of(t, &frame).unwrap();
+        let orient = truchet::orientations(t, &l, &ctl);
+        let mut seen = [0, 0];
+        for jj in 0..l.ny {
+            for ii in 0..l.nx {
+                let c = l.tile_center(l.i0 + ii as i32, l.j0 + jj as i32);
+                if c.x < 0.0 || c.x > 60.0 || c.y < 0.0 || c.y > 40.0 || (c.x - 30.0).abs() < 2.6 {
+                    continue;
+                }
+                let want = c.x < 30.0;
+                assert_eq!(orient[jj * l.nx + ii], want, "tuile {ii} {jj} en {c:?}");
+                seen[usize::from(want)] += 1;
+            }
+        }
+        assert!(seen[0] > 10 && seen[1] > 10, "{seen:?}");
+        // Le canal Taille n'est pas suivi : avertissement.
+        let mut q = p.clone();
+        q.engraving.layers[0].follow.size = true;
+        let f = compute(&q);
+        assert!(f
+            .issues
+            .iter()
+            .any(|i| i.code == "engraving.follow_ignored"));
+    }
+
+    #[test]
+    fn mirror_truchet_is_symmetric_on_the_plate() {
+        let mut p = bare(
+            80.0,
+            60.0,
+            Generator::Truchet(EngraveTruchet {
+                side: 5.0,
+                symmetry: TruchetSymmetry::Vertical,
+                ..EngraveTruchet::default()
+            }),
+        );
+        p.plate.margin = 0.0;
+        let f = compute(&p);
+        // Chaque point a son reflet autour de x = 40 mm (à 1 µm près).
+        let pts: Vec<Vec2> = f
+            .engraving
+            .strokes
+            .iter()
+            .flat_map(|s| s.points.clone())
+            .collect();
+        let key = |q: Vec2| ((q.x * 1e3).round() as i64, (q.y * 1e3).round() as i64);
+        let set: std::collections::HashSet<(i64, i64)> = pts.iter().map(|q| key(*q)).collect();
+        let mut missing = 0;
+        for q in &pts {
+            let m = key(Vec2::new(80.0 - q.x, q.y));
+            if !(-1..=1).any(|dx| (-1..=1).any(|dy| set.contains(&(m.0 + dx, m.1 + dy)))) {
+                missing += 1;
+            }
+        }
+        // Les points simplifiés ne tombent pas forcément en miroir ; les
+        // nœuds (milieux des côtés) si.
+        assert!(missing < pts.len() / 2, "{missing} / {}", pts.len());
+    }
+
+    #[test]
+    fn truchet_arcs_are_exact_in_dxf_and_svg() {
+        let p = bare(60.0, 40.0, truchet(6.0, 0.5, 2));
+        let f = compute(&p);
+        let d = Drawing::new(&p, &f);
+        let out = dxf::dxf(&d);
+        let ents = &out[out.find("ENTITIES").unwrap()..];
+        let engrave_part = &ents[..ents.find("CUT_INNER\n").unwrap_or(ents.len())];
+        let bulges = engrave_part.matches("\n 42\n").count();
+        assert!(bulges > 30, "{bulges}");
+        // Chaque arc retrouvé est un quart de cercle de 3 mm de rayon au
+        // plus : bulge ≤ tan(100° / 4).
+        for s in &f.engraving.strokes {
+            for v in d.stroke_arcs(s).unwrap() {
+                assert!(v.bulge.abs() <= 0.47, "{}", v.bulge);
+            }
+        }
+        let s = svg::svg(&d);
+        let g = &s[s.find("id=\"engrave\"").unwrap()..];
+        let g = &g[..g.find("</g>\n  </g>").unwrap_or(g.len())];
+        assert!(g.matches('A').count() > 30);
+        assert!(g.contains("A3 3 0 0 "), "rayon de 3 mm");
+        // Raccords en S compris : presque aucun segment droit (bords du
+        // masque seulement).
+        let (arcs, lines) = (g.matches('A').count(), g.matches('L').count());
+        assert!(lines * 20 < arcs, "{lines} segments, {arcs} arcs");
+        // Vagues : polylignes droites, comme avant.
+        let w = bare(60.0, 40.0, waves(1.0, 0.3, 0.0));
+        let fw = compute(&w);
+        let dw = Drawing::new(&w, &fw);
+        assert!(dw.stroke_arcs(&fw.engraving.strokes[0]).is_none());
     }
 }

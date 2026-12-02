@@ -4,8 +4,8 @@
 //!
 //! - `ENGRAVE` (couleur 7, noir ou blanc selon le fond) : traits gravés,
 //!   écrits en premier (gravés tant que la plaque est entière), en
-//!   `POLYLINE` ouvertes ou fermées, dans l'ordre de gravure ; seulement
-//!   s'il y a une gravure ;
+//!   `POLYLINE` ouvertes ou fermées, dans l'ordre de gravure (arcs exacts
+//!   d'un Truchet gravé en *bulge*) ; seulement s'il y a une gravure ;
 //! - `CUT_INNER` (couleur 5, bleu) : perforations, à découper ensuite ;
 //! - `CUT_OUTER` (couleur 1, rouge) : contour de la plaque, en dernier.
 //!
@@ -74,8 +74,9 @@ impl Dxf {
         }
     }
 
-    /// Polyligne d'un trait gravé (ouverte ou fermée), segments droits.
-    fn stroke(&mut self, layer: &str, s: &Stroke) {
+    /// Polyligne d'un trait gravé (ouverte ou fermée), segments droits, ou
+    /// arcs exacts (`arcs` : sommets et *bulge*, Truchet R-051).
+    fn stroke(&mut self, layer: &str, s: &Stroke, arcs: Option<&[crate::contour::Vertex]>) {
         if s.points.len() < 2 {
             return;
         }
@@ -86,12 +87,27 @@ impl Dxf {
         self.real(20, 0.0);
         self.real(30, 0.0);
         self.pair(70, u8::from(s.closed));
-        for p in &s.points {
+        let straight: Vec<crate::contour::Vertex>;
+        let verts = match arcs {
+            Some(v) => v,
+            None => {
+                straight = s
+                    .points
+                    .iter()
+                    .map(|&p| crate::contour::Vertex { p, bulge: 0.0 })
+                    .collect();
+                &straight
+            }
+        };
+        for x in verts {
             self.pair(0, "VERTEX");
             self.pair(8, layer);
-            self.real(10, p.x);
-            self.real(20, p.y);
+            self.real(10, x.p.x);
+            self.real(20, x.p.y);
             self.real(30, 0.0);
+            if x.bulge != 0.0 {
+                self.real(42, x.bulge);
+            }
         }
         self.pair(0, "SEQEND");
         self.pair(8, layer);
@@ -169,7 +185,7 @@ fn write(d: &Drawing, cuts: bool) -> String {
     w.pair(0, "SECTION");
     w.pair(2, "ENTITIES");
     for s in d.engraving {
-        w.stroke(LAYER_ENGRAVE, s);
+        w.stroke(LAYER_ENGRAVE, s, d.stroke_arcs(s).as_deref());
     }
     if cuts {
         for c in d.inner_contours() {

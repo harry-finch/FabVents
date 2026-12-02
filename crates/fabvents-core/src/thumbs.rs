@@ -43,7 +43,7 @@ pub const LAYOUT_MODES: [&str; 16] = [
 ];
 
 /// Générateurs de gravure, dans l'ordre de l'interface.
-pub const GENERATOR_TYPES: [&str; 9] = [
+pub const GENERATOR_TYPES: [&str; 10] = [
     "waves",
     "rosette",
     "barleycorn",
@@ -53,6 +53,7 @@ pub const GENERATOR_TYPES: [&str; 9] = [
     "spirals",
     "spirograph",
     "hobnail",
+    "truchet",
 ];
 
 /// Disposition de démonstration du mode `mode` pour `plate` ; `None` si
@@ -184,7 +185,13 @@ pub fn engrave_project(kind: &str) -> Option<Project> {
         ..EngraveLayer::default()
     };
     let mut fit = presets::Fit::of(&layer, &plate);
-    fit.unit *= ENGRAVE_COARSE;
+    // Truchet : des tuiles déjà grandes ; un agrandissement moindre garde
+    // assez de tuiles sur le cadran pour lire boucles et méandres.
+    fit.unit *= if kind == "truchet" {
+        1.6
+    } else {
+        ENGRAVE_COARSE
+    };
     layer.generator = presets::for_kind_fit(kind, &fit)?;
     Some(Project {
         plate,

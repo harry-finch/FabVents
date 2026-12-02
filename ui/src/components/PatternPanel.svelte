@@ -206,9 +206,11 @@
 
   // ---- Source guillochée du Chemin (R-036)
 
-  function setSourceGen(field: string, v: number | string) {
+  function setSourceGen(field: string, v: unknown) {
     store.editPathSource((s) => {
-      (s.generator as unknown as Record<string, unknown>)[field] = v;
+      const g = s.generator as unknown as Record<string, unknown>;
+      if (v === undefined) delete g[field];
+      else g[field] = v;
     }, field);
   }
   /** Option du générateur (absente quand elle est fausse, comme dans le fichier). */

@@ -25,6 +25,7 @@ pub mod order;
 pub mod presets;
 pub mod region;
 pub mod source;
+pub mod truchet;
 
 use crate::contour::Contour;
 use crate::field::Field;
@@ -206,7 +207,10 @@ pub fn validate_layer(l: &EngraveLayer) -> Vec<Issue> {
     validate_generator(&l.generator, &at, &mut out);
     // Mélange (canal Forme suivi) : second générateur présent, de même
     // nature, et valide (champs `blend.…`).
-    if l.follow.morph && l.generator.follows(Channel::Morph) {
+    if l.follow.morph
+        && l.generator.follows(Channel::Morph)
+        && l.generator.nature() != Nature::Tiles
+    {
         match &l.blend {
             None => out.push(Issue::error("engraving.blend_missing", field(l, "blend"))),
             Some(b) if b.nature() != l.generator.nature() => out.push(Issue::error(
@@ -271,6 +275,17 @@ fn validate_generator(g: &Generator, path: &dyn Fn(&str) -> String, out: &mut Ve
             positive(w.wavelength, "wavelength", out);
             finite(w.phase, "phase", out);
             finite(w.angle, "angle", out);
+            if let Some(d) = &w.distortion {
+                non_negative(d.intensity, "distortion.intensity", out);
+                positive(d.scale, "distortion.scale", out);
+                range(
+                    d.octaves as f64,
+                    1.0,
+                    crate::project::Distortion::MAX_OCTAVES as f64,
+                    "distortion.octaves",
+                    out,
+                );
+            }
         }
         Generator::Rosette(r) => {
             count(r.lobes, "lobes", out);
@@ -354,6 +369,13 @@ fn validate_generator(g: &Generator, path: &dyn Fn(&str) -> String, out: &mut Ve
             }
             finite(h.rotation, "rotation", out);
         }
+        Generator::Truchet(t) => {
+            positive(t.side, "side", out);
+            finite(t.angle, "angle", out);
+            finite(t.offset_x, "offset_x", out);
+            finite(t.offset_y, "offset_y", out);
+            range(t.proportion, 0.0, 1.0, "proportion", out);
+        }
     }
 }
 
@@ -411,6 +433,35 @@ fn validate_mask(mask: &EngraveMask, field: &dyn Fn(&str) -> String, out: &mut V
             }
         }
     }
+}
+
+/// Nombre de lignes de vagues qui traversent le masque du calque (R-050) :
+/// lignes nominales k·d (sans ondulation, distorsion ni contrôleur) dont la
+/// hauteur, mesurée perpendiculairement aux lignes depuis le centre du
+/// générateur, tombe dans l'étendue du masque. `None` : autre générateur,
+/// écart invalide ou masque vide.
+pub fn line_count(layer: &EngraveLayer, plate: &Plate) -> Option<usize> {
+    let Generator::Waves(w) = &layer.generator else {
+        return None;
+    };
+    if !(w.spacing.is_finite() && w.spacing > 0.0 && w.angle.is_finite()) {
+        return None;
+    }
+    let base = region::mask(&layer.mask, plate);
+    let frame = generate::GenFrame::of(&base, &layer.mask, layer.center)?;
+    let (c, s) = crate::trig::cos_sin_deg(w.angle);
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for p in base.iter().flatten() {
+        let d = *p - frame.center;
+        let h = -d.x * s + d.y * c;
+        lo = lo.min(h);
+        hi = hi.max(h);
+    }
+    let (k0, k1) = ((lo / w.spacing).ceil(), (hi / w.spacing).floor());
+    if !(k0.is_finite() && k1.is_finite()) || k1 < k0 {
+        return Some(0);
+    }
+    Some((k1 - k0 + 1.0).min(1e9) as usize)
 }
 
 /// Avertissement : deux traits voisins du calque (qui ne se croisent pas)
@@ -497,6 +548,14 @@ pub fn generate_lines(
     let controls = field
         .map(|f| modulate::Controls::of(layer, f))
         .filter(|c| !c.is_empty());
+    // Vagues distordues (R-050) : par les familles modulées (grille de
+    // colonnes, traits ordonnés), contrôleurs suivis ou non.
+    let controls = match controls {
+        None if modulate::distortion(&layer.generator).is_some() => {
+            Some(modulate::Controls::none())
+        }
+        c => c,
+    };
     let generated = match &controls {
         None => generate::generate(&layer.generator, &frame, tolerance),
         Some(c) => {
@@ -511,16 +570,24 @@ pub fn generate_lines(
             }
             match layer.generator.nature() {
                 Nature::Lines | Nature::Rings => {
-                    modulate::families(&layer.generator, &frame, tolerance, c).map(|f| {
-                        if f.bounded > 0 {
-                            issues.push(
-                                Issue::warning("engraving.amplitude_bounded")
-                                    .field("follow")
-                                    .count(f.bounded),
-                            );
-                        }
-                        f.lines
-                    })
+                    modulate::families(&layer.generator, &frame, tolerance, layer.tool, c).map(
+                        |f| {
+                            if f.bounded > 0 {
+                                // Distorsion : la borne vient du bruit et fait le
+                                // resserrement voulu des lignes, d'où une simple
+                                // information ; avec les contrôleurs, c'est un
+                                // avertissement (la consigne n'est pas tenue).
+                                let issue = if modulate::distortion(&layer.generator).is_some() {
+                                    Issue::info("engraving.amplitude_bounded")
+                                        .field("distortion.intensity")
+                                } else {
+                                    Issue::warning("engraving.amplitude_bounded").field("follow")
+                                };
+                                issues.push(issue.count(f.bounded));
+                            }
+                            f.lines
+                        },
+                    )
                 }
                 _ => generate::generate_with(&layer.generator, &frame, tolerance, c),
             }

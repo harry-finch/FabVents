@@ -740,6 +740,40 @@ export interface Waves {
   wavelength: number;
   phase: number;
   angle: number;
+  /** Distorsion par un bruit lisse (R-050) ; absente : vagues régulières. */
+  distortion?: Distortion;
+}
+
+/** Distorsion des vagues (R-050) : déplacement perpendiculaire aux lignes,
+ *  jamais au-delà de l'intensité ; les lignes ne se croisent jamais. */
+export interface Distortion {
+  /** Déplacement maximal (mm). */
+  intensity: number;
+  /** Taille des ondulations du bruit (mm). */
+  scale: number;
+  /** Détails : octaves du bruit, 1 à 4. */
+  octaves: number;
+  seed: number;
+}
+
+/** Distorsion posée quand l'intensité quitte 0 (échelle : un tiers du masque). */
+export const DISTORTION_DEFAULT: Omit<Distortion, 'intensity'> = { scale: 40, octaves: 2, seed: 1 };
+
+export type TruchetSymmetry = 'none' | 'horizontal' | 'vertical' | 'both';
+
+/** Truchet gravé (R-051) : quarts de cercle (ou diagonales) de tuiles
+ *  carrées, raccordés en traits continus. */
+export interface EngraveTruchet {
+  tile: TruchetTile;
+  side: number;
+  angle: number;
+  offset_x: number;
+  offset_y: number;
+  /** Part des tuiles dans l'orientation B (0 à 1). */
+  proportion: number;
+  seed: number;
+  /** Absente : aucune. */
+  symmetry?: TruchetSymmetry;
 }
 
 /** Rosette : r = R₀ + k·d + A_k·sin(nθ + kα) + A₂_k·sin(m(nθ + kα)). */
@@ -844,11 +878,12 @@ export type EngraveGenerator =
   | ({ type: 'sunburst' } & Sunburst)
   | ({ type: 'spirals' } & Spirals)
   | ({ type: 'spirograph' } & Spirograph)
-  | ({ type: 'hobnail' } & Hobnail);
+  | ({ type: 'hobnail' } & Hobnail)
+  | ({ type: 'truchet' } & EngraveTruchet);
 export type GeneratorType = EngraveGenerator['type'];
 
 /** Générateurs, dans l'ordre d'affichage (celui du moteur). */
-export const GENERATOR_TYPES: GeneratorType[] = ['waves', 'rosette', 'barleycorn', 'moire', 'compass', 'sunburst', 'spirals', 'spirograph', 'hobnail'];
+export const GENERATOR_TYPES: GeneratorType[] = ['waves', 'rosette', 'barleycorn', 'moire', 'compass', 'sunburst', 'spirals', 'spirograph', 'hobnail', 'truchet'];
 
 export type EngraveMask =
   | { type: 'zone' }
@@ -880,10 +915,11 @@ export interface EngraveLayer {
 export type EngraveFollow = Partial<Record<Channel, true>>;
 
 /** Nature des traits d'un générateur (ce qui se module et se mélange). */
-export type GeneratorNature = 'lines' | 'rings' | 'rays' | 'arms' | 'figure';
+export type GeneratorNature = 'lines' | 'rings' | 'rays' | 'arms' | 'figure' | 'tiles';
 
 export function generatorNature(g: GeneratorType): GeneratorNature {
   if (g === 'waves' || g === 'hobnail') return 'lines';
+  if (g === 'truchet') return 'tiles';
   if (g === 'sunburst') return 'rays';
   if (g === 'spirals') return 'arms';
   if (g === 'spirograph') return 'figure';
@@ -894,6 +930,8 @@ export function generatorNature(g: GeneratorType): GeneratorNature {
  *  moteur) ? Écart et mélange : lignes et anneaux ; clous de Paris : ni
  *  amplitude ni phase ; spirographe : pas de phase. */
 export function generatorFollows(g: GeneratorType, ch: Channel): boolean {
+  // Truchet (R-051) : la Forme oriente les tuiles, rien d'autre.
+  if (g === 'truchet') return ch === 'morph';
   if (g === 'hobnail' && (ch === 'size' || ch === 'angle')) return false;
   if (g === 'spirograph' && ch === 'angle') return false;
   if (ch === 'spacing' || ch === 'morph') return ['lines', 'rings'].includes(generatorNature(g));
@@ -974,7 +1012,9 @@ export interface Report {
   /** Curseurs d'une disposition scriptée. */
   sliders?: ScriptSlider[];
   /** Gravure : mesures et empreinte des traits. */
-  engraving?: { metrics: EngraveMetrics; fingerprint: string; recomputed: boolean };
+  /** `lines` : nombre de lignes de chaque calque de vagues sur son masque,
+   *  par identifiant de calque (R-050). */
+  engraving?: { metrics: EngraveMetrics; fingerprint: string; recomputed: boolean; lines?: Record<string, number> };
 }
 
 /** Géométrie calculée par le moteur, prête à dessiner. */

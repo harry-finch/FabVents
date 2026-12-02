@@ -37,13 +37,30 @@
 //!
 //! Le soleil, les spirales et le spirographe n'ont pas d'écart : leur
 //! amplitude et leur déphasage passent par [`super::generate::Modulation`]
-//! (implémentée par [`Controls`]).
+//! (implémentée par [`Controls`]) ; le Truchet (R-051) y lit le canal Forme,
+//! qui impose l'orientation de ses tuiles.
+//!
+//! Vagues distordues (R-050, ADR-0026) : un bruit lisse déplace chaque
+//! ligne perpendiculairement à sa direction, D_k(x) = I·g / √(1 + g²) avec
+//! g = 0,75 · fbm(point nominal / échelle) (bruit fractal de R-015, sans
+//! sa borne dure), ajouté à l'ondulation. Au lieu de la borne ci-dessus (qui ramènerait
+//! brusquement un trait vers sa ligne de base), chaque colonne est
+//! **ordonnée par projection** : les positions y_k les plus proches (au sens
+//! des moindres carrés) des positions voulues r_k telles que
+//! y_k − y_{k−1} ≥ μ_k, μ_k étant l'épaisseur d'outil (élargie selon la
+//! pente) plus la marge. Avec z_k = y_k − Σμ, c'est une régression isotone
+//! de r_k − Σμ (algorithme des blocs adjacents, PAV) : une fonction
+//! continue des positions voulues, donc des traits continus d'une colonne à
+//! la suivante, qui se resserrent en faisceau là où le bruit les ferait se
+//! croiser. Les points déplacés sont comptés (`engraving.amplitude_bounded`,
+//! champ `distortion.intensity`).
 
 use super::generate::{sine_step, GenFrame, Modulation};
 use super::{Polyline, MAX_POINTS};
 use crate::field::{ChannelField, Field};
 use crate::geom::Vec2;
-use crate::project::{Channel, EngraveLayer, Generator, Nature};
+use crate::noise::fbm;
+use crate::project::{Channel, Distortion, EngraveLayer, Generator, Nature, Waves};
 use crate::trig::{cos_sin_deg, powf};
 
 /// Canaux qu'un calque suit effectivement : suivis, compris par son
@@ -58,8 +75,20 @@ pub struct Controls<'a> {
 }
 
 impl<'a> Controls<'a> {
+    /// Aucun canal suivi (vagues distordues sans contrôleur).
+    pub fn none() -> Controls<'a> {
+        Controls {
+            size: None,
+            spacing: None,
+            angle: None,
+            morph: None,
+            blend: None,
+        }
+    }
+
     /// Canaux actifs du calque. Le second générateur doit être de même
-    /// nature (vérifié par [`super::validate_layer`]).
+    /// nature (vérifié par [`super::validate_layer`]) ; le Truchet suit la
+    /// Forme sans second générateur.
     pub fn of(layer: &'a EngraveLayer, field: &'a Field<'a>) -> Controls<'a> {
         let g = &layer.generator;
         let take = |ch: Channel| {
@@ -69,12 +98,16 @@ impl<'a> Controls<'a> {
             let c = field.channel(ch);
             (!c.is_empty()).then_some(c)
         };
-        let morph = take(Channel::Morph).filter(|_| layer.blend.is_some());
+        let morph =
+            take(Channel::Morph).filter(|_| layer.blend.is_some() || g.nature() == Nature::Tiles);
         Controls {
             size: take(Channel::Size),
             spacing: take(Channel::Spacing),
             angle: take(Channel::Angle),
-            blend: morph.as_ref().and(layer.blend.as_ref()),
+            blend: morph
+                .as_ref()
+                .and(layer.blend.as_ref())
+                .filter(|_| g.nature() != Nature::Tiles),
             morph,
         }
     }
@@ -134,6 +167,52 @@ impl Modulation for Controls<'_> {
             None => 0.0,
         }
     }
+
+    fn morph(&self, at: Vec2) -> Option<f64> {
+        self.morph.as_ref().map(|_| self.blend_at(at))
+    }
+}
+
+/// Distorsion active d'un générateur : vagues dont la distorsion a une
+/// intensité non nulle (R-050).
+pub fn distortion(g: &Generator) -> Option<&Distortion> {
+    match g {
+        Generator::Waves(Waves {
+            distortion: Some(d),
+            ..
+        }) if d.intensity > 0.0 => Some(d),
+        _ => None,
+    }
+}
+
+/// Gain du bruit d'une distorsion : g = GAIN · fbm (écart type ≈ 1).
+const DISTORTION_GAIN: f64 = 0.75;
+
+/// Déplacement d'une distorsion au point `p` (mm) : I·g / √(1 + g²),
+/// g = [`DISTORTION_GAIN`] · fbm(p / échelle), le bruit fractal du
+/// contrôleur Bruit (R-015) sans sa borne dure (qui aplatirait les lignes
+/// là où le bruit sature) : lisse, et toujours sous l'intensité.
+fn displacement(d: &Distortion, p: Vec2) -> f64 {
+    let q = Vec2::new(p.x / d.scale, p.y / d.scale);
+    let g = DISTORTION_GAIN * fbm(d.seed, d.octaves.min(Distortion::MAX_OCTAVES), q);
+    if !g.is_finite() {
+        return 0.0;
+    }
+    d.intensity * g / (1.0 + g * g).sqrt()
+}
+
+/// Pas des colonnes qui suit le bruit d'une distorsion : chaque octave k
+/// vue comme une sinusoïde d'amplitude I / 2ᵏ et de longueur d'onde
+/// échelle / 2ᵏ.
+fn noise_step(d: &Distortion, tol: f64) -> f64 {
+    let mut step = f64::INFINITY;
+    let (mut a, mut l) = (d.intensity, d.scale);
+    for _ in 0..d.octaves.clamp(1, Distortion::MAX_OCTAVES) {
+        step = step.min(sine_step(a, l, tol));
+        a *= 0.5;
+        l *= 0.5;
+    }
+    step
 }
 
 /// Familles d'un générateur de lignes ou d'anneaux (grain d'orge, moiré :
@@ -168,7 +247,7 @@ pub fn base_amplitude(g: &Generator) -> f64 {
         Generator::Compass(c) => c.amplitude,
         Generator::Sunburst(b) => b.amplitude,
         Generator::Spirals(s) => s.amplitude,
-        Generator::Spirograph(_) | Generator::Hobnail(_) => 0.0,
+        Generator::Spirograph(_) | Generator::Hobnail(_) | Generator::Truchet(_) => 0.0,
     }
 }
 
@@ -272,12 +351,15 @@ pub struct Families {
     pub bounded: usize,
 }
 
-/// Traits modulés d'un générateur de lignes ou d'anneaux. `Err(n)` : `n`
-/// points (au moins) seraient calculés, plus que [`MAX_POINTS`].
+/// Traits modulés d'un générateur de lignes ou d'anneaux. `tool` :
+/// épaisseur d'outil du calque, écart minimal entre deux lignes distordues
+/// voisines. `Err(n)` : `n` points (au moins) seraient calculés, plus que
+/// [`MAX_POINTS`].
 pub fn families(
     g: &Generator,
     frame: &GenFrame,
     tol: f64,
+    tool: f64,
     c: &Controls,
 ) -> Result<Families, usize> {
     let mut out = Families::default();
@@ -296,7 +378,7 @@ pub fn families(
             };
             for (j, angle) in angles.into_iter().enumerate() {
                 let used: usize = out.lines.iter().map(|l| l.points.len()).sum();
-                lines(g, j, angle, d, frame, tol, c, used, &mut out)?;
+                lines(g, j, angle, d, frame, tol, tool, c, used, &mut out)?;
             }
         }
         Nature::Rings => {
@@ -438,6 +520,173 @@ impl Grid {
     }
 }
 
+impl Grid {
+    /// Ordonne chaque colonne par projection (vagues distordues, voir
+    /// l'en-tête) : positions y = base + u au plus près des positions
+    /// voulues, deux traits voisins écartés d'au moins l'outil plus la marge,
+    /// élargis selon la plus forte pente des lignes voisines
+    /// ([`SLOPE_WINDOW`] de part et d'autre) : celle des lignes voulues,
+    /// puis celle des traits ordonnés, étalée ([`ORDER_PASSES`] passes).
+    /// Rend le nombre de points déplacés.
+    fn order(&mut self, xs: &[f64], tol: f64, tool: f64) -> usize {
+        let n = self.base.len();
+        let cols = xs.len();
+        if n < 2 || cols == 0 {
+            return 0;
+        }
+        let raw: Vec<Vec<f64>> = self
+            .base
+            .iter()
+            .zip(&self.u)
+            .map(|(b, u)| b.iter().zip(u).map(|(b, u)| b + u).collect())
+            .collect();
+        // Plus forte pente des deux segments qui touchent la colonne j.
+        let slope = |y: &[Vec<f64>], k: usize, j: usize| {
+            let seg = |a: usize, b: usize| ((y[k][b] - y[k][a]) / (xs[b] - xs[a])).abs();
+            let mut s: f64 = 0.0;
+            if j > 0 {
+                s = s.max(seg(j - 1, j));
+            }
+            if j + 1 < cols {
+                s = s.max(seg(j, j + 1));
+            }
+            s
+        };
+        let gap = |s: f64| tool.max(0.0) * (1.0 + s * s).sqrt() + margin_for(tol, s);
+        // Pente de référence d'une paire : la plus forte des lignes voulues
+        // voisines (un faisceau prend la pente moyenne de ses lignes), sans
+        // retour des positions ordonnées (qui rendrait l'écart discontinu).
+        let w = SLOPE_WINDOW;
+        // Écarts minimaux d'après des pentes par ligne et par colonne.
+        let widths = |sl: &[Vec<f64>]| -> Vec<Vec<f64>> {
+            let mut mu = vec![vec![0.0; cols]; n];
+            for (k, row) in mu.iter_mut().enumerate().skip(1) {
+                let (lo, hi) = (k.saturating_sub(1 + w), (k + w).min(n - 1));
+                for (j, m) in row.iter_mut().enumerate() {
+                    let s = sl[lo..=hi].iter().map(|r| r[j]).fold(0.0, f64::max);
+                    *m = gap(s);
+                }
+            }
+            mu
+        };
+        let mut sr: Vec<Vec<f64>> = (0..n)
+            .map(|k| (0..cols).map(|j| slope(&raw, k, j)).collect())
+            .collect();
+        let mut y = order_columns(&raw, &widths(&sr));
+        for _ in 0..ORDER_PASSES {
+            // Un faisceau peut être plus raide que ses lignes voulues : la
+            // pente des traits ordonnés, étalée sur les colonnes voisines
+            // (maximum glissant puis moyenne glissante, l'écart reste
+            // continu), élargit l'écart, et la colonne est ordonnée à nouveau.
+            for (k, row) in sr.iter_mut().enumerate() {
+                let s_out: Vec<f64> = (0..cols).map(|j| slope(&y, k, j).max(row[j])).collect();
+                *row = sliding_mean(&sliding_max(&s_out, SLOPE_SPREAD), SLOPE_SPREAD);
+            }
+            y = order_columns(&raw, &widths(&sr));
+        }
+        let mut moved = 0;
+        for k in 0..n {
+            for j in 0..cols {
+                if (y[k][j] - raw[k][j]).abs() > 1e-9 {
+                    moved += 1;
+                }
+                self.u[k][j] = y[k][j] - self.base[k][j];
+            }
+        }
+        moved
+    }
+}
+
+/// Lignes voisines de part et d'autre d'une paire dont la pente compte pour
+/// son écart minimal (un faisceau réunit des lignes de pentes diverses).
+const SLOPE_WINDOW: usize = 4;
+
+/// Passes d'élargissement selon la pente des traits ordonnés.
+const ORDER_PASSES: usize = 3;
+
+/// Colonnes de part et d'autre sur lesquelles la pente est étalée.
+const SLOPE_SPREAD: usize = 16;
+
+/// Maximum de `v` sur [j − r, j + r] (file monotone).
+fn sliding_max(v: &[f64], r: usize) -> Vec<f64> {
+    let n = v.len();
+    let mut out = vec![0.0; n];
+    let mut q: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+    let mut next = 0;
+    for (j, o) in out.iter_mut().enumerate() {
+        let hi = (j + r).min(n - 1);
+        while next <= hi {
+            while q.back().is_some_and(|&b| v[b] <= v[next]) {
+                q.pop_back();
+            }
+            q.push_back(next);
+            next += 1;
+        }
+        while q.front().is_some_and(|&f| f + r < j) {
+            q.pop_front();
+        }
+        *o = v[q[0]];
+    }
+    out
+}
+
+/// Moyenne de `v` sur [j − r, j + r] (bornée aux extrémités).
+fn sliding_mean(v: &[f64], r: usize) -> Vec<f64> {
+    let n = v.len();
+    let mut pre = vec![0.0; n + 1];
+    for (i, x) in v.iter().enumerate() {
+        pre[i + 1] = pre[i] + x;
+    }
+    (0..n)
+        .map(|j| {
+            let (a, b) = (j.saturating_sub(r), (j + r).min(n - 1));
+            (pre[b + 1] - pre[a]) / (b + 1 - a) as f64
+        })
+        .collect()
+}
+
+/// Positions ordonnées de chaque colonne : y au plus près de `raw` (moindres
+/// carrés) avec y[k] − y[k − 1] ≥ mu[k] (régression isotone de
+/// raw[k] − Σ mu, blocs adjacents).
+fn order_columns(raw: &[Vec<f64>], mu: &[Vec<f64>]) -> Vec<Vec<f64>> {
+    let n = raw.len();
+    let cols = raw[0].len();
+    let mut out = vec![vec![0.0; cols]; n];
+    let mut shift = vec![0.0; n];
+    let mut v = vec![0.0; n];
+    // Blocs : (somme, nombre de points).
+    let mut blocks: Vec<(f64, usize)> = Vec::with_capacity(n);
+    for j in 0..cols {
+        for k in 0..n {
+            shift[k] = if k == 0 { 0.0 } else { shift[k - 1] + mu[k][j] };
+            v[k] = raw[k][j] - shift[k];
+        }
+        blocks.clear();
+        for &x in &v {
+            blocks.push((x, 1));
+            while blocks.len() > 1 {
+                let (s1, c1) = blocks[blocks.len() - 1];
+                let (s0, c0) = blocks[blocks.len() - 2];
+                if s0 / c0 as f64 <= s1 / c1 as f64 {
+                    break;
+                }
+                blocks.pop();
+                let last = blocks.len() - 1;
+                blocks[last] = (s0 + s1, c0 + c1);
+            }
+        }
+        let mut k = 0;
+        for &(sum, count) in &blocks {
+            let mean = sum / count as f64;
+            for _ in 0..count {
+                out[k][j] = mean + shift[k];
+                k += 1;
+            }
+        }
+    }
+    out
+}
+
 /// Marge entre deux traits voisins (mm) : trois tolérances, élargies selon
 /// la pente `s` (la simplification déplace un trait d'une tolérance au
 /// plus, mesurée en travers du trait).
@@ -455,18 +704,24 @@ fn lines(
     d: f64,
     f: &GenFrame,
     tol: f64,
+    tool: f64,
     c: &Controls,
     used: usize,
     out: &mut Families,
 ) -> Result<(), usize> {
     let (lo, hi) = f.local_box(angle);
-    let amax = envelope_max(g, c);
+    let dist = distortion(g);
+    // Portée des traits : ondulation, plus le déplacement du bruit.
+    let amax = envelope_max(g, c) + dist.map_or(0.0, |d| d.intensity);
     let mut step = f64::INFINITY;
     let (a1, l1) = finest(g, c.amplitude_max(base_amplitude(g)));
     step = step.min(sine_step(a1, l1, tol));
     if let Some(b) = c.blend {
         let (a2, l2) = finest(b, base_amplitude(b));
         step = step.min(sine_step(a2, l2, tol));
+    }
+    if let Some(dd) = dist {
+        step = step.min(noise_step(dd, tol));
     }
     let d_lo = c.spacing_min(d);
     if c.spacing.is_some() {
@@ -544,16 +799,26 @@ fn lines(
         grid.u.push(u);
         grid.e.push(e);
     }
-    let slope = |gr: &Grid, k: usize, j: usize| {
-        let (a, b) = (j.saturating_sub(1), (j + 1).min(xs.len() - 1));
-        if a == b {
-            return 0.0;
+    if let Some(dd) = dist {
+        // Déplacement du bruit, au point nominal de chaque ligne de base.
+        for (row, u) in grid.base.iter().zip(grid.u.iter_mut()) {
+            for ((&x, &b), uu) in xs.iter().zip(row).zip(u.iter_mut()) {
+                *uu += displacement(dd, to_world(x, b));
+            }
         }
-        let y = |i: usize| gr.base[k][i] + gr.u[k][i];
-        ((y(b) - y(a)) / (xs[b] - xs[a])).abs()
-    };
-    out.bounded +=
-        grid.bound(&|gr, k, j| margin_for(tol, slope(gr, k, j).max(slope(gr, k - 1, j))));
+        out.bounded += grid.order(&xs, tol, tool);
+    } else {
+        let slope = |gr: &Grid, k: usize, j: usize| {
+            let (a, b) = (j.saturating_sub(1), (j + 1).min(xs.len() - 1));
+            if a == b {
+                return 0.0;
+            }
+            let y = |i: usize| gr.base[k][i] + gr.u[k][i];
+            ((y(b) - y(a)) / (xs[b] - xs[a])).abs()
+        };
+        out.bounded +=
+            grid.bound(&|gr, k, j| margin_for(tol, slope(gr, k, j).max(slope(gr, k - 1, j))));
+    }
     for (row, u) in grid.base.iter().zip(&grid.u) {
         let pts = xs
             .iter()

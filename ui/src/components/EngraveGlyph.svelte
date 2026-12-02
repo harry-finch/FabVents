@@ -65,6 +65,8 @@
       ),
     ],
     hobnail: ['M3 9l6-6M3 15l12-12M3 21l18-18M9 21l12-12M15 21l6-6', 'M3 15l6 6M3 9l12 12M3 3l18 18M9 3l12 12M15 3l6 6'],
+    // Quatre tuiles de Truchet : un cercle au coin commun, un arc à chaque coin.
+    truchet: ['M17 12A5 5 0 1 1 7 12A5 5 0 1 1 17 12', 'M7 2A5 5 0 0 1 2 7M17 2A5 5 0 0 0 22 7M2 17A5 5 0 0 1 7 22M22 17A5 5 0 0 0 17 22'],
   };
 </script>
 

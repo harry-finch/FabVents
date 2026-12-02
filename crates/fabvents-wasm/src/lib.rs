@@ -112,6 +112,18 @@ impl Drawing {
     }
 }
 
+/// Nombre de lignes de chaque calque de vagues sur son masque (R-050) :
+/// `{"<id du calque>": n}`.
+fn line_counts(project: &Project) -> serde_json::Value {
+    let mut m = serde_json::Map::new();
+    for l in &project.engraving.layers {
+        if let Some(n) = fabvents_core::engrave::line_count(l, &project.plate) {
+            m.insert(l.id.to_string(), json!(n));
+        }
+    }
+    serde_json::Value::Object(m)
+}
+
 fn read(project_json: &str) -> Result<Project, JsError> {
     Project::from_json(project_json).map_err(|e| JsError::new(e.code()))
 }
@@ -202,6 +214,7 @@ impl Engine {
                 "metrics": frame.engraving.metrics,
                 "fingerprint": fabvents_core::engrave::fingerprint(&frame.engraving.strokes),
                 "recomputed": self.pipeline.engraved_run,
+                "lines": line_counts(&project),
             },
             "stages": self.pipeline.last_runs,
         })

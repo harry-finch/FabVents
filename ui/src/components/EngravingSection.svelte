@@ -34,17 +34,22 @@
   /** Graine du dernier tirage « Au hasard » du calque choisi. */
   const seed = $derived(layer ? (store.engraveSeeds[layer.id] ?? null) : null);
 
-  /** Réglage du générateur du calque choisi. */
-  function setGen(field: string, v: number | string) {
+  /** Réglage du générateur du calque choisi (`undefined` : retiré du fichier). */
+  function setGen(field: string, v: unknown) {
     if (!layer) return;
     store.editEngraveLayer(
       layer.id,
       (l) => {
-        (l.generator as unknown as Record<string, unknown>)[field] = v;
+        const g = l.generator as unknown as Record<string, unknown>;
+        if (v === undefined) delete g[field];
+        else g[field] = v;
       },
       field,
     );
   }
+
+  /** Nombre de lignes du calque de vagues sur son masque (R-050). */
+  const lineCount = $derived(layer ? store.frame?.report.engraving?.lines?.[String(layer.id)] : undefined);
 
   /** Option du générateur (absente quand elle est fausse, comme dans le fichier). */
   function setFlag(field: 'golden' | 'counter', on: boolean) {
@@ -154,7 +159,7 @@
     {/if}
 
     {@const g = layer.generator}
-    <GeneratorFields {g} {f} set={setGen} flag={setFlag} />
+    <GeneratorFields {g} {f} set={setGen} flag={setFlag} lines={lineCount} />
 
     <p class="sub" use:tip={t('engrave.followHint')}>{t('engrave.follow')}</p>
     <div class="follow" role="group" aria-label={t('engrave.follow')}>
@@ -162,21 +167,23 @@
         {@const on = !!layer.follow?.[ch]}
         {@const ok = generatorFollows(g.type, ch)}
         <!-- Cases à cocher indépendantes (et non un sélecteur à choix unique). -->
-        <label class="check" class:off={!ok && !on} use:tip={ok ? t(`engrave.followHints.${ch}`) : t('engrave.followUnsupported')}>
+        <label class="check" class:off={!ok && !on} use:tip={ok ? t(g.type === 'truchet' ? 'engrave.followHints.morphTruchet' : `engrave.followHints.${ch}`) : t('engrave.followUnsupported')}>
           <input
             type="checkbox"
             checked={on}
             disabled={!ok && !on}
             onchange={(e) => store.setEngraveFollow(layer.id, ch as Channel, (e.currentTarget as HTMLInputElement).checked)}
           />
-          {t(`engrave.followItems.${ch}`)}
+          {t(g.type === 'truchet' && ch === 'morph' ? 'engrave.followItems.orientation' : `engrave.followItems.${ch}`)}
         </label>
       {/each}
     </div>
     {#if idle.length}
       <p class="note">{t('engrave.followIdle', { channels: idle.map((ch) => t(`channels.${ch}`)).join(', ') })}</p>
     {/if}
-    {#if layer.follow?.morph && generatorFollows(g.type, 'morph')}
+    {#if layer.follow?.morph && generatorFollows(g.type, 'morph') && g.type === 'truchet'}
+      <p class="note">{t('engrave.truchet.driven')}</p>
+    {:else if layer.follow?.morph && generatorFollows(g.type, 'morph')}
       <p class="sub" use:tip={t('engrave.blendHint')}>{t('engrave.blend')}</p>
       <GeneratorPicker {layer} blend />
       {@const b = layer.blend}

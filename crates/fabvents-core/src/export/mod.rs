@@ -4,7 +4,8 @@
 //! « gravure » (noir, écrite en premier : gravée avant toute découpe),
 //! contour de la plaque sur « extérieur » (rouge, découpé en dernier),
 //! perforations sur « intérieur » (bleu). Les cercles restent des cercles et
-//! les arcs des arcs (voir `contour`). Chaque format a aussi un export de la
+//! les arcs des arcs (voir `contour`), y compris les quarts de cercle d'un
+//! Truchet gravé (R-051, [`Drawing::stroke_arcs`]). Chaque format a aussi un export de la
 //! gravure seule (traceur).
 
 pub mod dxf;
@@ -118,6 +119,25 @@ impl<'a> Drawing<'a> {
             .layers
             .get(s.layer)
             .map_or(0.1, |l| l.tool)
+    }
+
+    /// Sommets d'un trait dont les arcs sont exacts (*bulge*), pour un
+    /// calque Truchet à arcs (R-051) ; `None` : polyligne droite.
+    pub fn stroke_arcs(&self, s: &Stroke) -> Option<Vec<crate::contour::Vertex>> {
+        let l = self.project.engraving.layers.get(s.layer)?;
+        match &l.generator {
+            crate::project::Generator::Truchet(t)
+                if t.tile == crate::project::TruchetTile::Arcs =>
+            {
+                Some(crate::engrave::truchet::arcs(
+                    &s.points,
+                    s.closed,
+                    crate::engrave::truchet::arc_radius(t),
+                    self.project.engraving.tolerance,
+                ))
+            }
+            _ => None,
+        }
     }
 }
 

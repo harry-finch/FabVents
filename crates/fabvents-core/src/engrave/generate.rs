@@ -119,6 +119,11 @@ pub trait Modulation {
     fn phase(&self, _at: Vec2) -> f64 {
         0.0
     }
+    /// Canal Forme en `at` (0 à 1) quand il est suivi (orientation des
+    /// tuiles d'un Truchet, R-051) ; `None` sinon.
+    fn morph(&self, _at: Vec2) -> Option<f64> {
+        None
+    }
 }
 
 /// Aucune modulation : les réglages du calque partout.
@@ -150,6 +155,7 @@ pub fn density_field(g: &Generator) -> &'static str {
         Generator::Spirals(s) if s.kind == SpiralKind::Logarithmic => "growth",
         Generator::Spirals(_) => "pitch",
         Generator::Spirograph(_) => "copies",
+        Generator::Truchet(_) => "side",
         _ => "spacing",
     }
 }
@@ -177,6 +183,18 @@ pub fn generate_with(
         out: Vec::new(),
     };
     match g {
+        // Vagues distordues (R-050) : familles ordonnées, sans épaisseur
+        // d'outil connue ici (`generate_lines` passe celle du calque).
+        Generator::Waves(_) if super::modulate::distortion(g).is_some() => {
+            return super::modulate::families(
+                g,
+                frame,
+                tol,
+                0.0,
+                &super::modulate::Controls::none(),
+            )
+            .map(|f| f.lines)
+        }
         Generator::Waves(w) => return waves(w, frame, tol),
         Generator::Rosette(r) => rosette(r, frame, &mut s)?,
         Generator::Barleycorn(b) => barleycorn(b, frame, &mut s)?,
@@ -186,6 +204,7 @@ pub fn generate_with(
         Generator::Spirals(p) => spirals(p, frame, m, &mut s)?,
         Generator::Spirograph(p) => spirograph(p, frame, m, &mut s)?,
         Generator::Hobnail(h) => return hobnail(h, frame),
+        Generator::Truchet(t) => return super::truchet::generate(t, frame, tol, m),
     }
     Ok(s.out)
 }
@@ -273,6 +292,7 @@ fn hobnail(h: &Hobnail, f: &GenFrame) -> Result<Vec<Polyline>, usize> {
         wavelength: 1.0,
         phase: 0.0,
         angle,
+        distortion: None,
     };
     let mut out = waves(&family(h.rotation), f, 1.0)?;
     let second = waves(&family(h.rotation + cross), f, 1.0).map_err(|n| n + out.len() * 2)?;

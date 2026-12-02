@@ -109,9 +109,34 @@ fn engraving(s: &mut String, d: &Drawing, h: f64) {
             let _ = writeln!(s, r#"    <g stroke-width="{}">"#, num(d.tool(st), DECIMALS));
         }
         let mut data = String::with_capacity(st.points.len() * 16);
-        for (i, p) in st.points.iter().enumerate() {
-            data.push(if i == 0 { 'M' } else { 'L' });
-            let _ = write!(data, "{} {}", num(p.x, DECIMALS), num(h - p.y, DECIMALS));
+        match d.stroke_arcs(st) {
+            // Truchet gravé (R-051) : arcs exacts (commande A).
+            Some(v) if v.len() >= 2 => {
+                let pt = |p: Vec2| format!("{} {}", num(p.x, DECIMALS), num(h - p.y, DECIMALS));
+                let _ = write!(data, "M{}", pt(v[0].p));
+                let n = v.len();
+                let last = if st.closed { n } else { n - 1 };
+                for i in 0..last {
+                    let (a, b) = (v[i], v[(i + 1) % n]);
+                    if a.bulge == 0.0 {
+                        if i + 1 < n {
+                            let _ = write!(data, "L{}", pt(b.p));
+                        }
+                    } else {
+                        let (_, r) = bulge_arc(a.p, b.p, a.bulge);
+                        let rr = num(r, DECIMALS);
+                        // Arc mineur ; Y retourné : sens trigonométrique → 0.
+                        let sweep = u8::from(a.bulge < 0.0);
+                        let _ = write!(data, "A{rr} {rr} 0 0 {sweep} {}", pt(b.p));
+                    }
+                }
+            }
+            _ => {
+                for (i, p) in st.points.iter().enumerate() {
+                    data.push(if i == 0 { 'M' } else { 'L' });
+                    let _ = write!(data, "{} {}", num(p.x, DECIMALS), num(h - p.y, DECIMALS));
+                }
+            }
         }
         if st.closed {
             data.push('Z');
@@ -153,7 +178,13 @@ pub fn path_data(d: &mut String, c: &Contour, h: f64, decimals: usize) {
             let r = num(*radius, decimals);
             let a = Vec2::new(center.x - radius, center.y);
             let b = Vec2::new(center.x + radius, center.y);
-            let _ = write!(d, "M{}A{r} {r} 0 1 0 {}A{r} {r} 0 1 0 {}Z", pt(a), pt(b), pt(a));
+            let _ = write!(
+                d,
+                "M{}A{r} {r} 0 1 0 {}A{r} {r} 0 1 0 {}Z",
+                pt(a),
+                pt(b),
+                pt(a)
+            );
         }
         Contour::Path(v) if v.len() >= 2 => {
             let n = v.len();

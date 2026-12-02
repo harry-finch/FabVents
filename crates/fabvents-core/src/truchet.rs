@@ -102,11 +102,18 @@ pub fn tiles(t: &Truchet, plate: &Plate) -> Result<Seeds, Issue> {
 /// Orientation B tirée au hasard pour la tuile d'indices `ij` : vraie avec
 /// la probabilité `proportion` (jamais à 0, toujours à 1).
 pub fn random_b(t: &Truchet, ij: [i32; 2]) -> bool {
-    let h = mix(mix(t.seed ^ SALT)
+    draw_b(t.seed, t.proportion, ij)
+}
+
+/// Tirage de l'orientation B de la tuile d'indices `ij` : vrai avec la
+/// probabilité `proportion` (jamais à 0, toujours à 1). Ne dépend que de la
+/// graine et des indices entiers (perforation R-023, gravure R-051).
+pub fn draw_b(seed: u64, proportion: f64, ij: [i32; 2]) -> bool {
+    let h = mix(mix(seed ^ SALT)
         ^ (ij[0] as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ (ij[1] as i64 as u64).rotate_left(32));
     let u = (h >> 11) as f64 / (1u64 << 53) as f64;
-    u < t.proportion
+    u < proportion
 }
 
 /// Fentes de la tuile centrée en `c`, dans l'orientation B si `b`, de

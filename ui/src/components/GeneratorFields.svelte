@@ -7,29 +7,63 @@
   import Field from './Field.svelte';
   import Segmented from './Segmented.svelte';
   import Disclosure from './Disclosure.svelte';
+  import { Dices } from '@lucide/svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import type { EngraveGenerator, SpiralsKind } from '../lib/types';
+  import { DISTORTION_DEFAULT, type Distortion, type EngraveGenerator, type SpiralsKind, type TruchetSymmetry, type TruchetTile } from '../lib/types';
 
+  // `lines` : nombre de lignes des vagues sur le masque (R-050), donné par
+  // le moteur ; absent pour une source de Chemin.
   let {
     g,
     f,
     set,
     flag,
+    lines,
   }: {
     g: EngraveGenerator;
     f: (name: string) => string | undefined;
-    set: (field: string, v: number | string) => void;
+    set: (field: string, v: unknown) => void;
     flag: (field: 'golden' | 'counter', on: boolean) => void;
+    lines?: number;
   } = $props();
+
+  /** Intensité de la distorsion (R-050) : 0 la retire (vagues régulières,
+   *  au micron) ; la première fois, réglages de départ. */
+  function setIntensity(v: number) {
+    if (g.type !== 'waves') return;
+    set('distortion', v === 0 ? undefined : { ...(g.distortion ?? DISTORTION_DEFAULT), intensity: v });
+  }
+
+  function setDistortion(d: Distortion, patch: Partial<Distortion>) {
+    set('distortion', { ...d, ...patch });
+  }
 </script>
 
 {#if g.type === 'waves'}
   <NumField label={t('engrave.waves.spacing')} hint={t('engrave.waves.spacingHint')} field={f('spacing')} min={0} value={g.spacing} onchange={(v) => set('spacing', v)} />
+  {#if lines != null}
+    <Field label={t('engrave.waves.lines')} hint={t('engrave.waves.linesHint')}>
+      <span class="val tabular">{lines}</span>
+    </Field>
+  {/if}
   <NumField label={t('engrave.waves.amplitude')} hint={t('engrave.waves.amplitudeHint')} field={f('amplitude')} min={0} value={g.amplitude} onchange={(v) => set('amplitude', v)} />
   <NumField label={t('engrave.waves.wavelength')} hint={t('engrave.waves.wavelengthHint')} field={f('wavelength')} min={0} value={g.wavelength} onchange={(v) => set('wavelength', v)} />
   <NumField label={t('engrave.waves.phase')} hint={t('engrave.waves.phaseHint')} field={f('phase')} kind="angle" value={g.phase} onchange={(v) => set('phase', v)} />
   <NumField label={t('engrave.waves.angle')} hint={t('engrave.waves.angleHint')} field={f('angle')} kind="angle" value={g.angle} onchange={(v) => set('angle', v)} />
+  <p class="sub" use:tip={t('engrave.waves.distortionHint')}>{t('engrave.waves.distortion')}</p>
+  <NumField label={t('engrave.waves.intensity')} hint={t('engrave.waves.intensityHint')} field={f('distortion.intensity')} min={0} value={g.distortion?.intensity ?? 0} onchange={setIntensity} />
+  {#if g.distortion}
+    {@const d = g.distortion}
+    <NumField label={t('engrave.waves.scale')} hint={t('engrave.waves.scaleHint')} field={f('distortion.scale')} min={0} value={d.scale} onchange={(v) => setDistortion(d, { scale: v })} />
+    <Field label={t('engrave.waves.octaves')} hint={t('engrave.waves.octavesHint')}>
+      <Segmented label={t('engrave.waves.octaves')} value={String(d.octaves)} options={['1', '2', '3', '4'].map((id) => ({ id, label: id }))} onchange={(v: string) => setDistortion(d, { octaves: Number(v) })} />
+    </Field>
+    <Field label={t('engrave.seed')} hint={t('engrave.waves.seedHint')}>
+      <span class="val tabular">{d.seed}</span>
+      <button class="btn quiet grow-right" type="button" use:tip={t('engrave.reroll')} onclick={() => setDistortion(d, { seed: (d.seed % 99999) + 1 })}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+    </Field>
+  {/if}
 {:else if g.type === 'rosette' || g.type === 'barleycorn' || g.type === 'moire'}
   <NumField label={t('engrave.f.lobes')} hint={t('engrave.f.lobesHint')} field={f('lobes')} kind="count" min={0} value={g.lobes} onchange={(v) => set('lobes', v)} />
   {#if g.type === 'moire'}
@@ -133,9 +167,51 @@
     <NumField label={t('engrave.f.angle')} hint={t('engrave.f.angleHint')} field={f('angle')} kind="angle" value={g.angle} onchange={(v) => set('angle', v)} />
   {/if}
   <NumField label={t('engrave.f.rotation')} hint={t('engrave.f.rotationHint')} field={f('rotation')} kind="angle" value={g.rotation} onchange={(v) => set('rotation', v)} />
+{:else if g.type === 'truchet'}
+  <p class="sub" use:tip={t('engrave.truchet.tileHint')}>{t('engrave.truchet.tile')}</p>
+  <Segmented
+    label={t('engrave.truchet.tile')}
+    value={g.tile}
+    options={[
+      { id: 'arcs', label: t('engrave.truchet.arcs'), hint: t('engrave.truchet.arcsHint') },
+      { id: 'diagonals', label: t('engrave.truchet.diagonals'), hint: t('engrave.truchet.diagonalsHint') },
+    ]}
+    onchange={(v: TruchetTile) => set('tile', v)}
+  />
+  <NumField label={t('engrave.truchet.side')} hint={t('engrave.truchet.sideHint')} field={f('side')} min={0} value={g.side} onchange={(v) => set('side', v)} />
+  <NumField label={t('engrave.truchet.proportion')} hint={t('engrave.truchet.proportionHint')} kind="percent" decimals={0} step={5} field={f('proportion')} min={0} max={1} value={g.proportion} onchange={(v) => set('proportion', v)} />
+  <Field label={t('engrave.seed')} hint={t('engrave.truchet.seedHint')}>
+    <span class="val tabular">{g.seed}</span>
+    <button class="btn quiet grow-right" type="button" use:tip={t('engrave.reroll')} onclick={() => set('seed', (g.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+  </Field>
+  <p class="sub" use:tip={t('engrave.truchet.symmetryHint')}>{t('engrave.truchet.symmetry')}</p>
+  <Segmented
+    label={t('engrave.truchet.symmetry')}
+    value={g.symmetry ?? 'none'}
+    options={[
+      { id: 'none', label: t('engrave.truchet.symNone'), hint: t('engrave.truchet.symNoneHint') },
+      { id: 'vertical', label: t('engrave.truchet.symVertical'), hint: t('engrave.truchet.symVerticalHint') },
+      { id: 'horizontal', label: t('engrave.truchet.symHorizontal'), hint: t('engrave.truchet.symHorizontalHint') },
+      { id: 'both', label: t('engrave.truchet.symBoth'), hint: t('engrave.truchet.symBothHint') },
+    ]}
+    onchange={(v: TruchetSymmetry) => set('symmetry', v === 'none' ? undefined : v)}
+  />
+  <NumField label={t('engrave.truchet.angle')} hint={t('engrave.truchet.angleHint')} field={f('angle')} kind="angle" value={g.angle} onchange={(v) => set('angle', v)} />
+  <Disclosure id="engrave.truchet" label={t('engrave.truchet.offset')}>
+    <NumField label={t('engrave.truchet.offsetX')} hint={t('engrave.truchet.offsetHint')} field={f('offset_x')} value={g.offset_x} onchange={(v) => set('offset_x', v)} />
+    <NumField label={t('engrave.truchet.offsetY')} hint={t('engrave.truchet.offsetHint')} field={f('offset_y')} value={g.offset_y} onchange={(v) => set('offset_y', v)} />
+  </Disclosure>
 {/if}
 
 <style>
+  .val {
+    color: var(--text-primary);
+  }
+
+  .grow-right {
+    margin-left: auto;
+  }
+
   .sub {
     margin: var(--s1) 0 0;
     color: var(--text-secondary);

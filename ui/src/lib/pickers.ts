@@ -12,7 +12,7 @@
 //   lignes fluides) ;
 // - Avancé : le placement écrit (script).
 // Générateurs : selon la nature de leurs traits (`generatorNature`) :
-// lignes, anneaux, rayons et figures.
+// lignes, anneaux, rayons et figures, pavages (Truchet gravé, R-051).
 
 import type { GeneratorType, LayoutMode } from './types';
 
@@ -30,6 +30,7 @@ export const GENERATOR_GROUPS: readonly PickerGroup<GeneratorType>[] = [
   { id: 'lines', items: ['waves', 'hobnail'] },
   { id: 'rings', items: ['rosette', 'barleycorn', 'moire', 'compass'] },
   { id: 'rays', items: ['sunburst', 'spirals', 'spirograph'] },
+  { id: 'tiles', items: ['truchet'] },
 ];
 
 /** Groupes réduits aux options proposées (`offered`), sans groupe vide

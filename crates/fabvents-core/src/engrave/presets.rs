@@ -172,8 +172,56 @@ fn hobnail(f: &Fit, cell: HobnailCell, spacing: f64, angle: f64, rotation: f64) 
     })
 }
 
+/// Sels des suites de tirage de la distorsion et du Truchet.
+const DISTORTION_SALT: u64 = 0xD157_0000_0000_0050;
+const TRUCHET_SALT: u64 = 0x7C4E_0000_0000_0051;
+
+/// Vagues distordues (R-050) : écart, amplitude et longueur d'onde en
+/// unités ; intensité et échelle du bruit en part du rayon utile (le
+/// dessin garde ses proportions d'un cadran à un panneau).
+#[allow(clippy::too_many_arguments)]
+fn distorted(
+    f: &Fit,
+    spacing: f64,
+    amplitude: f64,
+    wavelength: f64,
+    phase: f64,
+    intensity: f64,
+    scale: f64,
+    octaves: u32,
+    seed: u64,
+) -> Generator {
+    Generator::Waves(Waves {
+        spacing: f.u(spacing),
+        amplitude: f.u(amplitude),
+        wavelength: f.u(wavelength),
+        phase,
+        angle: 0.0,
+        distortion: Some(Distortion {
+            intensity: round2(intensity * f.outer),
+            scale: round2((scale * f.outer).max(1.0)),
+            octaves,
+            seed,
+        }),
+    })
+}
+
+/// Truchet gravé (R-051) : côté en unités d'écart.
+fn truchet(f: &Fit, side: f64, proportion: f64, seed: u64, symmetry: TruchetSymmetry) -> Generator {
+    Generator::Truchet(EngraveTruchet {
+        tile: TruchetTile::Arcs,
+        side: f.u(side),
+        angle: 0.0,
+        offset_x: 0.0,
+        offset_y: 0.0,
+        proportion,
+        seed,
+        symmetry,
+    })
+}
+
 /// Préréglages, dans l'ordre d'affichage.
-pub static PRESETS: [Preset; 20] = [
+pub static PRESETS: [Preset; 26] = [
     Preset {
         id: "barleycorn_medallion",
         title: "Médaillon grain d'orge",
@@ -407,6 +455,42 @@ pub static PRESETS: [Preset; 20] = [
             })
         },
     },
+    Preset {
+        id: "contour_lines",
+        title: "Courbes de niveau",
+        description: "Lignes parallèles déformées par un bruit ample : une carte topographique.",
+        build: |f| distorted(f, 1.6, 0.0, 16.0, 0.0, 0.25, 0.85, 2, 1),
+    },
+    Preset {
+        id: "fabric",
+        title: "Tissu",
+        description: "Lignes serrées, fine ondulation et bruit détaillé : un tissu froissé.",
+        build: |f| distorted(f, 1.2, 0.25, 5.0, 0.0, 0.055, 0.35, 3, 3),
+    },
+    Preset {
+        id: "dunes",
+        title: "Dunes",
+        description: "Longues ondulations que le vent déforme lentement.",
+        build: |f| distorted(f, 1.8, 1.2, 40.0, 12.0, 0.25, 1.4, 1, 5),
+    },
+    Preset {
+        id: "truchet_maze",
+        title: "Labyrinthe de Truchet",
+        description: "Quarts de cercle tirés au hasard : boucles et méandres continus.",
+        build: |f| truchet(f, 8.0, 0.5, 1, TruchetSymmetry::None),
+    },
+    Preset {
+        id: "regular_meanders",
+        title: "Méandres réguliers",
+        description: "Toutes les tuiles dans le même sens : des vagues en diagonale.",
+        build: |f| truchet(f, 8.0, 0.0, 1, TruchetSymmetry::None),
+    },
+    Preset {
+        id: "mirror_truchet",
+        title: "Truchet miroir",
+        description: "Tirage reflété autour des deux axes : un labyrinthe symétrique.",
+        build: |f| truchet(f, 7.0, 0.5, 4, TruchetSymmetry::Both),
+    },
 ];
 
 /// Préréglage de départ de chaque générateur, quand on en change.
@@ -421,6 +505,7 @@ pub fn starter(kind: &str) -> Option<&'static Preset> {
         "spirals" => "wavy_spiral",
         "spirograph" => "spirograph_10_3",
         "hobnail" => "clous_de_paris",
+        "truchet" => "truchet_maze",
         _ => return None,
     };
     find(id)
@@ -441,6 +526,7 @@ pub fn for_kind_fit(kind: &str, f: &Fit) -> Option<Generator> {
             wavelength: f.u(16.0),
             phase: 0.0,
             angle: 0.0,
+            distortion: None,
         }));
     }
     starter(kind).map(|p| p.build(f))
@@ -460,15 +546,52 @@ pub fn random_fit(seed: u64, f: &Fit) -> Generator {
     let int = |r: &mut Rng, a: u32, b: u32| a + (r.next_u64() % (b - a + 1) as u64) as u32;
     let s = |r: &mut Rng, a: f64, b: f64| round2(f.unit * r.range(a, b));
     let deg = |r: &mut Rng, a: f64, b: f64| r.range(a, b).round();
-    let kind = int(&mut r, 0, GENERATORS.len() as u32 - 1) as usize;
+    // Truchet (R-051) : tiré d'une suite à part, une fois sur dix ; sinon
+    // les générateurs d'avant, aux mêmes réglages pour une même graine.
+    let mut q = Rng::new(seed ^ TRUCHET_SALT);
+    if q.unit() < 0.1 {
+        let symmetry = match int(&mut q, 0, 5) {
+            0 => TruchetSymmetry::Horizontal,
+            1 => TruchetSymmetry::Vertical,
+            2 => TruchetSymmetry::Both,
+            _ => TruchetSymmetry::None,
+        };
+        return Generator::Truchet(EngraveTruchet {
+            tile: if q.unit() < 0.8 {
+                TruchetTile::Arcs
+            } else {
+                TruchetTile::Diagonals
+            },
+            side: round2(f.unit * q.range(5.0, 14.0)),
+            angle: if q.unit() < 0.3 { 45.0 } else { 0.0 },
+            offset_x: 0.0,
+            offset_y: 0.0,
+            proportion: round2(q.range(0.2, 0.8)),
+            seed: q.next_u64() % 100_000,
+            symmetry,
+        });
+    }
+    let kind = int(&mut r, 0, GENERATORS.len() as u32 - 2) as usize;
     match GENERATORS[kind] {
-        "waves" => Generator::Waves(Waves {
-            spacing: s(&mut r, 0.8, 2.4),
-            amplitude: s(&mut r, 0.0, 1.5),
-            wavelength: s(&mut r, 6.0, 24.0),
-            phase: deg(&mut r, 0.0, 30.0),
-            angle: deg(&mut r, 0.0, 180.0),
-        }),
+        "waves" => {
+            // Distorsion (R-050) : tirée d'une suite à part, pour garder les
+            // autres réglages des graines d'avant.
+            let mut q = Rng::new(seed ^ DISTORTION_SALT);
+            let distortion = (q.unit() < 0.6).then(|| Distortion {
+                intensity: round2(f.outer * q.range(0.03, 0.3)),
+                scale: round2((f.outer * q.range(0.3, 1.2)).max(1.0)),
+                octaves: int(&mut q, 1, 3),
+                seed: q.next_u64() % 100_000,
+            });
+            Generator::Waves(Waves {
+                spacing: s(&mut r, 0.8, 2.4),
+                amplitude: s(&mut r, 0.0, 1.5),
+                wavelength: s(&mut r, 6.0, 24.0),
+                phase: deg(&mut r, 0.0, 30.0),
+                angle: deg(&mut r, 0.0, 180.0),
+                distortion,
+            })
+        }
         "rosette" => {
             let spacing = s(&mut r, 0.7, 1.6);
             let harmonic = if r.unit() < 0.4 {
@@ -666,6 +789,7 @@ pub fn portrait(project: &mut Project, layer: u32, image: u32) -> Result<(), &'s
         wavelength: round2(2.5 * spacing),
         phase: 0.0,
         angle: 0.0,
+        distortion: None,
     });
     l.follow = Follow {
         size: true,

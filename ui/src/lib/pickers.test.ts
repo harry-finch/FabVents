@@ -53,3 +53,15 @@ test('nom sous la grille des formes : survol, puis focus, puis forme choisie', a
   assert.equal(peeked({ hover: null, focus: 'slot' }, 'leaf'), 'slot');
   assert.equal(peeked({ hover: 'ellipse', focus: 'slot' }, 'leaf'), 'ellipse');
 });
+
+test('Truchet gravé (R-051) : groupe des pavages, ne suit que la Forme', async () => {
+  const { generatorFollows } = await import('./types.ts');
+  assert.deepEqual(GENERATOR_GROUPS.at(-1), { id: 'tiles', items: ['truchet'] });
+  assert.equal(generatorNature('truchet'), 'tiles');
+  assert.deepEqual(
+    (['size', 'spacing', 'angle', 'morph'] as const).filter((ch) => generatorFollows('truchet', ch)),
+    ['morph'],
+  );
+  // Second générateur d'un mélange : aucun autre pavage, groupe absent.
+  assert.deepEqual(offeredGroups(GENERATOR_GROUPS, ['waves']), [{ id: 'lines', items: ['waves'] }]);
+});

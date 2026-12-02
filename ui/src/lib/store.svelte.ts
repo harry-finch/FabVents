@@ -942,7 +942,8 @@ class Store {
     const l = this.engraveLayers.find((x) => x.id === id);
     if (!l) return;
     let blend: EngraveGenerator | null = null;
-    if (on && ch === 'morph' && (!l.blend || generatorNature(l.blend.type) !== generatorNature(l.generator.type))) {
+    // Truchet (R-051) : la Forme oriente les tuiles, sans second générateur.
+    if (on && ch === 'morph' && generatorNature(l.generator.type) !== 'tiles' && (!l.blend || generatorNature(l.blend.type) !== generatorNature(l.generator.type))) {
       blend = await this.#blendStarter(l, this.#defaultBlend(l.generator.type));
       if (!blend) return;
     }

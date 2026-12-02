@@ -1881,6 +1881,9 @@ pub enum Nature {
     Arms,
     /// Figure fermée (spirographe).
     Figure,
+    /// Tuiles d'un pavage (Truchet) : l'orientation de chaque tuile suit le
+    /// canal Forme, rien d'autre ne se module.
+    Tiles,
 }
 
 /// Générateur de traits d'un calque (formules : ADR-0021 et ADR-0022).
@@ -1910,6 +1913,9 @@ pub enum Generator {
     Spirograph(Spirograph),
     /// Clous de Paris : deux familles de droites croisées.
     Hobnail(Hobnail),
+    /// Truchet gravé (R-051) : quarts de cercle (ou diagonales) de tuiles
+    /// carrées, raccordés en traits continus.
+    Truchet(EngraveTruchet),
 }
 
 impl Default for Generator {
@@ -1932,12 +1938,16 @@ impl Generator {
             Generator::Spirals(_) => "spirals",
             Generator::Spirograph(_) => "spirograph",
             Generator::Hobnail(_) => "hobnail",
+            Generator::Truchet(_) => "truchet",
         }
     }
 
     /// Générateur rayonnant (autour d'un centre) plutôt que rectiligne.
     pub fn is_radial(&self) -> bool {
-        !matches!(self, Generator::Waves(_) | Generator::Hobnail(_))
+        !matches!(
+            self,
+            Generator::Waves(_) | Generator::Hobnail(_) | Generator::Truchet(_)
+        )
     }
 
     /// Nature de ses traits.
@@ -1951,15 +1961,18 @@ impl Generator {
             Generator::Sunburst(_) => Nature::Rays,
             Generator::Spirals(_) => Nature::Arms,
             Generator::Spirograph(_) => Nature::Figure,
+            Generator::Truchet(_) => Nature::Tiles,
         }
     }
 
     /// Canaux des contrôleurs que ce générateur sait suivre : Taille
     /// (amplitude), Espacement (écart), Angle (déphasage), Forme (mélange,
     /// lignes et anneaux seulement). Les clous de Paris n'ont ni amplitude
-    /// ni phase ; seuls les lignes et les anneaux ont un écart.
+    /// ni phase ; seuls les lignes et les anneaux ont un écart. Le Truchet
+    /// ne suit que la Forme : elle impose l'orientation des tuiles (R-051).
     pub fn follows(&self, ch: Channel) -> bool {
         match (self, ch) {
+            (Generator::Truchet(_), ch) => ch == Channel::Morph,
             (Generator::Hobnail(_), Channel::Size | Channel::Angle) => false,
             (Generator::Spirograph(_), Channel::Angle) => false,
             (_, Channel::Spacing | Channel::Morph) => {
@@ -1971,7 +1984,7 @@ impl Generator {
 }
 
 /// Identifiants des générateurs, dans l'ordre d'affichage.
-pub const GENERATORS: [&str; 9] = [
+pub const GENERATORS: [&str; 10] = [
     "waves",
     "rosette",
     "barleycorn",
@@ -1981,6 +1994,7 @@ pub const GENERATORS: [&str; 9] = [
     "spirals",
     "spirograph",
     "hobnail",
+    "truchet",
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1996,6 +2010,10 @@ pub struct Waves {
     pub phase: f64,
     /// Direction des lignes (degrés, 0 : horizontales).
     pub angle: f64,
+    /// Distorsion par un bruit lisse (R-050) ; absente ou d'intensité
+    /// nulle : les vagues sinusoïdales, au micron.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distortion: Option<Distortion>,
 }
 
 impl Default for Waves {
@@ -2006,8 +2024,43 @@ impl Default for Waves {
             wavelength: 8.0,
             phase: 0.0,
             angle: 0.0,
+            distortion: None,
         }
     }
+}
+
+/// Distorsion des vagues (R-050) : chaque ligne est déplacée
+/// perpendiculairement à sa direction de I·g / √(1 + g²), g = 0,75 · le
+/// bruit fractal du moteur (R-015) au point nominal de la ligne divisé par
+/// l'échelle : toujours moins que I. Deux lignes
+/// voisines ne se croisent jamais : là où le bruit les rapprocherait sous
+/// l'épaisseur d'outil, elles sont écartées (ADR-0026).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Distortion {
+    /// Intensité I : déplacement maximal (mm, ≥ 0 ; 0 : aucune distorsion).
+    pub intensity: f64,
+    /// Échelle : taille des ondulations du bruit (mm, > 0).
+    pub scale: f64,
+    /// Détails : octaves du bruit (1 à 4).
+    pub octaves: u32,
+    pub seed: u64,
+}
+
+impl Default for Distortion {
+    fn default() -> Self {
+        Self {
+            intensity: 4.0,
+            scale: 40.0,
+            octaves: 2,
+            seed: 1,
+        }
+    }
+}
+
+impl Distortion {
+    /// Octaves au plus des détails.
+    pub const MAX_OCTAVES: u32 = 4;
 }
 
 /// Rosette : cercle k de rayon R₀ + k·d (k ≥ 0), ondulé de n lobes.
@@ -2289,6 +2342,74 @@ impl Default for Hobnail {
             spacing: 1.0,
             angle: 60.0,
             rotation: 45.0,
+        }
+    }
+}
+
+/// Symétrie du tirage des orientations d'un Truchet gravé.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TruchetSymmetry {
+    #[default]
+    None,
+    /// Miroir autour de l'axe horizontal du réseau (haut ↔ bas).
+    Horizontal,
+    /// Miroir autour de l'axe vertical du réseau (gauche ↔ droite).
+    Vertical,
+    /// Les deux miroirs.
+    Both,
+}
+
+impl TruchetSymmetry {
+    /// Miroirs (autour de l'axe vertical, autour de l'axe horizontal).
+    pub fn mirrors(self) -> (bool, bool) {
+        match self {
+            TruchetSymmetry::None => (false, false),
+            TruchetSymmetry::Horizontal => (false, true),
+            TruchetSymmetry::Vertical => (true, false),
+            TruchetSymmetry::Both => (true, true),
+        }
+    }
+}
+
+/// Truchet gravé (R-051, ADR-0027) : réseau de tuiles carrées de côté s,
+/// la tuile (i, j) couvrant [i·s, (i + 1)·s] × [j·s, (j + 1)·s] dans le
+/// repère tourné de l'angle, d'origine le centre du générateur plus le
+/// décalage. Chaque tuile porte deux quarts de cercle de rayon s / 2
+/// centrés sur deux coins opposés (orientation A : bas gauche et haut
+/// droit ; B : la tuile tournée d'un quart de tour), ou une diagonale
+/// (A : de haut gauche à bas droit). Les arcs qui se raccordent d'une
+/// tuile à l'autre forment un seul trait (boucles et méandres).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EngraveTruchet {
+    pub tile: TruchetTile,
+    /// Côté d'une tuile (mm, > 0).
+    pub side: f64,
+    /// Rotation du réseau (degrés).
+    pub angle: f64,
+    pub offset_x: f64,
+    pub offset_y: f64,
+    /// Part des tuiles dans l'orientation B (0 à 1), tirées selon la graine
+    /// (0 ou 1 : motif régulier) ; sans effet là où le canal Forme agit.
+    pub proportion: f64,
+    pub seed: u64,
+    /// Symétrie du tirage : les axes passent par l'origine du réseau.
+    #[serde(skip_serializing_if = "is_default")]
+    pub symmetry: TruchetSymmetry,
+}
+
+impl Default for EngraveTruchet {
+    fn default() -> Self {
+        Self {
+            tile: TruchetTile::Arcs,
+            side: 6.0,
+            angle: 0.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            proportion: 0.5,
+            seed: 1,
+            symmetry: TruchetSymmetry::None,
         }
     }
 }
