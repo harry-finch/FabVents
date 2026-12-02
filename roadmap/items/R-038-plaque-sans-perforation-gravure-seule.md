@@ -2,10 +2,10 @@
 id: R-038
 titre: "Plaque sans perforation (gravure seule)"
 resume: "Une case Perforer dans la section Disposition : décochée, la plaque n'a plus de perforation et garde sa gravure, ses réglages de motif étant conservés."
-statut: en-cours
+statut: a-tester
 jalon: v1.4
 cree: 2026-12-01
-maj: 2026-12-01
+maj: 2026-12-02
 livree:
 ---
 ## But

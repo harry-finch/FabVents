@@ -62,7 +62,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Les contrôleurs pilotent l'amplitude, l'écart, la phase et le mélange des traits gravés ; une image module l'amplitude pour un portrait façon billet de banque.
 23. **[R-036 Perforations le long des courbes guillochées](roadmap/items/R-036-perforations-le-long-des-courbes-guillochees.md)** · À tester · jalon v1.4
    La disposition Chemin prend pour source un générateur guilloché, lié ou non à un calque de gravure, pour des rosettes ou des spirographes de trous.
-24. **[R-038 Plaque sans perforation (gravure seule)](roadmap/items/R-038-plaque-sans-perforation-gravure-seule.md)** · En cours · jalon v1.4
+24. **[R-038 Plaque sans perforation (gravure seule)](roadmap/items/R-038-plaque-sans-perforation-gravure-seule.md)** · À tester · jalon v1.4
    Une case Perforer dans la section Disposition : décochée, la plaque n'a plus de perforation et garde sa gravure, ses réglages de motif étant conservés.
 25. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
    Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
@@ -113,6 +113,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 - [ ] [A-043](roadmap/actions/A-043-graver-ce-portrait-et-juger-le-rendu-reel.md) Graver ce portrait et juger le rendu réel. (tester, R-035)
 - [ ] [A-044](roadmap/actions/A-044-composer-une-facade-d-enceinte-avec-une-rosette.md) Composer une façade d'enceinte avec une rosette de trous accordée à un cadran gravé, et juger le rendu. (tester, R-036)
 - [ ] [A-045](roadmap/actions/A-045-installer-le-build-macos-des-v1-1-a-v1-4.md) Installer le build macOS des v1.1 à v1.4 (tester)
+- [ ] [A-046](roadmap/actions/A-046-faire-une-plaque-seulement-gravee-cadran.md) Faire une plaque seulement gravée (cadran guilloché) et l'exporter en DXF. (tester, R-038)
 
 ## Livré
 
