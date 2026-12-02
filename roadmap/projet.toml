@@ -69,3 +69,7 @@ titre = "Raffinements et galerie"
 [[jalons]]
 id = "v1.4"
 titre = "Gravure et guilloché"
+
+[[jalons]]
+id = "v1.5"
+titre = "Ergonomie"
