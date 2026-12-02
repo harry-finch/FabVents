@@ -8,6 +8,7 @@
   import { deliver } from '../lib/files';
   import { intlLocale, t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
+  import { canSavePreset } from '../lib/panel-rules';
   import type { Project } from '../lib/types';
 
   let dialog = $state<HTMLDialogElement>();
@@ -18,9 +19,12 @@
   const summary = (p: Project) =>
     `${t(`layout.modes.${p.layout.mode}`)} · ${p.shape.kind.type === 'custom' ? t('shape.types.custom') : t(`shape.types.${p.shape.kind.type}`)}${p.controllers.length ? ` · ${t('presets.controllers', { n: p.controllers.length })}` : ''}`;
 
+  const canSave = $derived(canSavePreset(name));
+
   function save() {
+    if (!canSave) return;
     presets.add(name, $state.snapshot(store.p) as Project);
-    store.toast(t('presets.saved', { name: name.trim() || store.p.name }));
+    store.toast(t('presets.saved', { name: name.trim() }));
   }
 
   function exportAll() {
@@ -50,7 +54,7 @@
     <p class="lead">{t('presets.intro')}</p>
     <div class="save">
       <input class="input" type="text" aria-label={t('presets.name')} placeholder={t('presets.name')} bind:value={name} onkeydown={(e) => e.key === 'Enter' && save()} />
-      <button class="btn primary" type="button" onclick={save}><Bookmark size={14} /> {t('presets.save')}</button>
+      <button class="btn primary" type="button" disabled={!canSave} use:tip={canSave ? undefined : t('presets.nameNeeded')} onclick={save}><Bookmark size={14} /> {t('presets.save')}</button>
     </div>
 
     <h3>{t('presets.library')}</h3>
@@ -184,7 +188,7 @@
   }
 
   .rname {
-    height: 22px;
+    height: 24px;
     padding: 0 var(--s1);
     margin-left: calc(-1 * var(--s1));
     background: transparent;

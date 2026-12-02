@@ -32,7 +32,7 @@ Pas d'autre taille. Pas d'italique (sauf citation). Pas de souligné hors liens 
 
 ## Petites capitales de section
 
-Le titre de section est le marqueur le plus reconnaissable de la famille : petit, gris, en capitales espacées, précédé d'un chevron et éventuellement d'un **numéro d'étape** dans un cercle de 16 px (bord `--border-strong`, chiffre 9,5 px 600). Les étapes numérotées (1 Plaque, 2 Disposition…) disent l'ordre de travail dans le panneau de gauche ; le panneau de droite n'est pas numéroté.
+Le titre de section est le marqueur le plus reconnaissable de la famille : petit, gris, en capitales espacées, précédé d'un chevron et éventuellement d'un **numéro d'étape** dans un cercle de 16 px (bord `--border-strong`, chiffre `--fs-xs` 10,5 px 600 : aucun texte sous 10,5 px). Les étapes numérotées (1 Plaque, 2 Disposition…) disent l'ordre de travail dans le panneau de gauche ; le panneau de droite n'est pas numéroté.
 
 ## Longueur des textes
 

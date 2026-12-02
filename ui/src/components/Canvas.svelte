@@ -243,6 +243,10 @@
 
   let raf = 0;
   let pending: Scene | null = null;
+  /** Dernier contour de plaque calculé : redessiné en fantôme quand le
+   *  calcul est en erreur, pour que la portée des contrôleurs ne flotte pas
+   *  sur un canevas vide. */
+  let lastOutline: Float64Array | null = null;
 
   $effect(() => {
     void theme.applied;
@@ -298,7 +302,9 @@
     const Y = (y: number) => oy - y * s;
 
     // Plaque.
-    if (f && f.outline.length >= 6) {
+    const plate = f && f.outline.length >= 6;
+    if (plate) {
+      lastOutline = f.outline;
       ctx.beginPath();
       ctx.moveTo(X(f.outline[0]), Y(f.outline[1]));
       for (let i = 2; i < f.outline.length; i += 2) ctx.lineTo(X(f.outline[i]), Y(f.outline[i + 1]));
@@ -308,6 +314,19 @@
       ctx.lineWidth = 1;
       ctx.strokeStyle = colors['plate-edge'];
       ctx.stroke();
+    } else if (lastOutline) {
+      // Calcul en erreur : la dernière plaque calculée, en fantôme (contour
+      // pointillé, sans matière).
+      const o = lastOutline;
+      ctx.beginPath();
+      ctx.moveTo(X(o[0]), Y(o[1]));
+      for (let i = 2; i < o.length; i += 2) ctx.lineTo(X(o[i]), Y(o[i + 1]));
+      ctx.closePath();
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = colors['plate-edge'];
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
 
     // Bruit ou image traitée du contrôleur sélectionné, sur la plaque,
@@ -489,7 +508,9 @@
       ctx.restore();
     }
 
-    for (const it of scene.items) drawItem(ctx, it, scene);
+    // Sans plaque ni fantôme (projet ouvert en erreur), pas de portée.
+    const reach = !!plate || !!lastOutline;
+    for (const it of scene.items) drawItem(ctx, it, scene, reach);
 
     // Centre du tourbillon ou du générateur de gravure : cercle et croix,
     // au-dessus des éléments.
@@ -554,7 +575,7 @@
     if (closed) ctx.closePath();
   }
 
-  function drawItem(ctx: CanvasRenderingContext2D, it: Item, scene: Scene) {
+  function drawItem(ctx: CanvasRenderingContext2D, it: Item, scene: Scene, reach = true) {
     const g = it.geometry;
     const inf = it.influence;
     const sel = same(it.key, scene.selection);
@@ -563,7 +584,7 @@
     const o = outline(g);
 
     // Portée (sans objet quand la répétition couvre toute la plaque).
-    if (inf && !isField(g) && !inf.repeat?.everywhere) {
+    if (reach && inf && !isField(g) && !inf.repeat?.everywhere) {
       const fill = sel ? colors['ctrl-active-fill'] : colors['ctrl-reach-fill'];
       const stroke = sel ? colors['ctrl-active'] : colors['ctrl-reach'];
       const r = inf.reach * s;
@@ -1075,7 +1096,8 @@
   );
 
   const errors = $derived(store.frame?.report.issues.filter((i) => i.severity === 'error') ?? []);
-  const empty = $derived(store.project != null && store.items.length === 0);
+  // Aide d'usage de l'outil en cours. L'aide d'un onglet vide (« aucun
+  // contrôleur… ») est dans l'inspecteur seulement : pas de texte répété.
   const hint = $derived.by(() => {
     switch (store.tool) {
       case 'point':
@@ -1087,7 +1109,7 @@
       case 'ruler':
         return t('canvas.useRuler');
       default:
-        return empty ? t(`canvas.empty.${store.tab === 'path' && store.p.layout.mode === 'veins' ? 'roots' : store.tab}`) : '';
+        return '';
     }
   });
 </script>

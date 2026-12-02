@@ -2,7 +2,7 @@
 id: R-040
 titre: "Retouches d'interface relevées par l'audit"
 resume: "Sélecteurs à 4 options en 2 × 2, doublons de texte retirés, aides exactes, bascules de gravure en cases à cocher, garde-fous et pied de l'atelier de formes."
-statut: specifiee
+statut: en-cours
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02

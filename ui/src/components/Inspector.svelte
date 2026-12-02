@@ -15,6 +15,7 @@
   import { fmtArea, fmtDistance, fmtDuration, fmtLen, num, pct } from '../lib/format';
   import { issueText } from '../lib/issues';
   import { isClosed, isField, isOpenPath } from '../lib/geometry';
+  import { ENGRAVE_HELP_KEY, engraveHelp } from '../lib/panel-rules';
   import { baseAngle, baseAngleField, baseSize, baseSizeField, baseSpacing, baseSpacingField, sizeIsPercent, pitchLink, pitchLinked, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
 
   const key = $derived(store.selection);
@@ -515,6 +516,7 @@
                     )}
                 />
                 <Segmented
+                  grid
                   label={t('ctrl.repeat.wave')}
                   value={rep.wave ?? 'sine'}
                   options={[
@@ -697,10 +699,8 @@
             </li>
           {/each}
         </ul>
-        <p class="muted">{t('canvas.empty.engraveMasks')}</p>
-      {:else}
-        <p class="muted">{t('canvas.empty.engrave')}</p>
       {/if}
+      <p class="muted">{t(ENGRAVE_HELP_KEY[engraveHelp(store.engraveLayers)])}</p>
     </Section>
   {:else if store.tab === 'path' && store.p.layout.mode === 'veins'}
     <Section id="roots" title={t('channels.roots')}>
@@ -918,6 +918,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    min-height: 24px;
     color: var(--text-secondary);
     font-size: var(--fs-sm);
     cursor: pointer;

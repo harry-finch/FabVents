@@ -185,14 +185,14 @@
     height: var(--control-h);
     padding: 0 var(--s2);
     background: var(--bg-panel);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius);
     color: var(--text-secondary);
     cursor: text;
   }
 
   .pbox:hover {
-    border-color: var(--border-strong);
+    border-color: var(--border-control-hover);
   }
 
   .pbox:focus-within {
@@ -293,18 +293,21 @@
     gap: var(--s2);
   }
 
-  /* Mini-sélecteurs de la barre (24 px) : même dessin que Segmented, plus bas. */
+  /* Mini-sélecteurs de la barre : rail de 28 px comme les autres contrôles,
+     segments de 24 × 24 px au moins (cible minimale, WCAG 2.5.8). */
   .units {
     display: flex;
-    height: 24px;
-    padding: 2px;
+    height: var(--control-h);
+    padding: 1px;
     gap: 2px;
     background: var(--segment-track);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius);
   }
 
   .units button {
+    min-width: 24px;
+    height: 24px;
     padding: 0 var(--s2);
     border: 0;
     border-radius: 3px;

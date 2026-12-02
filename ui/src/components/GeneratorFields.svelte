@@ -146,6 +146,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    min-height: 24px;
     color: var(--text-secondary);
     font-size: var(--fs-sm);
     cursor: pointer;

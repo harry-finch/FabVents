@@ -22,19 +22,27 @@
   --border: #343434;
   --border-strong: #444;
   --divider: #2c2c2c;
+  /* Bord des contrôles (champs, sélecteurs, rails) : ≥ 3:1 sur leur fond et
+     sur le panneau (WCAG 1.4.11). Les séparateurs gardent --border. */
+  --border-control: #757575;
+  --border-control-hover: #8c8c8c;
 
   --text-primary: #e8e8e8;
   --text-secondary: #ababab;
-  --text-muted: #7d7d7d;
+  --text-muted: #8c8c8c;
   --text-section: #9a9a9a;
   --text-disabled: #555;
-  /* Texte sur un bouton principal (fond accent). */
+  /* Texte sur un bouton principal (fond --accent-strong). */
   --on-accent: #fff;
 
   /* Sémantique. */
   --accent: #4b9cf5;
-  --accent-hover: #63abf7;
   --accent-text: #8cc0ff;
+  /* Fond du bouton principal : l'accent assombri, texte blanc ≥ 4,5:1.
+     L'accent reste pour le focus, la sélection et les poignées. */
+  --accent-strong: #2b74c9;
+  --accent-strong-hover: #2468b8;
+  --accent-strong-pressed: #1f5ca3;
   --success: #3fb67a;
   --warning: #e8a33c;
   --danger: #ef5b5b;
@@ -127,6 +135,8 @@
   --border: #d0d0d0;
   --border-strong: #b3b3b3;
   --divider: #dedede;
+  --border-control: #808080;
+  --border-control-hover: #666;
 
   --text-primary: #1e1e1e;
   --text-secondary: #474747;
@@ -136,8 +146,10 @@
   --on-accent: #fff;
 
   --accent: #1473e6;
-  --accent-hover: #0d66d0;
   --accent-text: #0a5bc2;
+  --accent-strong: #1473e6;
+  --accent-strong-hover: #0d66d0;
+  --accent-strong-pressed: #0a5bc2;
   --success: #0e7350;
   --warning: #975200;
   --danger: #bb1f28;
@@ -240,14 +252,14 @@ a:hover {
 .input {
   height: var(--control-h);
   background: var(--bg-control);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius);
   padding: 0 var(--s2);
   min-width: 0;
 }
 
 .input:hover {
-  border-color: var(--border-strong);
+  border-color: var(--border-control-hover);
 }
 
 .input:focus {
@@ -280,13 +292,25 @@ a:hover {
 }
 
 .btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
   color: var(--on-accent);
 }
 
-.btn.primary:hover {
-  background: var(--accent-hover);
+.btn.primary:hover,
+.btn.primary.open {
+  background: var(--accent-strong-hover);
+  border-color: var(--accent-strong-hover);
+}
+
+.btn.primary:active {
+  background: var(--accent-strong-pressed);
+  border-color: var(--accent-strong-pressed);
+}
+
+.btn.primary:disabled {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 
 .btn.quiet {

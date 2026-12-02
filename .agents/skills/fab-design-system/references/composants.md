@@ -28,18 +28,22 @@ Trois niveaux, jamais plus :
 
 | Classe | Dessin | Usage |
 | --- | --- | --- |
-| `.btn.primary` | fond `--accent`, texte `--on-accent`, survol `--accent-hover` | **Une** action principale par contexte |
+| `.btn.primary` | fond `--accent-strong`, texte `--on-accent` (≥ 4,5:1), survol et menu ouvert `--accent-strong-hover`, enfoncé `--accent-strong-pressed` | **Une** action principale par contexte |
 | `.btn` | fond `--bg-elevated`, bord `--border-strong`, survol `--bg-hover`, enfoncé `--bg-pressed` | Actions courantes (Ajouter, Importer…) |
 | `.btn.quiet` | transparent, texte secondary, survol `--bg-hover` + primary | Actions de faible poids, icônes de barre |
 | `.btn.icon` | carré de 28 px, sans padding ; à combiner avec `quiet` | Fermer, aide, dupliquer, supprimer |
 
 Communs : hauteur 28 px, padding 0 12 px (quiet : 0 8 px), rayon 4 px, `--fs-sm` 500, icône 14 px + texte avec 6 px d'écart, `white-space: nowrap`, désactivé à opacité 0,45. Variante compacte dans une liste : 24 × 24 px.
 
+Une action principale qui attend une donnée est **désactivée** tant que la donnée manque (« Enregistrer le motif » sans nom), avec une infobulle qui dit quoi fournir.
+
+**Cibles** : tout élément interactif de la barre d'application et des panneaux mesure au moins **24 × 24 px** (WCAG 2.5.8) : segments, boutons d'icône, libellés de cases à cocher (`min-height: 24px`, le libellé entier est la cible).
+
 Icône seule ⇒ `aria-label` **et** `use:tip` (avec le raccourci entre parenthèses : « Aide (?) »).
 
 ## Champ de saisie `.input`
 
-Hauteur 28 px, fond `--bg-control`, bord `--border` (survol `--border-strong`, focus `--accent`, sans halo), rayon 4 px, padding 0 8 px. Erreur : bord `--danger` (classe `bad`) + `aria-invalid`. Placeholder en muted.
+Hauteur 28 px, fond `--bg-control`, bord `--border-control` (≥ 3:1, survol `--border-control-hover`, focus `--accent`, sans halo), rayon 4 px, padding 0 8 px. Les sélecteurs de panneau (`Popover` déclenché par un bouton `.input`) prennent le même bord. Erreur : bord `--danger` (classe `bad`) + `aria-invalid`. Placeholder en muted.
 
 ## `NumField` — propriété numérique
 
@@ -60,19 +64,21 @@ Facultatif, **retour à la valeur proposée** (FabWeave, même geste que le ↺ 
 
 ## `Field` — propriété non numérique
 
-Même colonne de libellé (100 px) ; contrôle dans `1fr` : `Segmented` à deux options, sélecteur, case à cocher, bouton. Case à cocher : `accent-color: var(--accent)`, texte `--fs-sm` secondary à droite.
+Même colonne de libellé (100 px) ; contrôle dans `1fr` : `Segmented` à deux options, sélecteur, case à cocher, bouton. Case à cocher : `accent-color: var(--accent)`, texte `--fs-sm` secondary à droite, libellé de 24 px de haut au moins.
+
+Bascules **indépendantes** (plusieurs peuvent être actives : « Suivre les contrôleurs » de la gravure FabVents) : des **cases à cocher** natives, en grille de deux colonnes sans rail, jamais des boutons dans un rail — un rail se lit comme un choix unique. La coche dit l'état sans la couleur ; une option sans objet est désactivée et grisée, avec une infobulle qui dit pourquoi.
 
 ## `Segmented` — choix exclusif
 
-Rail 28 px (`--segment-track`, bord `--border`, padding 2 px, gap 2 px) ; segments égaux (`flex: 1`), rayon 3 px, `--fs-sm` 500 secondary ; segment actif : fond `--bg-elevated`, texte primary, `box-shadow: inset 0 0 0 1px var(--border-strong)` (relief, **pas de bleu**). Rôles `radiogroup` / `radio`, ← → pour changer, une infobulle par option (`hint`).
+Rail 28 px (`--segment-track`, bord `--border-control`, padding 1 px, gap 2 px) : segments de **24 px** de haut ; segments égaux (`flex: 1`), rayon 3 px, `--fs-sm` 500 secondary ; segment actif : fond `--bg-elevated`, texte primary, `box-shadow: inset 0 0 0 1px var(--border-strong)` (relief, **pas de bleu**). Rôles `radiogroup` / `radio`, ← → pour changer, une infobulle par option (`hint`).
 
-2 options → dans un `Field`. 3 ou 4 options → sous-libellé + pleine largeur. 5 options ou plus, ou options qui ont besoin d'un pictogramme et d'une description → sélecteur `Popover`.
+2 options → dans un `Field`. 3 options → sous-libellé + pleine largeur. 4 options aux libellés de mots (Aucune / Damier / Rangées / Colonnes) → sous-libellé + **grille 2 × 2** (`grid` : deux colonnes, segments de 24 px) : en ligne, ils se tronquent dans un panneau de 264 px ; 4 options très courtes (chiffres 1–4, ou Rectangle / Disque / Ellipse / Libre qui tiennent mesurés à 1100 px en français et en anglais) peuvent rester en ligne. 5 options ou plus, ou options qui ont besoin d'un pictogramme et d'une description → sélecteur `Popover`. Aucun segment tronqué à 1100 px, dans les deux langues.
 
-Variante de la barre d'application (unités, langue, thème) : rail de 24 px, segments sans `flex: 1`, segment actif ombré par `--border`, icônes 12 px pour le thème (Monitor, Sun, Moon).
+Variante de la barre d'application (vue, unités, langue, thème) : rail de 28 px (`--control-h`, padding 1 px, bord `--border-control`), segments de 24 px de haut et 24 px de large au moins (`min-width: 24px`), sans `flex: 1`, segment actif ombré par `--border`, icônes 12 px pour le thème (Monitor, Sun, Moon).
 
 ## `Section`, `Disclosure`
 
-Voir [mise-en-page.md](mise-en-page.md). `Disclosure` : bouton 24 px, chevron 13 px, texte `--fs-sm` muted (survol primary), corps en colonne gap 8 px ; fermé par défaut, état mémorisé.
+Voir [mise-en-page.md](mise-en-page.md). Numéro d'étape : cercle de 16 px, chiffre `--fs-xs` (10,5 px, le minimum de la famille) 600. `Disclosure` : bouton 24 px, chevron 13 px, texte `--fs-sm` muted (survol primary), corps en colonne gap 8 px ; fermé par défaut, état mémorisé.
 
 ## `Popover` — menus et sélecteurs
 
@@ -92,6 +98,8 @@ Même panneau que `Popover` (z-index 600, largeur mini 210 px), lignes de 28 px,
 ## `Dialog` — fenêtre modale
 
 `<dialog>` natif ouvert par `showModal()` : largeur `min(560–620px, 100vw − 32px)`, fond `--bg-elevated`, rayon 6 px, `--shadow-pop`, voile `--backdrop`. En-tête : titre 14 px + bouton fermer `X` 16 px (quiet icon), padding 12 × 16 px, bord bas. Corps : padding `12px 16px 16px`, `--fs-md`, interligne 1,55, hauteur ≤ 70–78 vh avec défilement. Pied facultatif : actions à droite (Annuler en `btn`, validation en `btn primary`), bord haut. Sous-titres `h3` en petites capitales.
+
+Fenêtre d'édition **sans validation** (les changements s'appliquent en direct, comme l'atelier de formes de FabVents) : pied avec, à gauche, une note `--fs-sm` muted (« Modifications appliquées en direct ; ⌘Z pour revenir ») et, à droite, un bouton `btn` **Fermer** — pas de bouton OK qui laisserait croire à une validation.
 
 Assistant en plusieurs étapes (premier lancement) : points d'avancement 8 px dans l'en-tête (`--border-strong`, fait `--text-muted`, courant `--accent`), corps de 300 px de haut au moins, phrase d'introduction en `--fs-lg`, boutons Précédent / Suivant en pied.
 
@@ -134,7 +142,7 @@ Bloc sans cadre, séparé de ses voisins par un trait vertical `--divider`, padd
 
 ## Encart du document (barre d'application)
 
-`label.pbox` de 28 px : fond `--bg-panel`, bord `--border` (survol `--border-strong`, focus `--accent`), icône `FileText` 14 px, libellé « Projet » `--fs-sm` secondary, nom en **600 primary** modifiable sur place. **La largeur suit le texte** (texte invisible `.sizer` et `input` dans la même case de grille), 460 px au plus (280 px sous 1100 px). FabSpeed y montre la machine active.
+`label.pbox` de 28 px : fond `--bg-panel`, bord `--border-control` (survol `--border-control-hover`, focus `--accent`), icône `FileText` 14 px, libellé « Projet » `--fs-sm` secondary, nom en **600 primary** modifiable sur place. Sans nom, l'encart montre « Projet sans nom » seul : le libellé « Projet » passe en `sr-only` (pas de mot répété). **La largeur suit le texte** (texte invisible `.sizer` et `input` dans la même case de grille), 460 px au plus (280 px sous 1100 px). FabSpeed y montre la machine active.
 
 ## Toasts
 

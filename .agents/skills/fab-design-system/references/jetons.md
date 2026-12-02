@@ -21,9 +21,13 @@ Ordre de profondeur à respecter : chrome < workspace < panel < elevated. Un men
 
 | Jeton | Sombre | Clair | Rôle |
 | --- | --- | --- | --- |
-| `--border` | `#343434` | `#d0d0d0` | Bord des champs, des panneaux, des barres |
-| `--border-strong` | `#444` | `#b3b3b3` | Bouton secondaire, survol d'un champ, séparateurs verticaux de barre d'outils, `kbd` |
+| `--border` | `#343434` | `#d0d0d0` | Bord des panneaux, des barres, des encarts non interactifs |
+| `--border-strong` | `#444` | `#b3b3b3` | Bouton secondaire, séparateurs verticaux de barre d'outils, `kbd`, segment actif |
+| `--border-control` | `#757575` | `#808080` | Bord des **contrôles** : champ `.input`, sélecteur (`Popover` de panneau), rail de `Segmented` et des mini-sélecteurs de la barre, encart du document, grille de pictogrammes |
+| `--border-control-hover` | `#8c8c8c` | `#666` | Survol de ces contrôles (le focus reste `--accent`) |
 | `--divider` | `#2c2c2c` | `#dedede` | Séparation entre sections, dans les menus, entre cellules |
+
+Le bord d'un contrôle a un contraste **d'au moins 3:1** avec son fond et avec la surface qui l'entoure (`--bg-panel`, `--bg-chrome`, `--bg-control`, `--bg-elevated`, `--segment-track`), dans les deux thèmes (WCAG 1.4.11) : en thème sombre, le champ « creuse » sur un fond presque aussi sombre que le panneau, seul son bord le dessine. Les séparateurs de panneaux et de sections gardent `--border` / `--divider`, plus discrets.
 
 ## Texte
 
@@ -31,19 +35,23 @@ Ordre de profondeur à respecter : chrome < workspace < panel < elevated. Un men
 | --- | --- | --- | --- |
 | `--text-primary` | `#e8e8e8` | `#1e1e1e` | Valeurs, noms, titres |
 | `--text-secondary` | `#ababab` | `#474747` | Libellés de champ, texte courant des panneaux |
-| `--text-muted` | `#7d7d7d` | `#636363` | Unités, métadonnées, raccourcis, barre d'état, placeholder |
+| `--text-muted` | `#8c8c8c` | `#636363` | Unités, métadonnées, raccourcis, barre d'état, placeholder |
 | `--text-section` | `#9a9a9a` | `#595959` | Titres de section en petites capitales |
 | `--text-disabled` | `#555` | `#a3a3a3` | Élément de menu désactivé |
-| `--on-accent` | `#fff` | `#fff` | Texte sur fond `--accent` |
+| `--on-accent` | `#fff` | `#fff` | Texte du bouton principal (fond `--accent-strong`) |
 
 Jamais de blanc pur ni de noir pur pour le texte.
+
+Contrastes exigés, dans les deux thèmes, sur `--bg-panel`, `--bg-chrome` et `--bg-control` : **≥ 4,5:1** pour `--text-primary`, `--text-secondary`, `--text-section` et `--text-muted` (`--text-disabled` en est exempté, comme tout élément désactivé). Mesures en thème sombre : muted 4,67:1 sur les panneaux, 5,28:1 sur la barre ; en clair : 5,66:1 et 4,81:1. Sur `--bg-elevated` (menus), muted descend à 4,21:1 en sombre : y réserver muted aux métadonnées courtes. FabVents vérifie ces rapports par un test (`ui/src/lib/contrast.ts`, qui lit `app.css`) ; une application de la famille peut le reprendre tel quel.
 
 ## Couleurs de sens
 
 | Jeton | Sombre | Clair | Sens |
 | --- | --- | --- | --- |
 | `--accent` | `#4b9cf5` | `#1473e6` | Action principale, focus, sélection, onglet actif |
-| `--accent-hover` | `#63abf7` | `#0d66d0` | Survol du bouton principal |
+| `--accent-strong` | `#2b74c9` | `#1473e6` | Fond du bouton principal (`.btn.primary`) : blanc 4,73:1 / 4,54:1 |
+| `--accent-strong-hover` | `#2468b8` | `#0d66d0` | Survol du bouton principal (et bouton ouvert) : plus sombre, le contraste monte |
+| `--accent-strong-pressed` | `#1f5ca3` | `#0a5bc2` | Bouton principal enfoncé |
 | `--accent-text` | `#8cc0ff` | `#0a5bc2` | Texte ou icône en bleu (outil actif, lien) |
 | `--success` | `#3fb67a` | `#0e7350` | Validé, prêt, moteur en marche |
 | `--warning` | `#e8a33c` | `#975200` | Avertissement, adaptation, calcul différé |
@@ -55,6 +63,7 @@ Teintes (fonds très légers, toujours accompagnés d'une icône ou d'un texte d
 
 Règles :
 
+- `--accent` (`#4b9cf5` en sombre) reste la couleur du focus, de la sélection, des onglets et des poignées du canevas ; il est trop clair pour porter du texte blanc (2,85:1), d'où `--accent-strong` pour le fond du bouton principal. Ancien jeton `--accent-hover` (survol du bouton sur fond `--accent`) : remplacé par `--accent-strong-hover`.
 - Le bleu ne veut dire que « action / sélection / focus ». Le vert, « bon / validé ». L'orange, « attention ». Le rouge, « bloquant ». Le cyan, « information ».
 - Une couleur de sens s'emploie **en petit** : icône, texte court, liseré, pastille. Le seul fond teinté autorisé dans un panneau est celui d'une erreur bloquante (`--danger-tint`) ou d'une étiquette (`Tag`).
 - Jamais la couleur seule : toujours une icône (`CircleX`, `TriangleAlert`, `Info`, `Check`) ou un mot.
@@ -111,7 +120,7 @@ Ces jetons sont plus récents que FabSpeed et FabVents : les ajouter à une appl
 
 Chaque application ajoute ses propres jetons dans un bloc commenté de `app.css`, **dans les deux thèmes**, préfixés par leur rôle :
 
-- FabVents, canevas : `--canvas-bg`, `--plate-fill` (`#4b4f55` / `#b9bdc3`), `--plate-edge`, `--plate-margin`, `--hole-fill` (= fond, le trou laisse voir le fond), `--ctrl`, `--ctrl-edge`, `--ctrl-reach`, `--ctrl-reach-fill`, `--ctrl-dim`, `--ctrl-active` (= accent), `--ctrl-active-fill`, `--canvas-ghost`.
+- FabVents, canevas : `--canvas-bg`, `--plate-fill` (`#4b4f55` / `#b9bdc3`), `--plate-edge`, `--plate-margin`, `--hole-fill` (= fond, le trou laisse voir le fond), `--ctrl`, `--ctrl-edge`, `--ctrl-reach`, `--ctrl-reach-fill`, `--ctrl-dim`, `--ctrl-active` (= accent), `--ctrl-active-fill`, `--canvas-ghost`, `--canvas-tile` (coupes des dalles), `--canvas-alert` (perforations en cause, = danger) ; aperçu d'un contrôleur Bruit ou Image sélectionné, posé sur la plaque : `--noise-low` (`#6a6f76` / `#cdd0d4`, sans influence) → `--noise-high` (`#30343a` / `#868b92`, valeur cible, plus sombre comme une image) ; gravure : `--engrave-stroke` (`rgb(232 236 241 / .72)` / `rgb(36 40 46 / .62)`, traits gravés, neutres, plus clairs que la matière en sombre et plus foncés en clair). Calcul en erreur : la dernière plaque calculée reste dessinée en fantôme (contour `--plate-edge` en pointillés, sans matière) pour que la portée des contrôleurs ne flotte pas sur un canevas vide.
 - FabSpeed, origine des valeurs : `--origin-lab` (cyan), `--origin-calc` (gris), `--origin-user` (violet `#b58cff`), `--origin-derived` (orange), et leurs teintes ; jauges : `--gauge-marker`, `--gauge-tick`, `--meter-neutral` ; schéma de coupe : `--scene-material-tint` (opacité de la matière) et `--scene-danger` ; son trait vient des jetons `--hairline-*` par la classe `.linework` (voir [canevas.md](canevas.md)).
 - FabWeave, vue 3D du parcours : préfixe `--view-*` (fond, plateau, grille, zones exclues : `--view-bg`, `--view-bed`, `--view-bed-edge`, `--view-grid`, `--view-bed-exclude`), à côté de `--path-*` (parcours) et `--scale-*` (rampe de coloration) ; la buse simulée (VIEW-08) a `--view-nozzle` (`#b9bdc3` / `#6b7078`, remplissage translucide de la buse) et `--view-nozzle-edge` (`#2a2d31` / `#2a2d31`, ses arêtes, identique dans les deux thèmes). L'outil reste neutre : aucune couleur de sens. Les valeurs sont lues par `Viewport.svelte` et relues au changement de thème (`FabWeave/ui/src/app.css`).
 

@@ -64,16 +64,16 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    La disposition Chemin prend pour source un générateur guilloché, lié ou non à un calque de gravure, pour des rosettes ou des spirographes de trous.
 24. **[R-038 Plaque sans perforation (gravure seule)](roadmap/items/R-038-plaque-sans-perforation-gravure-seule.md)** · À tester · jalon v1.4
    Une case Perforer dans la section Disposition : décochée, la plaque n'a plus de perforation et garde sa gravure, ses réglages de motif étant conservés.
-25. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
-   Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
-26. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
-   Tests de bout en bout de l'interface, issus du découpage de R-008.
-27. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
-   Documentation utilisateur en français et en anglais, issue du découpage de R-008.
-28. **[R-039 Contrastes et cibles conformes (AA)](roadmap/items/R-039-contrastes-et-cibles-conformes-aa.md)** · Spécifiée · jalon v1.5
+25. **[R-039 Contrastes et cibles conformes (AA)](roadmap/items/R-039-contrastes-et-cibles-conformes-aa.md)** · En cours · jalon v1.5
    Texte atténué et bouton principal au contraste AA en thème sombre, bords de champs visibles, cibles d'au moins 24 px, jetons documentés dans le design system.
-29. **[R-040 Retouches d'interface relevées par l'audit](roadmap/items/R-040-retouches-d-interface-relevees-par-l-audit.md)** · Spécifiée · jalon v1.5
+26. **[R-040 Retouches d'interface relevées par l'audit](roadmap/items/R-040-retouches-d-interface-relevees-par-l-audit.md)** · En cours · jalon v1.5
    Sélecteurs à 4 options en 2 × 2, doublons de texte retirés, aides exactes, bascules de gravure en cases à cocher, garde-fous et pied de l'atelier de formes.
+27. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
+   Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
+28. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
+   Tests de bout en bout de l'interface, issus du découpage de R-008.
+29. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
+   Documentation utilisateur en français et en anglais, issue du découpage de R-008.
 30. **[R-041 Saisie non bridée dans les champs](roadmap/items/R-041-saisie-non-bridee-dans-les-champs.md)** · Spécifiée · jalon v1.5
    Une valeur tapée hors bornes est transmise au moteur et signalée telle quelle, au lieu d'être ramenée en silence au minimum.
 31. **[R-042 Clavier et lecteur d'écran](roadmap/items/R-042-clavier-et-lecteur-d-ecran.md)** · Spécifiée · jalon v1.5

@@ -528,6 +528,7 @@
         <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
         <p class="sub" use:tip={t('layout.alternate.hint')}>{t('layout.alternate.title')}</p>
         <Segmented
+          grid
           label={t('layout.alternate.title')}
           value={l.alternate?.mode ?? 'none'}
           options={[
@@ -581,6 +582,7 @@
       {:else if l.mode === 'mesh'}
         <p class="sub" use:tip={t('layout.mesh.cellHint')}>{t('layout.mesh.cell')}</p>
         <Segmented
+          grid
           label={t('layout.mesh.cell')}
           value={l.cell}
           options={[
@@ -1251,6 +1253,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    min-height: 24px;
     color: var(--text-secondary);
     font-size: var(--fs-sm);
     cursor: pointer;
@@ -1317,7 +1320,7 @@
     gap: 2px;
     padding: 2px;
     background: var(--segment-track);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius);
   }
 

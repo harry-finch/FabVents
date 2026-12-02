@@ -70,7 +70,8 @@ Grille CSS de la fenêtre : `grid-template-rows: auto 1fr auto; height: 100vh`. 
 - Toujours centré sur le travail : cadrage automatique tant que l'utilisateur n'a ni zoomé ni déplacé la vue ; `F` recadre.
 - Barre d'outils en haut : outils (groupe radio à gauche), séparateur vertical (1 × 18 px, `--border-strong`), onglets, espace extensible, annuler / rétablir, séparateur, zoom (− 100 % + ⤢).
 - État vide ou chargement : texte muted centré (`display: grid; place-content: center`), avec une icône 24–32 px au plus et une phrase qui dit quoi faire. Quand l'état vide occupe tout l'espace de travail, une figure au trait de 240 px peut remplacer l'icône (skill `fab-illustration-system`) ; jamais pour un chargement. Dans un panneau, la seule figure admise est l'aperçu paramétrique d'une fiche.
-- Aide contextuelle de l'outil ou de l'onglet actif : une phrase en bas à gauche de l'espace de travail (`--fs-sm` muted, 60 % de la largeur au plus, `pointer-events: none`).
+- Aide contextuelle de l'outil actif : une phrase en bas à gauche de l'espace de travail (`--fs-sm` muted, 60 % de la largeur au plus, `pointer-events: none`). L'aide d'un onglet vide (« aucun contrôleur… ») est écrite **une seule fois**, dans l'inspecteur, jamais répétée sur le canevas ; elle suit l'état réel (FabVents, onglet Gravure : aucun calque / calques sans masque à dessiner / masque modifiable).
+- Une même action n'apparaît qu'une fois par écran : l'état vide central porte « Choisir une photo… », le panneau ne le répète pas et dit seulement « Aucune photo ».
 
 ## Calques (z-index)
 

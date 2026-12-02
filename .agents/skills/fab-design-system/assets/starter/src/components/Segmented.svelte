@@ -45,10 +45,10 @@
     display: flex;
     width: 100%;
     height: var(--control-h);
-    padding: 2px;
+    padding: 1px;
     gap: 2px;
     background: var(--segment-track);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius);
   }
 

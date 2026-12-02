@@ -154,14 +154,16 @@
       {#each CHANNELS as ch (ch)}
         {@const on = !!layer.follow?.[ch]}
         {@const ok = generatorFollows(g.type, ch)}
-        <button
-          type="button"
-          class:on
-          aria-pressed={on}
-          disabled={!ok && !on}
-          use:tip={ok ? t(`engrave.followHints.${ch}`) : t('engrave.followUnsupported')}
-          onclick={() => store.setEngraveFollow(layer.id, ch as Channel, !on)}>{t(`engrave.followItems.${ch}`)}</button
-        >
+        <!-- Cases à cocher indépendantes (et non un sélecteur à choix unique). -->
+        <label class="check" class:off={!ok && !on} use:tip={ok ? t(`engrave.followHints.${ch}`) : t('engrave.followUnsupported')}>
+          <input
+            type="checkbox"
+            checked={on}
+            disabled={!ok && !on}
+            onchange={(e) => store.setEngraveFollow(layer.id, ch as Channel, (e.currentTarget as HTMLInputElement).checked)}
+          />
+          {t(`engrave.followItems.${ch}`)}
+        </label>
       {/each}
     </div>
     {#if idle.length}
@@ -376,42 +378,29 @@
   .follow {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 2px;
-    padding: 2px;
-    background: var(--segment-track);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    gap: 0 var(--s2);
   }
 
-  .follow button {
-    height: calc(var(--control-h) - 6px);
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     min-width: 0;
-    padding: 0 6px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    border: 0;
-    border-radius: 3px;
-    background: transparent;
+    min-height: 24px;
     color: var(--text-secondary);
     font-size: var(--fs-sm);
-    font-weight: 500;
+    cursor: pointer;
   }
 
-  .follow button:hover:not(:disabled) {
-    color: var(--text-primary);
-    background: var(--bg-hover);
-  }
-
-  .follow button.on {
-    background: var(--bg-elevated);
-    color: var(--accent-text);
-    box-shadow: inset 0 0 0 1px var(--accent);
-  }
-
-  .follow button:disabled {
+  .check.off {
     color: var(--text-muted);
-    opacity: 0.5;
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .check input {
+    accent-color: var(--accent);
+    margin: 0;
   }
 
   .draw {

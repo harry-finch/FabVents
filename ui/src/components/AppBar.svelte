@@ -78,7 +78,9 @@
     </Popover>
     <label class="pbox" use:tip={t('file.nameHint')}>
       <FileText size={14} />
-      <span class="plabel">{t('file.project')}</span>
+      <!-- Sans nom, l'encart lit « Projet sans nom » : le libellé « Projet »
+           ne reste que pour les lecteurs d'écran. -->
+      <span class="plabel" class:sr-only={!shown}>{t('file.project')}</span>
       <span class="pfield">
         <span class="sizer" aria-hidden="true">{shown || t('file.untitled')}</span>
         <input
@@ -277,14 +279,14 @@
     height: var(--control-h);
     padding: 0 var(--s2);
     background: var(--bg-panel);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius);
     color: var(--text-secondary);
     cursor: text;
   }
 
   .pbox:hover {
-    border-color: var(--border-strong);
+    border-color: var(--border-control-hover);
   }
 
   .pbox:focus-within {
@@ -449,17 +451,21 @@
     width: auto;
   }
 
+  /* Rails de la barre : 28 px comme les autres contrôles, segments de 24 px
+     de haut au moins (cible minimale, WCAG 2.5.8). */
   .units {
     display: flex;
-    height: 24px;
-    padding: 2px;
+    height: var(--control-h);
+    padding: 1px;
     gap: 2px;
     background: var(--segment-track);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius);
   }
 
   .units button {
+    min-width: 24px;
+    height: 24px;
     padding: 0 var(--s2);
     border: 0;
     border-radius: 3px;

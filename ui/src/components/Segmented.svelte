@@ -49,10 +49,10 @@
     display: flex;
     width: 100%;
     height: var(--control-h);
-    padding: 2px;
+    padding: 1px;
     gap: 2px;
     background: var(--segment-track);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius);
   }
 
@@ -62,8 +62,9 @@
     height: auto;
   }
 
+  /* Segments de 24 px de haut (cible minimale, WCAG 2.5.8). */
   .seg.grid button {
-    height: calc(var(--control-h) - 6px);
+    height: calc(var(--control-h) - 4px);
   }
 
   /* Nombre impair d'options : la dernière occupe toute la rangée. */

@@ -348,6 +348,10 @@
       </div>
     </div>
   {/if}
+  <footer>
+    <p class="live">{t('workshop.live')}</p>
+    <button class="btn" type="button" onclick={() => dialog?.close()}>{t('help.close')}</button>
+  </footer>
 </dialog>
 
 <style>
@@ -383,8 +387,25 @@
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--s4);
     padding: var(--s3) var(--s4) var(--s4);
-    max-height: 80vh;
+    max-height: calc(80vh - 52px);
     overflow: auto;
+  }
+
+  /* Pied : rappel que tout s'applique en direct, et Fermer. */
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s3);
+    padding: var(--s3) var(--s4);
+    border-top: 1px solid var(--border);
+  }
+
+  .live {
+    flex: 1;
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
   }
 
   .view {
@@ -596,6 +617,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    min-height: 24px;
     color: var(--text-secondary);
     font-size: var(--fs-sm);
     cursor: pointer;

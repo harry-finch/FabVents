@@ -58,7 +58,8 @@
         <button class="btn quiet icon" type="button" aria-label={t('situation.remove')} use:tip={t('situation.remove')} onclick={() => situation.clear()}><Trash2 size={14} /></button>
       </div>
     {:else}
-      <button class="btn wide" type="button" disabled={situation.busy} onclick={() => situation.pick()}><ImagePlus size={14} />{t('situation.choose')}</button>
+      <!-- Un seul « Choisir une photo… » : celui du centre de l'espace de travail. -->
+      <p class="note">{t('situation.none')}</p>
     {/if}
     <p class="note">{t('situation.kept')}</p>
   </Section>
@@ -190,7 +191,7 @@
     gap: 2px;
     padding: 2px;
     background: var(--segment-track);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius);
   }
 
@@ -243,13 +244,13 @@
     height: var(--control-h);
     padding: 0 var(--s2) 0 3px;
     background: var(--bg-control);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius);
     cursor: pointer;
   }
 
   .color:hover {
-    border-color: var(--border-strong);
+    border-color: var(--border-control-hover);
   }
 
   .color:focus-within {
@@ -257,8 +258,8 @@
   }
 
   .color input {
-    width: 22px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
     background: none;

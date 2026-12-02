@@ -102,7 +102,8 @@
     height: 16px;
     border-radius: 50%;
     border: 1px solid var(--border-strong);
-    font-size: 9.5px;
+    font-size: var(--fs-xs);
+    line-height: 1;
     font-weight: 600;
     color: var(--text-secondary);
   }
