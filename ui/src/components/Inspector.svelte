@@ -805,7 +805,7 @@
         {/if}
         <dt>{t('metrics.bridgeMin')}</dt>
         <dd class="tabular" class:warn={thin || m.overlaps > 0}>
-          {#if m.overlaps > 0}{t('metrics.overlap')}{:else if m.bridge_min != null}{fmtLen(m.bridge_min, store.units)}{:else}&gt; {fmtLen(m.bridge_search, store.units, 0)}{/if}
+          {#if m.overlaps > 0}{t('metrics.overlap')}{:else if m.bridge_min != null}{fmtLen(m.bridge_min, store.units)}{:else if m.holes === 0}—{:else}&gt; {fmtLen(m.bridge_search, store.units, 0)}{/if}
         </dd>
         {#if report && report.stats.removed_cull > 0}
           <dt>{t('metrics.culled')}</dt>
@@ -819,35 +819,40 @@
         {#snippet content({ close })}
           {@const link = pitchLink(store.p.layout)?.mode ?? 'free'}
           <div class="solver">
-            <NumField label={t('solve.target')} kind="percent" decimals={1} min={0.001} max={0.99} value={solveTarget} onchange={(v) => (solveTarget = v)} />
-            {#if link === 'proportional'}
-              <!-- Pas proportionnel : le taux ne dépend pas de la taille. -->
-              <p class="muted">{t('solve.proportionalNote')}</p>
-            {:else if store.p.layout.mode === 'turing'}
-              <!-- Labyrinthe : le solveur corrige le taux visé, l'échelle ne règle pas le taux. -->
-              <p class="muted">{t('solve.turingNote')}</p>
-            {:else if store.p.layout.mode === 'veins'}
-              <!-- Nervures : pas de solveur (chaque essai refait la croissance). -->
-              <p class="muted">{t('solve.veinsNote')}</p>
+            {#if store.p.perforate === false}
+              <!-- Plaque sans perforation (R-038) : solveur désactivé, rien à régler. -->
+              <p class="muted">{t('solve.offNote')}</p>
             {:else}
-              <p class="sub">{t('solve.vary')}</p>
-              <Segmented
-                label={t('solve.vary')}
-                value={solveParam}
-                options={[
-                  { id: 'size', label: t('solve.size'), hint: t('solve.sizeHint') },
-                  link === 'gap'
-                    ? { id: 'spacing', label: t('solve.gap'), hint: t('solve.gapHint') }
-                    : { id: 'spacing', label: t('solve.spacing'), hint: t('solve.spacingHint') },
-                ]}
-                onchange={(v: 'size' | 'spacing') => (solveParam = v)}
-              />
+              <NumField label={t('solve.target')} kind="percent" decimals={1} min={0.001} max={0.99} value={solveTarget} onchange={(v) => (solveTarget = v)} />
+              {#if link === 'proportional'}
+                <!-- Pas proportionnel : le taux ne dépend pas de la taille. -->
+                <p class="muted">{t('solve.proportionalNote')}</p>
+              {:else if store.p.layout.mode === 'turing'}
+                <!-- Labyrinthe : le solveur corrige le taux visé, l'échelle ne règle pas le taux. -->
+                <p class="muted">{t('solve.turingNote')}</p>
+              {:else if store.p.layout.mode === 'veins'}
+                <!-- Nervures : pas de solveur (chaque essai refait la croissance). -->
+                <p class="muted">{t('solve.veinsNote')}</p>
+              {:else}
+                <p class="sub">{t('solve.vary')}</p>
+                <Segmented
+                  label={t('solve.vary')}
+                  value={solveParam}
+                  options={[
+                    { id: 'size', label: t('solve.size'), hint: t('solve.sizeHint') },
+                    link === 'gap'
+                      ? { id: 'spacing', label: t('solve.gap'), hint: t('solve.gapHint') }
+                      : { id: 'spacing', label: t('solve.spacing'), hint: t('solve.spacingHint') },
+                  ]}
+                  onchange={(v: 'size' | 'spacing') => (solveParam = v)}
+                />
+              {/if}
+              <p class="muted">{t('solve.note')}</p>
             {/if}
-            <p class="muted">{t('solve.note')}</p>
             <button
               class="btn primary"
               type="button"
-              disabled={solving || store.p.layout.mode === 'veins'}
+              disabled={solving || store.p.layout.mode === 'veins' || store.p.perforate === false}
               onclick={async () => {
                 solving = true;
                 await store.solveOpenRatio(solveTarget * 100, link === 'proportional' ? 'spacing' : store.p.layout.mode === 'turing' ? 'size' : solveParam);

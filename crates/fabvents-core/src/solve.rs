@@ -13,6 +13,9 @@
 //! Proportionnel) ou l'écart (mode Écart constant). En mode Proportionnel,
 //! le taux ne dépend pas de la taille (aux bords près) : régler la taille
 //! est refusé (`solve.size_proportional`).
+//!
+//! Plaque sans perforation (R-038) : rien à régler, refusé
+//! (`solve.no_perforation`).
 
 use crate::pipeline::Pipeline;
 use crate::project::{Layout, PitchMode, Project};
@@ -215,6 +218,9 @@ pub fn solve_open_ratio(
     target: f64,
     param: SolveParam,
 ) -> Result<(Project, Solution), &'static str> {
+    if !p.perforate {
+        return Err("solve.no_perforation");
+    }
     if matches!(p.layout, Layout::Turing(_)) {
         return solve_turing(p, target, param);
     }

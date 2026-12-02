@@ -16,7 +16,8 @@
   {/if}
   {#if f}
     <span class="sep"></span>
-    <span class="tabular">{t('status.holes', { n: num(f.report.metrics.holes, 0) })}</span>
+    <!-- Plaque sans perforation (R-038) : dit pourquoi il n'y en a aucune. -->
+    <span class="tabular">{store.p.perforate === false ? t('status.holesOff') : t('status.holes', { n: num(f.report.metrics.holes, 0) })}</span>
     <span class="sep"></span>
     {#if store.computing}
       <span class="busy" role="status"><span class="pulse"></span>{t('status.computing')}</span>

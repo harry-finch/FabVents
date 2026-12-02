@@ -113,7 +113,8 @@
   // Défilement par le libellé.
   let scrub: { x: number; start: number; pointer: number } | null = null;
   function scrubStart(e: PointerEvent) {
-    if (disabled || e.button !== 0) return;
+    // Désactivé, ou dans un groupe désactivé (réglages d'une plaque sans perforation).
+    if (disabled || e.button !== 0 || (e.currentTarget as HTMLElement).closest('fieldset:disabled')) return;
     scrub = { x: e.clientX, start: shown(value), pointer: e.pointerId };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     store.begin();

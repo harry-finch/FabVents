@@ -716,6 +716,9 @@ export interface Project {
   version: number;
   name: string;
   plate: Plate;
+  /** Perforer la plaque (R-038) ; absent : vrai. Faux : aucune perforation,
+   *  seulement la gravure ; disposition et forme gardées telles quelles. */
+  perforate?: boolean;
   layout: Layout;
   shape: Shape;
   edge: EdgeMode;

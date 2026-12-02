@@ -125,10 +125,12 @@ impl Motif {
 
     /// Le motif appliqué au projet : disposition, forme, bords et
     /// contrôleurs remplacés ; nom, plaque, éléments de plaque et
-    /// fabrication gardés.
+    /// fabrication gardés. Les perforations sont réactivées (R-038) : un
+    /// motif choisi doit se voir.
     pub fn apply(&self, base: &Project) -> Project {
         let p = self.pattern(&base.plate);
         Project {
+            perforate: true,
             layout: p.layout,
             shape: p.shape,
             edge: p.edge,
@@ -679,8 +681,11 @@ mod tests {
         let mut base = crate::templates::fan_grill(120).unwrap();
         base.fabrication.min_bridge = 1.2;
         base.name = "Ma grille".into();
+        // Plaque sans perforation (R-038) : le motif choisi les réactive.
+        base.perforate = false;
         for m in &MOTIFS {
             let p = m.apply(&base);
+            assert!(p.perforate);
             assert_eq!(p.plate, base.plate);
             assert_eq!(p.features, base.features);
             assert_eq!(p.fabrication, base.fabrication);

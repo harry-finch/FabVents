@@ -1224,6 +1224,16 @@ class Store {
     }
   }
 
+  /** Perforer la plaque (R-038) : décoché, la plaque n'a que sa gravure ;
+   *  la disposition et la forme restent dans le projet, recocher rend le
+   *  même motif. Le champ disparaît du projet quand il est vrai. */
+  setPerforate(on: boolean) {
+    this.edit((p) => {
+      if (on) delete p.perforate;
+      else p.perforate = false;
+    });
+  }
+
   /** Préréglage appliqué à la plaque en cours : le motif est mis à l'échelle
    *  de ses proportions (pas, tailles, contrôleurs, trous de fixation) ; la
    *  plaque garde son contour, ses dimensions et son épaisseur. Une étape
@@ -1239,6 +1249,8 @@ class Store {
       this.edit((p) => {
         Object.assign(p, source);
         p.name = keepName;
+        // Un motif choisi doit se voir : les perforations sont réactivées (R-038).
+        delete p.perforate;
       });
       this.scalePattern = true;
       this.resizePlate(plate.width, plate.height);

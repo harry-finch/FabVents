@@ -1,6 +1,9 @@
 <script lang="ts">
   // Section repliable d'un panneau : titre discret en petites capitales,
   // numéro d'étape optionnel, actions à droite. L'état ouvert est mémorisé.
+  // `collapsed` : section sans objet (Forme et Bords d'une plaque sans
+  // perforation) ; repliée d'office, rouvrable sans que ce soit mémorisé,
+  // puis rendue à son état mémorisé quand `collapsed` redevient faux.
   import { ChevronRight } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
 
@@ -9,6 +12,7 @@
     title,
     step,
     open: initiallyOpen = true,
+    collapsed = false,
     actions,
     children,
   }: {
@@ -16,6 +20,7 @@
     title: string;
     step?: number;
     open?: boolean;
+    collapsed?: boolean;
     actions?: Snippet;
     children: Snippet;
   } = $props();
@@ -30,9 +35,13 @@
     }
   }
   let open = $state(initial());
+  $effect(() => {
+    open = collapsed ? false : initial();
+  });
 
   function toggle() {
     open = !open;
+    if (collapsed) return;
     try {
       localStorage.setItem(key(), open ? '1' : '0');
     } catch {
@@ -41,7 +50,7 @@
   }
 </script>
 
-<section class="section" class:open>
+<section class="section" class:open class:collapsed>
   <header>
     <button class="toggle" type="button" aria-expanded={open} onclick={toggle}>
       <ChevronRight size={14} class="chev" />
@@ -87,6 +96,11 @@
   .toggle :global(.chev) {
     transition: transform 120ms;
     flex: none;
+    color: var(--text-muted);
+  }
+
+  .collapsed .title,
+  .collapsed .step {
     color: var(--text-muted);
   }
 

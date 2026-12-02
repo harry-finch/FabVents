@@ -12,7 +12,7 @@
 
 La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md) (chaque fonction y a son identifiant et son jalon).
 
-**Avancement : 7 livrés sur 33** (21 %)
+**Avancement : 7 livrés sur 34** (21 %)
 
 ## Restant à faire
 
@@ -62,11 +62,13 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Les contrôleurs pilotent l'amplitude, l'écart, la phase et le mélange des traits gravés ; une image module l'amplitude pour un portrait façon billet de banque.
 23. **[R-036 Perforations le long des courbes guillochées](roadmap/items/R-036-perforations-le-long-des-courbes-guillochees.md)** · À tester · jalon v1.4
    La disposition Chemin prend pour source un générateur guilloché, lié ou non à un calque de gravure, pour des rosettes ou des spirographes de trous.
-24. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
+24. **[R-038 Plaque sans perforation (gravure seule)](roadmap/items/R-038-plaque-sans-perforation-gravure-seule.md)** · En cours · jalon v1.4
+   Une case Perforer dans la section Disposition : décochée, la plaque n'a plus de perforation et garde sa gravure, ses réglages de motif étant conservés.
+25. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
    Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
-25. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
+26. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
    Tests de bout en bout de l'interface, issus du découpage de R-008.
-26. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
+27. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
    Documentation utilisateur en français et en anglais, issue du découpage de R-008.
 
 ## Actions à faire

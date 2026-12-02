@@ -82,6 +82,7 @@ const en: Shape<typeof fr> = {
       target_range: 'Target between 0 and 100%.',
       no_feasible: 'No setting meets the minimum bridge: reduce it or change the layout.',
       size_proportional: 'Proportional pitch: the open ratio does not depend on the size. Vary the factor (Spacing).',
+      no_perforation: 'Plate without perforations: no open ratio to target. Tick Perforate (Layout).',
     },
   },
   panel: { pattern: 'Pattern', inspector: 'Inspector' },
@@ -109,6 +110,9 @@ const en: Shape<typeof fr> = {
   },
   layout: {
     title: 'Layout',
+    perforate: 'Perforate',
+    perforateHint: 'Unticked: the plate has no perforations and keeps its engraving (dial, nameplate, decoration). The layout, shape and edge settings are kept: ticking it again gives the same pattern back.',
+    perforateOff: 'Perforations off: the plate has only its engraving.',
     mode: 'Type',
     pattern: 'Pattern',
     square: 'Square',
@@ -1175,6 +1179,7 @@ const en: Shape<typeof fr> = {
     proportionalNote: 'Proportional pitch: the open ratio does not depend on the size (edges aside); the solver sets the factor.',
     turingNote: 'Turing maze: the solver corrects the layout’s target open ratio without rerunning the simulation.',
     veinsNote: 'Veins: no solver. Set the ratio with the trunk and tip widths, the spacing and the coverage.',
+    offNote: 'Plate without perforations: nothing to target. Tick Perforate in the Layout section.',
   },
   metrics: {
     title: 'Measurements',
@@ -1456,6 +1461,7 @@ const en: Shape<typeof fr> = {
     failedLong: 'The computing engine (WebAssembly) could not start. Reload the page; if the problem persists, rebuild it with “npm run wasm”.',
     engine: 'Engine {v}',
     holes: '{n} holes',
+    holesOff: '0 holes · engraving only',
     compute: 'computed in {ms} ms',
     deferred: 'Heavy pattern: computed on release',
     computing: 'Computing…',

@@ -116,6 +116,156 @@ pub fn validate(p: &Project) -> Vec<Issue> {
         out.push(Issue::error("plate.margin_too_large", "plate.margin").value(pl.margin));
     }
 
+    // Disposition et forme : sans perforation (R-038), leurs réglages
+    // sont gardés tels quels et ne sont pas contrôlés.
+    if p.perforate {
+        out.extend(pattern(p));
+    }
+
+    // Fabrication.
+    non_negative(p.fabrication.min_size, "fabrication.min_size", &mut out);
+    non_negative(p.fabrication.min_bridge, "fabrication.min_bridge", &mut out);
+    let draft = p.fabrication.draft;
+    if !(draft.is_finite() && draft.abs() <= MAX_DRAFT) {
+        out.push(Issue::error("fabrication.draft_range", "fabrication.draft").value(MAX_DRAFT));
+    }
+    for (k, field) in ["fabrication.tiles_x", "fabrication.tiles_y"]
+        .into_iter()
+        .enumerate()
+    {
+        let n = p.fabrication.tiles[k];
+        if !(1..=MAX_TILES).contains(&n) {
+            out.push(Issue::error("fabrication.tiles_range", field).value(MAX_TILES as f64));
+        }
+    }
+
+    // Contrôleurs.
+    for c in &p.controllers {
+        let base = format!("controllers.{}", c.id);
+        let g = format!("{base}.geometry");
+        // Image et bruit couvrent une surface : pas de portée.
+        let image = c.geometry.is_field();
+        let picture = matches!(c.geometry, Geometry::Image { .. });
+        match &c.geometry {
+            Geometry::Point { at } => point(*at, &g, &mut out),
+            Geometry::Line { a, b } => {
+                point(*a, &g, &mut out);
+                point(*b, &g, &mut out);
+            }
+            Geometry::Curve(cv) => curve(cv, &g, &mut out),
+            Geometry::Circle { center, radius } => {
+                point(*center, &g, &mut out);
+                positive(*radius, &format!("{g}.radius"), &mut out);
+            }
+            Geometry::Ellipse {
+                center,
+                rx,
+                ry,
+                angle,
+            } => {
+                point(*center, &g, &mut out);
+                positive(*rx, &format!("{g}.rx"), &mut out);
+                positive(*ry, &format!("{g}.ry"), &mut out);
+                finite(*angle, &format!("{g}.angle"), &mut out);
+            }
+            Geometry::Polygon {
+                center,
+                radius,
+                sides,
+                angle,
+            } => {
+                point(*center, &g, &mut out);
+                positive(*radius, &format!("{g}.radius"), &mut out);
+                finite(*angle, &format!("{g}.angle"), &mut out);
+                if !(3..=MAX_POLYGON_SIDES).contains(sides) {
+                    out.push(
+                        Issue::error("shape.sides_out_of_range", format!("{g}.sides"))
+                            .value(*sides as f64),
+                    );
+                }
+            }
+            Geometry::Image {
+                at,
+                width,
+                height,
+                raster,
+            } => {
+                point(*at, &g, &mut out);
+                positive(*width, &format!("{g}.width"), &mut out);
+                positive(*height, &format!("{g}.height"), &mut out);
+                if Luma::decode(raster).is_none() {
+                    out.push(Issue::error("controller.image_invalid", g.clone()));
+                }
+            }
+            Geometry::Noise {
+                scale,
+                octaves,
+                offset,
+                ..
+            } => {
+                positive(*scale, &format!("{g}.scale"), &mut out);
+                if !(1..=MAX_OCTAVES).contains(octaves) {
+                    out.push(
+                        Issue::error("value.out_of_range", format!("{g}.octaves"))
+                            .value(*octaves as f64),
+                    );
+                }
+                point(*offset, &format!("{g}.offset"), &mut out);
+            }
+        }
+        if let Some(i) = &c.size {
+            influence(i, &format!("{base}.size"), image, picture, &mut out);
+            non_negative(i.target, &format!("{base}.size.target"), &mut out);
+            if let Some(cull) = &i.cull {
+                if !(cull.amount.is_finite() && (0.0..=1.0).contains(&cull.amount)) {
+                    out.push(
+                        Issue::error("value.out_of_range", format!("{base}.size.cull"))
+                            .value(cull.amount),
+                    );
+                }
+            }
+        }
+        if let Some(i) = &c.spacing {
+            influence(i, &format!("{base}.spacing"), image, picture, &mut out);
+            positive(i.target, &format!("{base}.spacing.target"), &mut out);
+        }
+        if let Some(i) = &c.angle {
+            influence(i, &format!("{base}.angle"), image, picture, &mut out);
+            finite(i.target, &format!("{base}.angle.target"), &mut out);
+            non_negative(i.step, &format!("{base}.angle.step"), &mut out);
+        }
+        if let Some(i) = &c.morph {
+            influence(i, &format!("{base}.morph"), image, picture, &mut out);
+            if !(i.target.is_finite() && (0.0..=1.0).contains(&i.target)) {
+                out.push(
+                    Issue::error("value.out_of_range", format!("{base}.morph.target"))
+                        .value(i.target),
+                );
+            }
+            // Maillage : le canal Forme règle le congé ; Truchet : il oriente
+            // les tuiles. Ni l'un ni l'autre n'a de forme cible. Un calque de
+            // gravure qui suit la Forme (R-035) donne aussi un sens au canal.
+            // Sans perforation (R-038), la forme ne compte pas : rien à dire.
+            let engraved = p.engraving.layers.iter().any(|l| {
+                l.visible && l.follow.morph && l.generator.follows(crate::project::Channel::Morph)
+            });
+            if p.perforate
+                && p.shape.morph.is_none()
+                && !engraved
+                && !matches!(p.layout, Layout::Mesh(_) | Layout::Truchet(_))
+            {
+                out.push(Issue::warning("shape.morph_without_target").field("shape.morph"));
+            }
+        }
+    }
+
+    out
+}
+
+/// Réglages de la disposition et de la forme des perforations.
+fn pattern(p: &Project) -> Vec<Issue> {
+    let mut out = Vec::new();
+
     // Disposition.
     match &p.layout {
         Layout::Grid(g) => {
@@ -415,141 +565,6 @@ pub fn validate(p: &Project) -> Vec<Issue> {
     }
     non_negative(sc.angle, "shape.scatter.angle", &mut out);
     non_negative(sc.position, "shape.scatter.position", &mut out);
-
-    // Fabrication.
-    non_negative(p.fabrication.min_size, "fabrication.min_size", &mut out);
-    non_negative(p.fabrication.min_bridge, "fabrication.min_bridge", &mut out);
-    let draft = p.fabrication.draft;
-    if !(draft.is_finite() && draft.abs() <= MAX_DRAFT) {
-        out.push(Issue::error("fabrication.draft_range", "fabrication.draft").value(MAX_DRAFT));
-    }
-    for (k, field) in ["fabrication.tiles_x", "fabrication.tiles_y"]
-        .into_iter()
-        .enumerate()
-    {
-        let n = p.fabrication.tiles[k];
-        if !(1..=MAX_TILES).contains(&n) {
-            out.push(Issue::error("fabrication.tiles_range", field).value(MAX_TILES as f64));
-        }
-    }
-
-    // Contrôleurs.
-    for c in &p.controllers {
-        let base = format!("controllers.{}", c.id);
-        let g = format!("{base}.geometry");
-        // Image et bruit couvrent une surface : pas de portée.
-        let image = c.geometry.is_field();
-        let picture = matches!(c.geometry, Geometry::Image { .. });
-        match &c.geometry {
-            Geometry::Point { at } => point(*at, &g, &mut out),
-            Geometry::Line { a, b } => {
-                point(*a, &g, &mut out);
-                point(*b, &g, &mut out);
-            }
-            Geometry::Curve(cv) => curve(cv, &g, &mut out),
-            Geometry::Circle { center, radius } => {
-                point(*center, &g, &mut out);
-                positive(*radius, &format!("{g}.radius"), &mut out);
-            }
-            Geometry::Ellipse {
-                center,
-                rx,
-                ry,
-                angle,
-            } => {
-                point(*center, &g, &mut out);
-                positive(*rx, &format!("{g}.rx"), &mut out);
-                positive(*ry, &format!("{g}.ry"), &mut out);
-                finite(*angle, &format!("{g}.angle"), &mut out);
-            }
-            Geometry::Polygon {
-                center,
-                radius,
-                sides,
-                angle,
-            } => {
-                point(*center, &g, &mut out);
-                positive(*radius, &format!("{g}.radius"), &mut out);
-                finite(*angle, &format!("{g}.angle"), &mut out);
-                if !(3..=MAX_POLYGON_SIDES).contains(sides) {
-                    out.push(
-                        Issue::error("shape.sides_out_of_range", format!("{g}.sides"))
-                            .value(*sides as f64),
-                    );
-                }
-            }
-            Geometry::Image {
-                at,
-                width,
-                height,
-                raster,
-            } => {
-                point(*at, &g, &mut out);
-                positive(*width, &format!("{g}.width"), &mut out);
-                positive(*height, &format!("{g}.height"), &mut out);
-                if Luma::decode(raster).is_none() {
-                    out.push(Issue::error("controller.image_invalid", g.clone()));
-                }
-            }
-            Geometry::Noise {
-                scale,
-                octaves,
-                offset,
-                ..
-            } => {
-                positive(*scale, &format!("{g}.scale"), &mut out);
-                if !(1..=MAX_OCTAVES).contains(octaves) {
-                    out.push(
-                        Issue::error("value.out_of_range", format!("{g}.octaves"))
-                            .value(*octaves as f64),
-                    );
-                }
-                point(*offset, &format!("{g}.offset"), &mut out);
-            }
-        }
-        if let Some(i) = &c.size {
-            influence(i, &format!("{base}.size"), image, picture, &mut out);
-            non_negative(i.target, &format!("{base}.size.target"), &mut out);
-            if let Some(cull) = &i.cull {
-                if !(cull.amount.is_finite() && (0.0..=1.0).contains(&cull.amount)) {
-                    out.push(
-                        Issue::error("value.out_of_range", format!("{base}.size.cull"))
-                            .value(cull.amount),
-                    );
-                }
-            }
-        }
-        if let Some(i) = &c.spacing {
-            influence(i, &format!("{base}.spacing"), image, picture, &mut out);
-            positive(i.target, &format!("{base}.spacing.target"), &mut out);
-        }
-        if let Some(i) = &c.angle {
-            influence(i, &format!("{base}.angle"), image, picture, &mut out);
-            finite(i.target, &format!("{base}.angle.target"), &mut out);
-            non_negative(i.step, &format!("{base}.angle.step"), &mut out);
-        }
-        if let Some(i) = &c.morph {
-            influence(i, &format!("{base}.morph"), image, picture, &mut out);
-            if !(i.target.is_finite() && (0.0..=1.0).contains(&i.target)) {
-                out.push(
-                    Issue::error("value.out_of_range", format!("{base}.morph.target"))
-                        .value(i.target),
-                );
-            }
-            // Maillage : le canal Forme règle le congé ; Truchet : il oriente
-            // les tuiles. Ni l'un ni l'autre n'a de forme cible. Un calque de
-            // gravure qui suit la Forme (R-035) donne aussi un sens au canal.
-            let engraved = p.engraving.layers.iter().any(|l| {
-                l.visible && l.follow.morph && l.generator.follows(crate::project::Channel::Morph)
-            });
-            if p.shape.morph.is_none()
-                && !engraved
-                && !matches!(p.layout, Layout::Mesh(_) | Layout::Truchet(_))
-            {
-                out.push(Issue::warning("shape.morph_without_target").field("shape.morph"));
-            }
-        }
-    }
 
     out
 }

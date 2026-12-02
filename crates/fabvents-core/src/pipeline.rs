@@ -21,6 +21,11 @@
 //! simulation (préréglage, échelle, direction, graine, plaque, canaux
 //! Espacement et Angle). Le taux d'ouverture, le lissage, le canal Taille
 //! et les éléments de plaque ne relancent que ses contours (germes).
+//!
+//! Plaque sans perforation (`Project::perforate` faux, R-038) : ni
+//! simulation ni tracés guillochés du Chemin, aucun germe, aucun trou ;
+//! les étages suivants (découpe vide, pièces STEP, gravure) tournent comme
+//! d'habitude.
 
 use crate::boolean::{cut, Cut};
 use crate::contour::Contour;
@@ -166,6 +171,8 @@ struct SeedsKey {
     min_bridge: f64,
     /// Tracés guillochés du Chemin dont les germes sont tirés (R-036).
     path_gen: u64,
+    /// Perforations demandées (R-038) : sinon, aucun germe.
+    perforate: bool,
 }
 
 /// Entrées des tracés guillochés d'un Chemin (R-036) : la source, le
@@ -323,9 +330,13 @@ impl Pipeline {
             };
         }
 
+        // Plaque sans perforation (R-038) : aucun germe, aucun trou ; la
+        // disposition et la forme ne sont ni calculées ni contrôlées.
+        let perforate = p.perforate;
+
         // Étage 0 : simulation du labyrinthe de Turing.
         let turing = match &p.layout {
-            Layout::Turing(t) => Some(t),
+            Layout::Turing(t) if perforate => Some(t),
             _ => None,
         };
         if let Some(t) = turing {
@@ -374,7 +385,7 @@ impl Pipeline {
         // avant l'évitement des perforations : ils ne dépendent ni des
         // perforations ni de la gravure calculée.
         let path_source = match &p.layout {
-            Layout::Path(l) if l.source != PathSource::Drawn => Some(l),
+            Layout::Path(l) if perforate && l.source != PathSource::Drawn => Some(l),
             _ => None,
         };
         if let Some(l) = path_source {
@@ -482,11 +493,13 @@ impl Pipeline {
             } else {
                 0
             },
+            perforate,
         };
         if self.seeds_key.as_ref() != Some(&key) {
             let field = Field::new(&key.spacing);
             let size = link.map(|l| SizeRef::new(l, &p.shape, &field));
             let result = match (turing, &self.sim_error, veins, flow) {
+                _ if !perforate => Ok(Seeds::default()),
                 (_, _, _, Some(f)) => crate::layout::flow_seeds(
                     f,
                     &p.plate,
@@ -589,7 +602,11 @@ impl Pipeline {
             features: p.features.clone(),
         };
         if self.holes_key.as_ref() != Some(&key) {
-            let (holes, stats, islands) = build_holes(p, &self.seeds);
+            let (holes, stats, islands) = if perforate {
+                build_holes(p, &self.seeds)
+            } else {
+                (Vec::new(), Stats::default(), Vec::new())
+            };
             self.holes = holes;
             self.stats = stats;
             self.hole_islands = islands;
@@ -658,7 +675,8 @@ impl Pipeline {
             .map(|(h, _)| h.geom.area)
             .sum();
         let cut_area: f64 = self.cuts.iter().map(Cut::area).sum();
-        self.metrics.open_area = simple_area + cut_area;
+        // `+ 0.0` : une somme vide de flottants vaut −0 (aucune perforation).
+        self.metrics.open_area = simple_area + cut_area + 0.0;
         self.metrics.open_ratio = if self.metrics.plate_area > 0.0 {
             100.0 * self.metrics.open_area / self.metrics.plate_area
         } else {
@@ -668,7 +686,9 @@ impl Pipeline {
         self.stats.merged = self.complex.iter().filter(|c| **c).count();
 
         let m = &self.metrics;
-        if matches!(&p.layout, Layout::Path(l) if l.source == PathSource::Drawn && l.paths.iter().all(|c| c.points.len() < 2))
+        if !perforate {
+            // Plaque seulement gravée : l'absence de perforation est voulue.
+        } else if matches!(&p.layout, Layout::Path(l) if l.source == PathSource::Drawn && l.paths.iter().all(|c| c.points.len() < 2))
         {
             issues.push(Issue::info("layout.no_path"));
         } else if self.holes.is_empty() {
@@ -2517,6 +2537,35 @@ mod reference_set {
             let mut q = p.clone();
             q.shape.scatter.seed = 77;
             assert_eq!(pl.compute(&q).fingerprint(), fp, "{name}");
+        }
+    }
+
+    /// Sans perforation (R-038) : aucun trou, aucun message sur les
+    /// perforations ; recocher rend la géométrie de la v1.0. Le champ
+    /// n'est pas écrit quand les perforations sont actives.
+    #[test]
+    fn perforations_off_and_back_on() {
+        for ((name, p), (_, fp, holes)) in projects().into_iter().zip(V1_0) {
+            assert!(!p.to_json().contains("perforate"), "{name}");
+            let mut pl = Pipeline::new();
+            let off = Project {
+                perforate: false,
+                ..p.clone()
+            };
+            let f = pl.compute(&off);
+            assert_eq!(f.holes.len(), 0, "{name}");
+            assert!(f.cuts.is_empty(), "{name}");
+            assert!(
+                f.issues.iter().all(|i| !matches!(
+                    i.code,
+                    "holes.none" | "layout.no_path" | "holes.removed_small" | "holes.merged"
+                ) && !i.field.as_deref().is_some_and(|f| f.starts_with("layout")
+                    || f.starts_with("shape"))),
+                "{name} {:?}",
+                f.issues
+            );
+            let f = pl.compute(&p);
+            assert_eq!((f.holes.len(), f.fingerprint()), (holes, fp.to_string()), "{name}");
         }
     }
 

@@ -318,6 +318,7 @@ Unités : millimètres et degrés. Origine en bas à gauche de la plaque, Y vers
 Partez d'un projet existant (outil `fabvents_new_project`) et modifiez seulement ce qui compte ; les champs absents prennent leur valeur par défaut. La galerie (`fabvents_gallery`) propose une quinzaine de motifs réussis (nid d'abeille, persiennes, grille d'enceinte, Fibonacci, coquille, vagues de fentes, triangles alternés, vannerie, vagues, labyrinthe, empreinte, feuille, Truchet, bois, tourbillon) : `fabvents_new_project` avec `kind: gallery` et `motif` en donne le projet, sur la plaque d'un `project` existant si besoin (motif adapté à sa zone utile, le reste gardé) — un bon point de départ à retoucher.
 
 - `plate` : `outline` (`rectangle`, `circle`, `ellipse`, `custom` + `custom: [{x,y}…]`), `width`, `height`, `corner_radius`, `margin` (bande sans perforation), `thickness`, `zone` (`{"type":"plate"}`, `{"type":"circle","center":{x,y},"diameter"}`, `{"type":"rectangle","center","width","height","corner"}`).
+- `perforate` (R-038, absent : `true`) : `false` donne une plaque sans perforation, seulement gravée (cadran, plaque signalétique, décor). `layout`, `shape`, `edge` sont gardés tels quels mais ni calculés ni contrôlés (aucun message sur les perforations, pas même `holes.none`), le motif revient à l'identique avec `true` ; la couche `engraving` est inchangée (masque `zone` : toujours plaque moins la marge ∩ `zone`) ; exports : SVG / DXF avec la gravure, le contour et les trous de fixation, STEP : la plaque pleine percée de ses trous de fixation. Le solveur est refusé (`solve.no_perforation`). Un motif de la galerie appliqué remet `perforate` à `true`.
 - `layout.mode` :
   - `grid` : `pattern` (`square`, `hexagonal`, `staggered`), `pitch_x`, `pitch_y`, `angle`, `offset_x`, `offset_y`, `row_twist`, `col_twist`, `alternate` (alternance une case sur deux : `{"mode": "checker"|"rows"|"columns", "rotation": degrés (90 par défaut), "offset_x", "offset_y"}` en mm dans le repère de la grille ; vannerie de fentes : `checker` + 90 ; triangles alternés : `square`, `pitch_y` = `pitch_x`·√3, `checker`, 180, `offset_y` = `pitch_y` / 3, triangle `polygon` 3 côtés de taille ≤ 4·`pitch_x`/√3 − 2·nervure), `wave` (ondulation, absente par défaut : `{"axis": "rows"|"columns", "amplitude": mm (2, ≥ 0), "wavelength": mm (40, > 0), "phase": degrés ajoutés d'une ligne à la suivante (0 ; 180 : lignes voisines en opposition), "along": pas mesuré le long de la vague (true), "orient": formes selon la tangente (true)}` dans le repère de la grille, compatible avec l'angle, les torsions et l'alternance) ;
   - `random` : `spacing`, `seed` ; `spiral` : `kind` (`archimedean` par défaut : `pitch` = écart entre spires ; `logarithmic` : `growth` = croissance du rayon par tour en fraction, 0.5 = 50 %, > 0, `start` > 0), `spacing`, `spacing_mode` (`constant` ; `proportional` : espacement × rayon / `start`, motif autosimilaire, `start` > 0), `start`, `clockwise`, `orient` ; `concentric` : `pitch`, `spacing`, `start`, `phase`, `orient`, `polygon` (anneaux polygonaux, absent : cercles : `{"sides": 3 à 12 (6), "rotation": degrés (0 : un côté à plat en bas), "vertices": une perforation sur chaque sommet (true)}` ; `start` et `pitch` se mesurent alors entre côtés parallèles) ; `fibonacci` : `spacing`, `divergence` ; `cross_hatch` : `step`, `line_spacing`, `angle`, `cross` ; `path` : `paths` (courbes), `spacing`, `rows`, `row_gap`, `orient`, `source` (R-036, absent : `{"type": "drawn"}`, les tracés dessinés `paths`) : `{"type": "guilloche", "generator": {générateur de gravure, voir `engraving`}, "mask": {masque, voir `engraving`}, "center": {x,y}}` (courbes d'un générateur guilloché propre au Chemin ; `paths` est alors gardé mais ignoré) ou `{"type": "layer", "layer": id}` (courbes du générateur du calque de gravure `id`, avec son masque, son centre et sa modulation par les contrôleurs : elles suivent ses réglages en direct). Courbes prises avant l'évitement des perforations, découpées par le masque, à 0,8 µm au plus des courbes exactes ; les perforations y sont posées comme sur des tracés dessinés (espacement le long de la courbe = base du canal Espacement, rangées parallèles, orientation, canaux Taille, Angle et Forme) ; des trous de courbes voisines qui se chevauchent sont fusionnés et signalés (`holes.merged`). Erreurs : `layout.path_layer_missing` (calque introuvable), `layout.path_layer_invalid` (calque en erreur), réglages de la source (`layout.source.<réglage>`). Préréglages et tirage pour la source : outil `fabvents_engraving` avec `path: true` (écarts à l'échelle de l'espacement des perforations) ; « Convertir en tracés » : outil `fabvents_convert_paths` (géométrie des trous identique) ;
@@ -383,6 +384,34 @@ mod tests {
         let r = convert_paths(&q).unwrap();
         assert_eq!(report(&r)["fingerprint"], before["fingerprint"]);
         assert!(engrave_apply_path(&p, EngraveSource::Portrait(None)).is_err());
+    }
+
+    #[test]
+    fn a_plate_without_perforation_keeps_its_engraving() {
+        let p = engrave_apply(&Project::example(), None, EngraveSource::Preset("hour_rosette"))
+            .unwrap();
+        let on = report(&p);
+        let off = Project {
+            perforate: false,
+            ..p.clone()
+        };
+        let text = serde_json::to_string(&off).unwrap();
+        assert!(text.contains(r#""perforate":false"#));
+        let off = read_project(&text).unwrap();
+        let r = report(&off);
+        assert_eq!(r["metrics"]["holes"], 0, "{r}");
+        assert_eq!(r["issues"], json!([]), "{r}");
+        assert!(r["engraving"]["metrics"]["strokes"].as_u64().unwrap() > 0);
+        assert_ne!(r["engraving"]["fingerprint"], json!(null));
+        assert!(on["metrics"]["holes"].as_u64().unwrap() > 0);
+        let (dxf, _) = export_bytes(&off, "dxf", 0).unwrap();
+        let dxf = String::from_utf8(dxf).unwrap();
+        assert!(dxf.contains("ENGRAVE") && dxf.contains("CUT_OUTER"));
+        assert!(export_bytes(&off, "step", 0).is_ok());
+        assert_eq!(
+            solve(&off, 30.0, SolveParam::Size).unwrap_err(),
+            "solve.no_perforation"
+        );
     }
 
     #[test]

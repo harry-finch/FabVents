@@ -23,6 +23,9 @@
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
+  /** Perforations actives (R-038) ; décochées, disposition, forme et bords
+   *  sont grisés et gardés tels quels. */
+  const perforate = $derived(p.perforate !== false);
   const kind = $derived(p.shape.kind);
 
   const scatter = $derived(p.shape.scatter ?? NO_SCATTER);
@@ -495,686 +498,697 @@
   </Section>
 
   <Section id="layout" title={t('layout.title')} step={2}>
-    <Field label={t('layout.mode')}>
-      <LayoutPicker />
-    </Field>
-    {#if l.mode === 'grid'}
-      <Segmented
-        label={t('layout.pattern')}
-        value={l.pattern}
-        options={[
-          { id: 'square', label: t('layout.square'), hint: t('layout.squareHint') },
-          { id: 'hexagonal', label: t('layout.hexagonal'), hint: t('layout.hexagonalHint') },
-          { id: 'staggered', label: t('layout.staggered'), hint: t('layout.staggeredHint') },
-        ]}
-        onchange={(v: GridPattern) => setL('pattern', v as never)}
-      />
-      {@render pitchMode()}
-      {#if l.pattern === 'hexagonal'}
-        {@render pitch(false, t('layout.pitch'), t('layout.pitchHint'), 'pitch_x', l.pitch_x)}
-      {:else}
-        {@render pitch(false, t('layout.pitchX'), t('layout.pitchHint'), 'pitch_x', l.pitch_x)}
-        {@render pitch(true, t('layout.pitchY'), undefined, 'pitch_y', l.pitch_y)}
-      {/if}
-      <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
-      <p class="sub" use:tip={t('layout.alternate.hint')}>{t('layout.alternate.title')}</p>
-      <Segmented
-        label={t('layout.alternate.title')}
-        value={l.alternate?.mode ?? 'none'}
-        options={[
-          { id: 'none', label: t('layout.alternate.none'), hint: t('layout.alternate.noneHint') },
-          { id: 'checker', label: t('layout.alternate.checker'), hint: t('layout.alternate.checkerHint') },
-          { id: 'rows', label: t('layout.alternate.rows'), hint: t('layout.alternate.rowsHint') },
-          { id: 'columns', label: t('layout.alternate.columns'), hint: t('layout.alternate.columnsHint') },
-        ]}
-        onchange={setAlternateMode}
-      />
-      {#if l.alternate}
-        {@const alt = l.alternate}
-        <NumField label={t('layout.alternate.rotation')} hint={t('layout.alternate.rotationHint')} kind="angle" field="layout.alternate.rotation" value={alt.rotation} onchange={(v) => setAlternate('rotation', v)} />
-        <NumField label={t('layout.alternate.offsetX')} hint={t('layout.alternate.offsetHint')} field="layout.alternate.offset_x" value={alt.offset_x} onchange={(v) => setAlternate('offset_x', v)} />
-        <NumField label={t('layout.alternate.offsetY')} hint={t('layout.alternate.offsetHint')} field="layout.alternate.offset_y" value={alt.offset_y} onchange={(v) => setAlternate('offset_y', v)} />
-      {/if}
-      {#if kind.type === 'polygon' && kind.sides === 3}
-        <button class="btn quiet import" type="button" use:tip={t('layout.alternate.trianglesHint')} onclick={tileTriangles}><Triangle size={14} /> {t('layout.alternate.triangles')}</button>
-      {/if}
-      <p class="sub" use:tip={t('layout.wave.hint')}>{t('layout.wave.title')}</p>
-      <Segmented
-        label={t('layout.wave.title')}
-        value={l.wave?.axis ?? 'none'}
-        options={[
-          { id: 'none', label: t('layout.wave.none'), hint: t('layout.wave.noneHint') },
-          { id: 'rows', label: t('layout.wave.rows'), hint: t('layout.wave.rowsHint') },
-          { id: 'columns', label: t('layout.wave.columns'), hint: t('layout.wave.columnsHint') },
-        ]}
-        onchange={setWaveAxis}
-      />
-      {#if l.wave}
-        {@const w = l.wave}
-        <NumField label={t('layout.wave.amplitude')} hint={t('layout.wave.amplitudeHint')} field="layout.wave.amplitude" min={0} value={w.amplitude} onchange={(v) => setWave('amplitude', v)} />
-        <NumField label={t('layout.wave.wavelength')} hint={t('layout.wave.wavelengthHint')} field="layout.wave.wavelength" min={0} value={w.wavelength} onchange={(v) => setWave('wavelength', v)} />
-        <NumField label={t('layout.wave.phase')} hint={t('layout.wave.phaseHint')} kind="angle" field="layout.wave.phase" value={w.phase} onchange={(v) => setWave('phase', v)} />
-        <label class="check" use:tip={t('layout.wave.alongHint')}>
-          <input type="checkbox" checked={w.along} onchange={(e) => setWave('along', (e.currentTarget as HTMLInputElement).checked)} />
-          {t('layout.wave.along')}
-        </label>
-        <label class="check" use:tip={t('layout.wave.orientHint')}>
-          <input type="checkbox" checked={w.orient} onchange={(e) => setWave('orient', (e.currentTarget as HTMLInputElement).checked)} />
-          {t('layout.wave.orient')}
-        </label>
-      {/if}
-      <Disclosure id="layout.advanced" label={t('layout.advanced')}>
-        <NumField label={t('layout.offsetX')} field="layout.offset_x" value={l.offset_x} onchange={(v) => setL('offset_x', v)} />
-        <NumField label={t('layout.offsetY')} field="layout.offset_y" value={l.offset_y} onchange={(v) => setL('offset_y', v)} />
-        <NumField label={t('layout.rowTwist')} hint={t('layout.twistHint')} kind="angle" field="layout.row_twist" value={l.row_twist} onchange={(v) => setL('row_twist', v)} />
-        <NumField label={t('layout.colTwist')} kind="angle" field="layout.col_twist" value={l.col_twist} onchange={(v) => setL('col_twist', v)} />
-      </Disclosure>
-    {:else if l.mode === 'mesh'}
-      <p class="sub" use:tip={t('layout.mesh.cellHint')}>{t('layout.mesh.cell')}</p>
-      <Segmented
-        label={t('layout.mesh.cell')}
-        value={l.cell}
-        options={[
-          { id: 'hexagon', label: t('layout.mesh.hexagon'), hint: t('layout.mesh.hexagonHint') },
-          { id: 'square', label: t('layout.mesh.square'), hint: t('layout.mesh.squareHint') },
-          { id: 'triangle', label: t('layout.mesh.triangle'), hint: t('layout.mesh.triangleHint') },
-          { id: 'rhombus', label: t('layout.mesh.rhombus'), hint: t('layout.mesh.rhombusHint') },
-        ]}
-        onchange={(v: MeshCell) => setL('cell', v)}
-      />
-      <NumField label={t('layout.mesh.pitch')} hint={t('layout.mesh.pitchHint')} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
-      <NumField label={t('layout.mesh.rib')} hint={t('layout.mesh.ribHint')} field="layout.rib" min={0} value={l.rib} onchange={(v) => setL('rib', v)} />
-      <NumField label={t('layout.mesh.fillet')} hint={t('layout.mesh.filletHint')} field="layout.fillet" min={0} value={l.fillet} onchange={(v) => setL('fillet', v)} />
-      {#if l.cell === 'rhombus'}
-        <NumField label={t('layout.mesh.acute')} hint={t('layout.mesh.acuteHint')} kind="angle" field="layout.acute" min={30} max={90} value={l.acute} onchange={(v) => setL('acute', v)} />
-      {/if}
-      <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
-    {:else if l.mode === 'polar'}
-      <NumField label={t('layout.polar.spokes')} hint={t('layout.polar.spokesHint')} kind="count" field="layout.spokes" min={2} max={360} value={l.spokes} onchange={(v) => setL('spokes', Math.round(v))} />
-      <p class="sub">{t('layout.polar.count')}</p>
-      <Segmented
-        label={t('layout.polar.count')}
-        value={l.count}
-        options={[
-          { id: 'fixed', label: t('layout.polar.fixed'), hint: t('layout.polar.fixedHint') },
-          { id: 'doubling', label: t('layout.polar.doubling'), hint: t('layout.polar.doublingHint') },
-        ]}
-        onchange={(v: PolarCount) => setL('count', v)}
-      />
-      {@render pitchMode()}
-      {@render pitch(false, t('layout.polar.pitch'), t('layout.polar.pitchHint'), 'pitch', l.pitch)}
-      <NumField label={t('layout.start')} hint={t('layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
-      <NumField label={t('layout.polar.twist')} hint={t('layout.polar.twistHint')} kind="angle" field="layout.twist" value={l.twist} onchange={(v) => setL('twist', v)} />
-      <p class="sub">{t('layout.polar.orient')}</p>
-      <Segmented
-        label={t('layout.polar.orient')}
-        value={l.orient}
-        options={[
-          { id: 'none', label: t('layout.polar.orientNone'), hint: t('layout.polar.orientNoneHint') },
-          { id: 'radial', label: t('layout.polar.orientRadial'), hint: t('layout.polar.orientRadialHint') },
-          { id: 'tangential', label: t('layout.polar.orientTangential'), hint: t('layout.polar.orientTangentialHint') },
-        ]}
-        onchange={(v: PolarOrient) => setL('orient', v)}
-      />
-    {:else if l.mode === 'random'}
-      {@render pitchMode()}
-      {@render pitch(false, t('layout.spacing'), t('layout.spacingHint'), 'spacing', l.spacing)}
-      <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
-        <span class="val tabular">{l.seed}</span>
-        <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+    <label class="check" use:tip={t('layout.perforateHint')}>
+      <input type="checkbox" checked={perforate} onchange={(e) => store.setPerforate(e.currentTarget.checked)} />
+      {t('layout.perforate')}
+    </label>
+    {#if !perforate}<p class="note">{t('layout.perforateOff')}</p>{/if}
+    <fieldset class="group" disabled={!perforate}>
+      <Field label={t('layout.mode')}>
+        <LayoutPicker />
       </Field>
-    {:else if l.mode === 'spiral'}
-      {@const log = l.kind === 'logarithmic'}
-      <p class="sub">{t('layout.spiral.kind')}</p>
-      <Segmented
-        label={t('layout.spiral.kind')}
-        value={l.kind ?? 'archimedean'}
-        options={[
-          { id: 'archimedean', label: t('layout.spiral.archimedean'), hint: t('layout.spiral.archimedeanHint') },
-          { id: 'logarithmic', label: t('layout.spiral.logarithmic'), hint: t('layout.spiral.logarithmicHint') },
-        ]}
-        onchange={(v: SpiralKind) => setSpiral('kind', v)}
-      />
-      {#if log}
-        <NumField label={t('layout.spiral.growth')} hint={t('layout.spiral.growthHint')} kind="percent" field="layout.growth" min={0} value={l.growth ?? 0.5} onchange={(v) => setL('growth', v)} />
-      {/if}
-      {@render pitchMode()}
-      {#if !log}
-        {@render pitch(true, t('layout.turnPitch'), t('layout.turnPitchHint'), 'pitch', l.pitch)}
-      {/if}
-      {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
-      <p class="sub">{t('layout.spiral.spacingMode')}</p>
-      <Segmented
-        label={t('layout.spiral.spacingMode')}
-        value={l.spacing_mode ?? 'constant'}
-        options={[
-          { id: 'constant', label: t('layout.spiral.constant'), hint: t('layout.spiral.constantHint') },
-          { id: 'proportional', label: t('layout.spiral.proportional'), hint: t('layout.spiral.proportionalHint') },
-        ]}
-        onchange={(v: SpiralSpacing) => setSpiral('spacing_mode', v)}
-      />
-      <NumField label={t('layout.start')} hint={t(log || l.spacing_mode === 'proportional' ? 'layout.spiral.startHint' : 'layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
-      <Segmented
-      label={t('layout.direction')}
-      value={l.clockwise ? 'cw' : 'ccw'}
-      options={[
-        { id: 'ccw', label: t('layout.ccw') },
-        { id: 'cw', label: t('layout.cw') },
-      ]}
-      onchange={(v: 'cw' | 'ccw') => setL('clockwise', v === 'cw')}
-      />
-    {:else if l.mode === 'concentric'}
-      <Field label={t('layout.rings.shape')}>
+      {#if l.mode === 'grid'}
         <Segmented
-          label={t('layout.rings.shape')}
-          value={l.polygon ? 'polygon' : 'circle'}
+          label={t('layout.pattern')}
+          value={l.pattern}
           options={[
-            { id: 'circle', label: t('layout.rings.circle'), hint: t('layout.rings.circleHint') },
-            { id: 'polygon', label: t('layout.rings.polygon'), hint: t('layout.rings.polygonHint') },
+            { id: 'square', label: t('layout.square'), hint: t('layout.squareHint') },
+            { id: 'hexagonal', label: t('layout.hexagonal'), hint: t('layout.hexagonalHint') },
+            { id: 'staggered', label: t('layout.staggered'), hint: t('layout.staggeredHint') },
           ]}
-          onchange={setRingShape}
+          onchange={(v: GridPattern) => setL('pattern', v as never)}
         />
-      </Field>
-      {#if l.polygon}
-        {@const poly = l.polygon}
-        <NumField label={t('layout.rings.sides')} hint={t('layout.rings.sidesHint')} kind="count" field="layout.polygon.sides" min={3} max={12} value={poly.sides} onchange={(v) => setPolygon('sides', Math.round(v))} />
-        <NumField label={t('layout.rings.rotation')} hint={t('layout.rings.rotationHint')} kind="angle" field="layout.polygon.rotation" value={poly.rotation} onchange={(v) => setPolygon('rotation', v)} />
-        <label class="check" use:tip={t('layout.rings.verticesHint')}>
-          <input type="checkbox" checked={poly.vertices} onchange={(e) => setPolygon('vertices', (e.currentTarget as HTMLInputElement).checked)} />
-          {t('layout.rings.vertices')}
-        </label>
-      {/if}
-      {@render pitchMode()}
-      {@render pitch(true, t('layout.ringPitch'), l.polygon ? t('layout.rings.pitchHint') : undefined, 'pitch', l.pitch)}
-      {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
-      <NumField label={t('layout.start')} hint={t(l.polygon ? 'layout.rings.startHint' : 'layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
-      <NumField label={t('layout.phase')} hint={t('layout.phaseHint')} kind="angle" field="layout.phase" value={l.phase} onchange={(v) => setL('phase', v)} />
-    {:else if l.mode === 'fibonacci'}
-      {@render pitchMode()}
-      {@render pitch(false, t('layout.spacing'), t('layout.spacingHint'), 'spacing', l.spacing)}
-      <NumField label={t('layout.divergence')} hint={t('layout.divergenceHint')} kind="angle" decimals={3} field="layout.divergence" value={l.divergence} onchange={(v) => setL('divergence', v)} />
-    {:else if l.mode === 'cross_hatch'}
-      {@render pitchMode()}
-      {@render pitch(false, t('layout.step'), t('layout.stepHint'), 'step', l.step)}
-      {@render pitch(true, t('layout.lineSpacing'), undefined, 'line_spacing', l.line_spacing)}
-      <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
-      <NumField label={t('layout.cross')} hint={t('layout.crossHint')} kind="angle" field="layout.cross" value={l.cross} onchange={(v) => setL('cross', v)} />
-    {:else if l.mode === 'path'}
-      {@const src = l.source ?? { type: 'drawn' as const }}
-      <p class="sub" use:tip={t('layout.source.hint')}>{t('layout.source.title')}</p>
-      <Segmented
-        label={t('layout.source.title')}
-        value={src.type}
-        options={[
-          { id: 'drawn', label: t('layout.source.drawn'), hint: t('layout.source.drawnHint') },
-          { id: 'guilloche', label: t('layout.source.guilloche'), hint: t('layout.source.guillocheHint') },
-          { id: 'layer', label: t('layout.source.layer'), hint: t('layout.source.layerHint') },
-        ]}
-        onchange={(v: PathSourceType) => void store.setPathSourceType(v)}
-      />
-      {#if src.type === 'guilloche'}
-        <GeneratorPicker current={src.generator.type} onpick={(g) => void store.applyPathGenerator('kind', g)} />
-        <div class="draw">
-          <EngravePresets onpick={(id) => void store.applyPathGenerator('preset', id)} />
-          <button class="btn roll" type="button" aria-label={t('engrave.random')} use:tip={t('layout.source.randomHint')} onclick={() => void store.applyPathGenerator('random', String(Math.floor(Math.random() * 100000)))}><Dices size={14} /></button>
-        </div>
-        {#if store.engraveSeeds[0] != null}
-          <NumField label={t('engrave.seed')} hint={t('engrave.seedHint')} kind="count" min={0} max={4294967295} value={store.engraveSeeds[0]} onchange={(v) => void store.applyPathGenerator('random', String(Math.round(v)))} />
-        {/if}
-        <GeneratorFields g={src.generator} f={(n) => `layout.source.${n}`} set={setSourceGen} flag={setSourceFlag} />
-      {:else if src.type === 'layer'}
-        {@const layers = store.engraveLayers}
-        {#if layers.length}
-          {#if layers.length > 1}
-            <p class="sub">{t('layout.source.layerPick')}</p>
-            <Segmented
-              label={t('layout.source.layerPick')}
-              grid={layers.length > 3}
-              value={String(src.layer)}
-              options={layers.map((x, k) => ({ id: String(x.id), label: t('engrave.layerName', { n: k + 1 }), hint: t(`engrave.generators.${x.generator.type}`) }))}
-              onchange={(v: string) => store.setPathLayer(Number(v))}
-            />
-          {/if}
-          {@const linked = layers.find((x) => x.id === src.layer)}
-          <p class="note">{linked ? t('layout.source.layerNote', { n: layers.indexOf(linked) + 1, generator: t(`engrave.generators.${linked.generator.type}`) }) : t('layout.source.layerMissing')}</p>
+        {@render pitchMode()}
+        {#if l.pattern === 'hexagonal'}
+          {@render pitch(false, t('layout.pitch'), t('layout.pitchHint'), 'pitch_x', l.pitch_x)}
         {:else}
-          <p class="note">{t('layout.source.layerMissing')}</p>
+          {@render pitch(false, t('layout.pitchX'), t('layout.pitchHint'), 'pitch_x', l.pitch_x)}
+          {@render pitch(true, t('layout.pitchY'), undefined, 'pitch_y', l.pitch_y)}
         {/if}
-      {/if}
-      {@render pitchMode()}
-      {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
-      <NumField label={t('layout.rows')} kind="count" field="layout.rows" min={1} max={50} value={l.rows} onchange={(v) => setL('rows', Math.round(v))} />
-      {#if l.rows > 1}
-        {@render pitch(true, t('layout.rowGap'), undefined, 'row_gap', l.row_gap)}
-      {/if}
-      {#if src.type === 'guilloche'}
-        <Disclosure id="layout.source.mask" label={t('layout.source.maskCenter')}>
-          <p class="sub" use:tip={t('engrave.maskHint')}>{t('engrave.mask')}</p>
-          {#if src.mask.type === 'curve'}
-            <p class="note">{t('layout.source.curveMask', { n: src.mask.points.length })}</p>
-          {:else}
-            <Segmented
-              label={t('engrave.mask')}
-              value={src.mask.type}
-              options={[
-                { id: 'zone', label: t('engrave.masks.zone'), hint: t('engrave.masks.zoneHint') },
-                { id: 'dial', label: t('engrave.masks.dial'), hint: t('engrave.masks.dialHint') },
-              ]}
-              onchange={(v: 'zone' | 'dial') => store.setPathMask(v)}
-            />
-          {/if}
-          {#if src.mask.type === 'dial'}
-            {@const m = src.mask}
-            <NumField label={t('engrave.outer')} hint={t('engrave.outerHint')} field="layout.source.mask.outer" min={0} value={m.outer} onchange={(v) => setSourceDial('outer', v)} />
-            <NumField label={t('engrave.inner')} hint={t('engrave.innerHint')} field="layout.source.mask.inner" min={0} value={m.inner} onchange={(v) => setSourceDial('inner', v)} />
-            <NumField label={t('layout.source.dialX')} value={m.center.x} onchange={(v) => setSourceDial('cx', v)} />
-            <NumField label={t('layout.source.dialY')} value={m.center.y} onchange={(v) => setSourceDial('cy', v)} />
-          {/if}
-          <p class="sub" use:tip={t('engrave.centerHint')}>{t('engrave.centerTitle')}</p>
-          <Segmented
-            label={t('engrave.centerTitle')}
-            value={src.center ? 'point' : 'mask'}
-            options={[
-              { id: 'mask', label: t('engrave.centerMask'), hint: t('engrave.centerMaskHint') },
-              { id: 'point', label: t('engrave.centerPoint'), hint: t('engrave.centerPointHint') },
-            ]}
-            onchange={(v: 'mask' | 'point') => void store.setPathCenter(v)}
-          />
-          {#if src.center}
-            <NumField label={t('ctrl.cx')} field="layout.source.center" value={src.center.x} onchange={(v) => setSourceCenter('x', v)} />
-            <NumField label={t('ctrl.cy')} field="layout.source.center" value={src.center.y} onchange={(v) => setSourceCenter('y', v)} />
-          {/if}
-        </Disclosure>
-      {/if}
-      {#if src.type === 'drawn'}
-        <button class="btn" type="button" onclick={drawPath}><Spline size={14} /> {l.paths.length ? t('layout.drawAnother') : t('layout.drawPath')}</button>
-      {:else}
-        <button class="btn" type="button" use:tip={t('layout.source.convertHint')} onclick={() => void store.convertPaths()}><Spline size={14} /> {t('layout.source.convert')}</button>
-      {/if}
-    {:else if l.mode === 'contour'}
-      {@render pitchMode()}
-      {@render pitch(true, t('layout.contour.pitch'), t('layout.contour.pitchHint'), 'pitch', l.pitch)}
-      {@render pitch(false, t('layout.spacingAlong'), t('layout.contour.spacingHint'), 'spacing', l.spacing)}
-      <label class="check" use:tip={t('layout.contour.autoStartHint')}>
-        <input type="checkbox" checked={l.start == null} onchange={(e) => setAutoStart((e.currentTarget as HTMLInputElement).checked)} />
-        {t('layout.contour.autoStart')}
-      </label>
-      {#if l.start != null}
-        <NumField label={t('layout.contour.start')} hint={t('layout.contour.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
-      {/if}
-      <NumField label={t('layout.contour.rows')} hint={t('layout.contour.rowsHint')} kind="count" field="layout.rows" min={0} max={500} value={l.rows} onchange={(v) => setL('rows', Math.round(v))} />
-      <label class="check" use:tip={t('layout.contour.staggerHint')}>
-        <input type="checkbox" checked={l.stagger} onchange={(e) => setL('stagger', (e.currentTarget as HTMLInputElement).checked)} />
-        {t('layout.contour.stagger')}
-      </label>
-      <label class="check" use:tip={t('layout.contour.aroundHint')}>
-        <input type="checkbox" checked={l.around_features} onchange={(e) => setL('around_features', (e.currentTarget as HTMLInputElement).checked)} />
-        {t('layout.contour.around')}
-      </label>
-      <label class="check" use:tip={t('layout.contour.orientHint')}>
-        <input type="checkbox" checked={l.orient} onchange={(e) => setL('orient', (e.currentTarget as HTMLInputElement).checked)} />
-        {t('layout.contour.orient')}
-      </label>
-    {:else if l.mode === 'voronoi'}
-      <NumField label={t('layout.cellSize')} hint={t('layout.cellSizeHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
-      <NumField label={t('layout.rib')} hint={t('layout.ribHint')} field="layout.rib" min={0} value={l.rib} onchange={(v) => setL('rib', v)} />
-      <NumField label={t('layout.fillet')} hint={t('layout.filletHint')} field="layout.fillet" min={0} value={l.fillet} onchange={(v) => setL('fillet', v)} />
-      <NumField label={t('layout.relax')} hint={t('layout.relaxHint')} kind="count" field="layout.relax" min={0} max={20} value={l.relax} onchange={(v) => setL('relax', Math.round(v))} />
-      <NumField label={t('layout.stretch')} hint={t('layout.stretchHint')} kind="plain" unit="×" decimals={1} step={0.1} field="layout.stretch" min={1} max={5} value={l.stretch ?? 1} onchange={setStretch} />
-      {#if (l.stretch ?? 1) !== 1}
-        <NumField label={t('layout.stretchAngle')} hint={t('layout.stretchAngleHint')} kind="angle" field="layout.stretch_angle" value={l.stretch_angle ?? 0} onchange={(v) => setOptional('stretch_angle', v, 0)} />
-      {/if}
-      <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
-        <span class="val tabular">{l.seed}</span>
-        <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
-      </Field>
-    {:else if l.mode === 'script'}
-      <p class="sub" use:tip={t('layout.scriptHint')}>{t('layout.script')}</p>
-      <textarea
-        class="input code"
-        rows="14"
-        spellcheck="false"
-        aria-label={t('layout.script')}
-        value={l.source}
-        oninput={(e) => {
-          const v = (e.currentTarget as HTMLTextAreaElement).value;
-          store.edit((q) => q.layout.mode === 'script' && (q.layout.source = v), 'layout.source');
-        }}
-      ></textarea>
-      {#each store.frame?.report.sliders ?? [] as sl (sl.name)}
-        <NumField
-          label={sl.name}
-          hint={t('layout.sliderHint', { min: sl.min, max: sl.max, value: sl.default })}
-          kind="plain"
-          min={sl.min}
-          max={sl.max}
-          decimals={2}
-          step={(sl.max - sl.min) / 100}
-          value={sl.value}
-          onchange={(v) =>
-            store.edit((q) => {
-              if (q.layout.mode !== 'script') return;
-              q.layout.params = { ...(q.layout.params ?? {}), [sl.name]: v };
-            }, `layout.params.${sl.name}`)}
-        />
-      {/each}
-      <Field label={t('layout.seed')} hint={t('layout.scriptSeedHint')}>
-        <span class="val tabular">{l.seed}</span>
-        <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
-      </Field>
-    {:else if l.mode === 'flow'}
-      <p class="sub" use:tip={t('layout.flow.presetHint')}>{t('layout.flow.preset')}</p>
-      <Segmented
-        grid
-        label={t('layout.flow.preset')}
-        value={flowPreset as FlowPreset}
-        options={[
-          { id: 'calm', label: t('layout.flow.calm'), hint: t('layout.flow.calmHint') },
-          { id: 'sweep', label: t('layout.flow.sweep'), hint: t('layout.flow.sweepHint') },
-          { id: 'swirl', label: t('layout.flow.swirl'), hint: t('layout.flow.swirlHint') },
-        ]}
-        onchange={applyFlowPreset}
-      />
-      <NumField label={t('layout.lineGap')} hint={t('layout.lineGapHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
-      <NumField label={t('layout.ribbon')} hint={t('layout.ribbonHint')} field="layout.width" min={0} value={l.width} onchange={(v) => setL('width', v)} />
-      <Field label={t('layout.ends')}>
+        <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+        <p class="sub" use:tip={t('layout.alternate.hint')}>{t('layout.alternate.title')}</p>
         <Segmented
-          label={t('layout.ends')}
-          value={l.ends}
+          label={t('layout.alternate.title')}
+          value={l.alternate?.mode ?? 'none'}
           options={[
-            { id: 'round', label: t('layout.endsRound') },
-            { id: 'flat', label: t('layout.endsFlat') },
+            { id: 'none', label: t('layout.alternate.none'), hint: t('layout.alternate.noneHint') },
+            { id: 'checker', label: t('layout.alternate.checker'), hint: t('layout.alternate.checkerHint') },
+            { id: 'rows', label: t('layout.alternate.rows'), hint: t('layout.alternate.rowsHint') },
+            { id: 'columns', label: t('layout.alternate.columns'), hint: t('layout.alternate.columnsHint') },
           ]}
-          onchange={(v: FlowEnds) => setL('ends', v as never)}
+          onchange={setAlternateMode}
         />
-      </Field>
-      <label class="check" use:tip={t('layout.flow.fillHint')}>
-        <input type="checkbox" checked={!!l.fill} onchange={(e) => setFlowFill((e.currentTarget as HTMLInputElement).checked)} />
-        {t('layout.flow.fill')}
-      </label>
-      <p class="sub" use:tip={t('layout.flow.directionHint')}>{t('layout.flow.direction')}</p>
-      <Segmented
-        label={t('layout.flow.direction')}
-        value={l.swirl ? 'center' : 'parallel'}
-        options={[
-          { id: 'parallel', label: t('layout.flow.parallel'), hint: t('layout.flow.parallelHint') },
-          { id: 'center', label: t('layout.flow.around'), hint: t('layout.flow.aroundHint') },
-        ]}
-        onchange={(v: 'parallel' | 'center') => setFlowSwirl(v === 'center')}
-      />
-      {#if l.swirl}
-        {@const sw = l.swirl}
-        <NumField label={t('layout.flow.inward')} hint={t('layout.flow.inwardHint')} kind="angle" field="layout.swirl.inward" min={-90} max={90} value={sw.inward} onchange={(v) => setFlow('swirl', { ...sw, inward: v })} />
-        <p class="note">{t('layout.flow.centerNote')}</p>
-        <button class="btn" type="button" use:tip={t('layout.flow.recenterHint')} onclick={() => setFlow('swirl', { ...sw, center: plateMiddle() })}><Crosshair size={14} /> {t('layout.flow.recenter')}</button>
-      {:else}
-        <NumField label={t('layout.angle')} hint={t('layout.flowAngleHint')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
-      {/if}
-      <p class="sub" use:tip={t('layout.flow.turbulenceHint')}>{t('layout.flow.turbulence')}</p>
-      <NumField label={t('layout.flow.amplitude')} hint={t('layout.flow.turbulenceAmpHint')} kind="angle" field="layout.turbulence.amplitude" min={0} max={90} value={l.turbulence?.amplitude ?? 0} onchange={setTurbulenceAmplitude} />
-      {#if l.turbulence}
-        {@const tb = l.turbulence}
-        <NumField label={t('layout.flow.scale')} hint={t('layout.flow.scaleHint')} field="layout.turbulence.scale" min={0} value={tb.scale} onchange={(v) => setFlow('turbulence', { ...tb, scale: v })} />
-        <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
-          <span class="val tabular">{tb.seed}</span>
-          <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setFlow('turbulence', { ...tb, seed: (tb.seed % 99999) + 1 })}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
-        </Field>
-      {/if}
-      <p class="sub" use:tip={t('layout.flow.waveHint')}>{t('layout.flow.wave')}</p>
-      <NumField label={t('layout.flow.amplitude')} hint={t('layout.flow.waveAmpHint')} kind="angle" field="layout.wave.amplitude" min={0} max={90} value={l.wave?.amplitude ?? 0} onchange={setWaveAmplitude} />
-      {#if l.wave}
-        {@const wv = l.wave}
-        <NumField label={t('layout.flow.wavelength')} hint={t(l.swirl ? 'layout.flow.wavelengthSwirlHint' : 'layout.flow.wavelengthHint')} field="layout.wave.wavelength" min={0} value={wv.wavelength} onchange={(v) => setFlow('wave', { ...wv, wavelength: v })} />
-      {/if}
-    {:else if l.mode === 'turing'}
-      <p class="sub" use:tip={t('layout.turing.presetHint')}>{t('layout.turing.preset')}</p>
-      <Segmented
-        grid
-        label={t('layout.turing.preset')}
-        value={l.preset}
-        options={[
-          { id: 'labyrinth', label: t('layout.turing.labyrinth'), hint: t('layout.turing.labyrinthHint') },
-          { id: 'fingerprint', label: t('layout.turing.fingerprint'), hint: t('layout.turing.fingerprintHint') },
-          { id: 'spots', label: t('layout.turing.spots'), hint: t('layout.turing.spotsHint') },
-          { id: 'stripes', label: t('layout.turing.stripes'), hint: t('layout.turing.stripesHint') },
-        ]}
-        onchange={(v: TuringPreset) => {
-          setL('preset', v);
-          // Labyrinthe et Taches sont isotropes : l'onglet Angle disparaît.
-          if (!store.tabs.includes(store.tab)) store.setTab('size');
-        }}
-      />
-      <NumField label={t('layout.turing.scale')} hint={t(l.preset === 'spots' ? 'layout.turing.scaleSpotsHint' : 'layout.turing.scaleHint')} field="layout.scale" min={0} value={l.scale} onchange={(v) => setL('scale', v)} />
-      <NumField label={t('layout.turing.open')} hint={t('layout.turing.openHint')} kind="plain" unit="%" decimals={1} step={1} field="layout.open" min={0} max={100} value={l.open} onchange={(v) => setL('open', v)} />
-      <NumField label={t('layout.turing.smoothing')} hint={t('layout.turing.smoothingHint')} kind="percent" decimals={0} step={5} field="layout.smoothing" min={0} max={1} value={l.smoothing} onchange={(v) => setL('smoothing', v)} />
-      {#if turingOriented(l.preset)}
-        <NumField label={t('layout.turing.angle')} hint={t('layout.turing.angleHint')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
-      {/if}
-      <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
-        <span class="val tabular">{l.seed}</span>
-        <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
-      </Field>
-    {:else if l.mode === 'veins'}
-      <p class="sub" use:tip={t('layout.veins.rootsHint')}>{t('layout.veins.roots')}</p>
-      <Segmented
-        label={t('layout.veins.roots')}
-        value={l.roots}
-        options={[
-          { id: 'points', label: t('layout.veins.points'), hint: t('layout.veins.pointsHint') },
-          { id: 'bottom', label: t('layout.veins.bottom'), hint: t('layout.veins.bottomHint') },
-        ]}
-        onchange={(v: VeinRoots) => {
-          setL('roots', v);
-          // Racines au bas de la zone : l'onglet Racines disparaît.
-          if (!store.tabs.includes(store.tab)) store.setTab('size');
-          if (store.selection?.kind === 'path' && v === 'bottom') store.select(null);
-        }}
-      />
-      {#if l.roots === 'points'}
-        <button class="btn" type="button" onclick={placeRoot}><Crosshair size={14} /> {t('layout.veins.placeRoot')}</button>
-      {/if}
-      <NumField label={t('layout.veins.spacing')} hint={t('layout.veins.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
-      <NumField label={t('layout.veins.coverage')} hint={t('layout.veins.coverageHint')} kind="plain" unit="%" decimals={0} step={5} field="layout.coverage" min={0} max={100} value={l.coverage} onchange={(v) => setL('coverage', v)} />
-      <NumField label={t('layout.veins.depth')} hint={t('layout.veins.depthHint')} kind="count" field="layout.depth" min={0} max={16} value={l.depth} onchange={(v) => setL('depth', Math.round(v))} />
-      <NumField label={t('layout.veins.trunk')} hint={t('layout.veins.trunkHint')} field="layout.trunk" min={0} value={l.trunk} onchange={(v) => setL('trunk', v)} />
-      <NumField label={t('layout.veins.tip')} hint={t('layout.veins.tipHint')} field="layout.tip" min={0} value={l.tip} onchange={(v) => setL('tip', v)} />
-      <NumField label={t('layout.veins.smoothing')} hint={t('layout.veins.smoothingHint')} kind="percent" decimals={0} step={5} field="layout.smoothing" min={0} max={1} value={l.smoothing} onchange={(v) => setL('smoothing', v)} />
-      <NumField label={t('layout.veins.angle')} hint={t('layout.veins.angleHint')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
-      <NumField label={t('layout.veins.bias')} hint={t('layout.veins.biasHint')} kind="percent" decimals={0} step={5} field="layout.bias" min={0} max={1} value={l.bias} onchange={(v) => setL('bias', v)} />
-      <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
-        <span class="val tabular">{l.seed}</span>
-        <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
-      </Field>
-    {:else if l.mode === 'truchet'}
-      <p class="sub" use:tip={t('layout.truchet.tileHint')}>{t('layout.truchet.tile')}</p>
-      <Segmented
-        label={t('layout.truchet.tile')}
-        value={l.tile}
-        options={[
-          { id: 'arcs', label: t('layout.truchet.arcs'), hint: t('layout.truchet.arcsHint') },
-          { id: 'diagonals', label: t('layout.truchet.diagonals'), hint: t('layout.truchet.diagonalsHint') },
-        ]}
-        onchange={(v: TruchetTile) => setL('tile', v)}
-      />
-      <NumField label={t('layout.truchet.side')} hint={t('layout.truchet.sideHint')} field="layout.side" min={0} value={l.side} onchange={(v) => setL('side', v)} />
-      <NumField label={t('layout.truchet.width')} hint={t('layout.truchet.widthHint')} field="layout.width" min={0} value={l.width} onchange={(v) => setL('width', v)} />
-      <NumField label={t('layout.truchet.bridge')} hint={t('layout.truchet.bridgeHint')} field="layout.bridge" min={0} value={l.bridge} onchange={(v) => setL('bridge', v)} />
-      {#if morphDriven}
-        <p class="note">{t('layout.truchet.driven')}</p>
-      {:else}
-        <NumField label={t('layout.truchet.proportion')} hint={t('layout.truchet.proportionHint')} kind="percent" decimals={0} step={5} field="layout.proportion" min={0} max={1} value={l.proportion} onchange={(v) => setL('proportion', v)} />
+        {#if l.alternate}
+          {@const alt = l.alternate}
+          <NumField label={t('layout.alternate.rotation')} hint={t('layout.alternate.rotationHint')} kind="angle" field="layout.alternate.rotation" value={alt.rotation} onchange={(v) => setAlternate('rotation', v)} />
+          <NumField label={t('layout.alternate.offsetX')} hint={t('layout.alternate.offsetHint')} field="layout.alternate.offset_x" value={alt.offset_x} onchange={(v) => setAlternate('offset_x', v)} />
+          <NumField label={t('layout.alternate.offsetY')} hint={t('layout.alternate.offsetHint')} field="layout.alternate.offset_y" value={alt.offset_y} onchange={(v) => setAlternate('offset_y', v)} />
+        {/if}
+        {#if kind.type === 'polygon' && kind.sides === 3}
+          <button class="btn quiet import" type="button" use:tip={t('layout.alternate.trianglesHint')} onclick={tileTriangles}><Triangle size={14} /> {t('layout.alternate.triangles')}</button>
+        {/if}
+        <p class="sub" use:tip={t('layout.wave.hint')}>{t('layout.wave.title')}</p>
+        <Segmented
+          label={t('layout.wave.title')}
+          value={l.wave?.axis ?? 'none'}
+          options={[
+            { id: 'none', label: t('layout.wave.none'), hint: t('layout.wave.noneHint') },
+            { id: 'rows', label: t('layout.wave.rows'), hint: t('layout.wave.rowsHint') },
+            { id: 'columns', label: t('layout.wave.columns'), hint: t('layout.wave.columnsHint') },
+          ]}
+          onchange={setWaveAxis}
+        />
+        {#if l.wave}
+          {@const w = l.wave}
+          <NumField label={t('layout.wave.amplitude')} hint={t('layout.wave.amplitudeHint')} field="layout.wave.amplitude" min={0} value={w.amplitude} onchange={(v) => setWave('amplitude', v)} />
+          <NumField label={t('layout.wave.wavelength')} hint={t('layout.wave.wavelengthHint')} field="layout.wave.wavelength" min={0} value={w.wavelength} onchange={(v) => setWave('wavelength', v)} />
+          <NumField label={t('layout.wave.phase')} hint={t('layout.wave.phaseHint')} kind="angle" field="layout.wave.phase" value={w.phase} onchange={(v) => setWave('phase', v)} />
+          <label class="check" use:tip={t('layout.wave.alongHint')}>
+            <input type="checkbox" checked={w.along} onchange={(e) => setWave('along', (e.currentTarget as HTMLInputElement).checked)} />
+            {t('layout.wave.along')}
+          </label>
+          <label class="check" use:tip={t('layout.wave.orientHint')}>
+            <input type="checkbox" checked={w.orient} onchange={(e) => setWave('orient', (e.currentTarget as HTMLInputElement).checked)} />
+            {t('layout.wave.orient')}
+          </label>
+        {/if}
+        <Disclosure id="layout.advanced" label={t('layout.advanced')}>
+          <NumField label={t('layout.offsetX')} field="layout.offset_x" value={l.offset_x} onchange={(v) => setL('offset_x', v)} />
+          <NumField label={t('layout.offsetY')} field="layout.offset_y" value={l.offset_y} onchange={(v) => setL('offset_y', v)} />
+          <NumField label={t('layout.rowTwist')} hint={t('layout.twistHint')} kind="angle" field="layout.row_twist" value={l.row_twist} onchange={(v) => setL('row_twist', v)} />
+          <NumField label={t('layout.colTwist')} kind="angle" field="layout.col_twist" value={l.col_twist} onchange={(v) => setL('col_twist', v)} />
+        </Disclosure>
+      {:else if l.mode === 'mesh'}
+        <p class="sub" use:tip={t('layout.mesh.cellHint')}>{t('layout.mesh.cell')}</p>
+        <Segmented
+          label={t('layout.mesh.cell')}
+          value={l.cell}
+          options={[
+            { id: 'hexagon', label: t('layout.mesh.hexagon'), hint: t('layout.mesh.hexagonHint') },
+            { id: 'square', label: t('layout.mesh.square'), hint: t('layout.mesh.squareHint') },
+            { id: 'triangle', label: t('layout.mesh.triangle'), hint: t('layout.mesh.triangleHint') },
+            { id: 'rhombus', label: t('layout.mesh.rhombus'), hint: t('layout.mesh.rhombusHint') },
+          ]}
+          onchange={(v: MeshCell) => setL('cell', v)}
+        />
+        <NumField label={t('layout.mesh.pitch')} hint={t('layout.mesh.pitchHint')} field="layout.pitch" min={0} value={l.pitch} onchange={(v) => setL('pitch', v)} />
+        <NumField label={t('layout.mesh.rib')} hint={t('layout.mesh.ribHint')} field="layout.rib" min={0} value={l.rib} onchange={(v) => setL('rib', v)} />
+        <NumField label={t('layout.mesh.fillet')} hint={t('layout.mesh.filletHint')} field="layout.fillet" min={0} value={l.fillet} onchange={(v) => setL('fillet', v)} />
+        {#if l.cell === 'rhombus'}
+          <NumField label={t('layout.mesh.acute')} hint={t('layout.mesh.acuteHint')} kind="angle" field="layout.acute" min={30} max={90} value={l.acute} onchange={(v) => setL('acute', v)} />
+        {/if}
+        <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+      {:else if l.mode === 'polar'}
+        <NumField label={t('layout.polar.spokes')} hint={t('layout.polar.spokesHint')} kind="count" field="layout.spokes" min={2} max={360} value={l.spokes} onchange={(v) => setL('spokes', Math.round(v))} />
+        <p class="sub">{t('layout.polar.count')}</p>
+        <Segmented
+          label={t('layout.polar.count')}
+          value={l.count}
+          options={[
+            { id: 'fixed', label: t('layout.polar.fixed'), hint: t('layout.polar.fixedHint') },
+            { id: 'doubling', label: t('layout.polar.doubling'), hint: t('layout.polar.doublingHint') },
+          ]}
+          onchange={(v: PolarCount) => setL('count', v)}
+        />
+        {@render pitchMode()}
+        {@render pitch(false, t('layout.polar.pitch'), t('layout.polar.pitchHint'), 'pitch', l.pitch)}
+        <NumField label={t('layout.start')} hint={t('layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
+        <NumField label={t('layout.polar.twist')} hint={t('layout.polar.twistHint')} kind="angle" field="layout.twist" value={l.twist} onchange={(v) => setL('twist', v)} />
+        <p class="sub">{t('layout.polar.orient')}</p>
+        <Segmented
+          label={t('layout.polar.orient')}
+          value={l.orient}
+          options={[
+            { id: 'none', label: t('layout.polar.orientNone'), hint: t('layout.polar.orientNoneHint') },
+            { id: 'radial', label: t('layout.polar.orientRadial'), hint: t('layout.polar.orientRadialHint') },
+            { id: 'tangential', label: t('layout.polar.orientTangential'), hint: t('layout.polar.orientTangentialHint') },
+          ]}
+          onchange={(v: PolarOrient) => setL('orient', v)}
+        />
+      {:else if l.mode === 'random'}
+        {@render pitchMode()}
+        {@render pitch(false, t('layout.spacing'), t('layout.spacingHint'), 'spacing', l.spacing)}
         <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
           <span class="val tabular">{l.seed}</span>
           <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
         </Field>
-        <button class="btn" type="button" use:tip={t('layout.truchet.byImageHint')} onclick={orientByImage}><Image size={14} /> {t('layout.truchet.byImage')}</button>
+      {:else if l.mode === 'spiral'}
+        {@const log = l.kind === 'logarithmic'}
+        <p class="sub">{t('layout.spiral.kind')}</p>
+        <Segmented
+          label={t('layout.spiral.kind')}
+          value={l.kind ?? 'archimedean'}
+          options={[
+            { id: 'archimedean', label: t('layout.spiral.archimedean'), hint: t('layout.spiral.archimedeanHint') },
+            { id: 'logarithmic', label: t('layout.spiral.logarithmic'), hint: t('layout.spiral.logarithmicHint') },
+          ]}
+          onchange={(v: SpiralKind) => setSpiral('kind', v)}
+        />
+        {#if log}
+          <NumField label={t('layout.spiral.growth')} hint={t('layout.spiral.growthHint')} kind="percent" field="layout.growth" min={0} value={l.growth ?? 0.5} onchange={(v) => setL('growth', v)} />
+        {/if}
+        {@render pitchMode()}
+        {#if !log}
+          {@render pitch(true, t('layout.turnPitch'), t('layout.turnPitchHint'), 'pitch', l.pitch)}
+        {/if}
+        {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
+        <p class="sub">{t('layout.spiral.spacingMode')}</p>
+        <Segmented
+          label={t('layout.spiral.spacingMode')}
+          value={l.spacing_mode ?? 'constant'}
+          options={[
+            { id: 'constant', label: t('layout.spiral.constant'), hint: t('layout.spiral.constantHint') },
+            { id: 'proportional', label: t('layout.spiral.proportional'), hint: t('layout.spiral.proportionalHint') },
+          ]}
+          onchange={(v: SpiralSpacing) => setSpiral('spacing_mode', v)}
+        />
+        <NumField label={t('layout.start')} hint={t(log || l.spacing_mode === 'proportional' ? 'layout.spiral.startHint' : 'layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
+        <Segmented
+        label={t('layout.direction')}
+        value={l.clockwise ? 'cw' : 'ccw'}
+        options={[
+          { id: 'ccw', label: t('layout.ccw') },
+          { id: 'cw', label: t('layout.cw') },
+        ]}
+        onchange={(v: 'cw' | 'ccw') => setL('clockwise', v === 'cw')}
+        />
+      {:else if l.mode === 'concentric'}
+        <Field label={t('layout.rings.shape')}>
+          <Segmented
+            label={t('layout.rings.shape')}
+            value={l.polygon ? 'polygon' : 'circle'}
+            options={[
+              { id: 'circle', label: t('layout.rings.circle'), hint: t('layout.rings.circleHint') },
+              { id: 'polygon', label: t('layout.rings.polygon'), hint: t('layout.rings.polygonHint') },
+            ]}
+            onchange={setRingShape}
+          />
+        </Field>
+        {#if l.polygon}
+          {@const poly = l.polygon}
+          <NumField label={t('layout.rings.sides')} hint={t('layout.rings.sidesHint')} kind="count" field="layout.polygon.sides" min={3} max={12} value={poly.sides} onchange={(v) => setPolygon('sides', Math.round(v))} />
+          <NumField label={t('layout.rings.rotation')} hint={t('layout.rings.rotationHint')} kind="angle" field="layout.polygon.rotation" value={poly.rotation} onchange={(v) => setPolygon('rotation', v)} />
+          <label class="check" use:tip={t('layout.rings.verticesHint')}>
+            <input type="checkbox" checked={poly.vertices} onchange={(e) => setPolygon('vertices', (e.currentTarget as HTMLInputElement).checked)} />
+            {t('layout.rings.vertices')}
+          </label>
+        {/if}
+        {@render pitchMode()}
+        {@render pitch(true, t('layout.ringPitch'), l.polygon ? t('layout.rings.pitchHint') : undefined, 'pitch', l.pitch)}
+        {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
+        <NumField label={t('layout.start')} hint={t(l.polygon ? 'layout.rings.startHint' : 'layout.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
+        <NumField label={t('layout.phase')} hint={t('layout.phaseHint')} kind="angle" field="layout.phase" value={l.phase} onchange={(v) => setL('phase', v)} />
+      {:else if l.mode === 'fibonacci'}
+        {@render pitchMode()}
+        {@render pitch(false, t('layout.spacing'), t('layout.spacingHint'), 'spacing', l.spacing)}
+        <NumField label={t('layout.divergence')} hint={t('layout.divergenceHint')} kind="angle" decimals={3} field="layout.divergence" value={l.divergence} onchange={(v) => setL('divergence', v)} />
+      {:else if l.mode === 'cross_hatch'}
+        {@render pitchMode()}
+        {@render pitch(false, t('layout.step'), t('layout.stepHint'), 'step', l.step)}
+        {@render pitch(true, t('layout.lineSpacing'), undefined, 'line_spacing', l.line_spacing)}
+        <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+        <NumField label={t('layout.cross')} hint={t('layout.crossHint')} kind="angle" field="layout.cross" value={l.cross} onchange={(v) => setL('cross', v)} />
+      {:else if l.mode === 'path'}
+        {@const src = l.source ?? { type: 'drawn' as const }}
+        <p class="sub" use:tip={t('layout.source.hint')}>{t('layout.source.title')}</p>
+        <Segmented
+          label={t('layout.source.title')}
+          value={src.type}
+          options={[
+            { id: 'drawn', label: t('layout.source.drawn'), hint: t('layout.source.drawnHint') },
+            { id: 'guilloche', label: t('layout.source.guilloche'), hint: t('layout.source.guillocheHint') },
+            { id: 'layer', label: t('layout.source.layer'), hint: t('layout.source.layerHint') },
+          ]}
+          onchange={(v: PathSourceType) => void store.setPathSourceType(v)}
+        />
+        {#if src.type === 'guilloche'}
+          <GeneratorPicker current={src.generator.type} onpick={(g) => void store.applyPathGenerator('kind', g)} />
+          <div class="draw">
+            <EngravePresets onpick={(id) => void store.applyPathGenerator('preset', id)} />
+            <button class="btn roll" type="button" aria-label={t('engrave.random')} use:tip={t('layout.source.randomHint')} onclick={() => void store.applyPathGenerator('random', String(Math.floor(Math.random() * 100000)))}><Dices size={14} /></button>
+          </div>
+          {#if store.engraveSeeds[0] != null}
+            <NumField label={t('engrave.seed')} hint={t('engrave.seedHint')} kind="count" min={0} max={4294967295} value={store.engraveSeeds[0]} onchange={(v) => void store.applyPathGenerator('random', String(Math.round(v)))} />
+          {/if}
+          <GeneratorFields g={src.generator} f={(n) => `layout.source.${n}`} set={setSourceGen} flag={setSourceFlag} />
+        {:else if src.type === 'layer'}
+          {@const layers = store.engraveLayers}
+          {#if layers.length}
+            {#if layers.length > 1}
+              <p class="sub">{t('layout.source.layerPick')}</p>
+              <Segmented
+                label={t('layout.source.layerPick')}
+                grid={layers.length > 3}
+                value={String(src.layer)}
+                options={layers.map((x, k) => ({ id: String(x.id), label: t('engrave.layerName', { n: k + 1 }), hint: t(`engrave.generators.${x.generator.type}`) }))}
+                onchange={(v: string) => store.setPathLayer(Number(v))}
+              />
+            {/if}
+            {@const linked = layers.find((x) => x.id === src.layer)}
+            <p class="note">{linked ? t('layout.source.layerNote', { n: layers.indexOf(linked) + 1, generator: t(`engrave.generators.${linked.generator.type}`) }) : t('layout.source.layerMissing')}</p>
+          {:else}
+            <p class="note">{t('layout.source.layerMissing')}</p>
+          {/if}
+        {/if}
+        {@render pitchMode()}
+        {@render pitch(false, t('layout.spacingAlong'), t('layout.spacingHint'), 'spacing', l.spacing)}
+        <NumField label={t('layout.rows')} kind="count" field="layout.rows" min={1} max={50} value={l.rows} onchange={(v) => setL('rows', Math.round(v))} />
+        {#if l.rows > 1}
+          {@render pitch(true, t('layout.rowGap'), undefined, 'row_gap', l.row_gap)}
+        {/if}
+        {#if src.type === 'guilloche'}
+          <Disclosure id="layout.source.mask" label={t('layout.source.maskCenter')}>
+            <p class="sub" use:tip={t('engrave.maskHint')}>{t('engrave.mask')}</p>
+            {#if src.mask.type === 'curve'}
+              <p class="note">{t('layout.source.curveMask', { n: src.mask.points.length })}</p>
+            {:else}
+              <Segmented
+                label={t('engrave.mask')}
+                value={src.mask.type}
+                options={[
+                  { id: 'zone', label: t('engrave.masks.zone'), hint: t('engrave.masks.zoneHint') },
+                  { id: 'dial', label: t('engrave.masks.dial'), hint: t('engrave.masks.dialHint') },
+                ]}
+                onchange={(v: 'zone' | 'dial') => store.setPathMask(v)}
+              />
+            {/if}
+            {#if src.mask.type === 'dial'}
+              {@const m = src.mask}
+              <NumField label={t('engrave.outer')} hint={t('engrave.outerHint')} field="layout.source.mask.outer" min={0} value={m.outer} onchange={(v) => setSourceDial('outer', v)} />
+              <NumField label={t('engrave.inner')} hint={t('engrave.innerHint')} field="layout.source.mask.inner" min={0} value={m.inner} onchange={(v) => setSourceDial('inner', v)} />
+              <NumField label={t('layout.source.dialX')} value={m.center.x} onchange={(v) => setSourceDial('cx', v)} />
+              <NumField label={t('layout.source.dialY')} value={m.center.y} onchange={(v) => setSourceDial('cy', v)} />
+            {/if}
+            <p class="sub" use:tip={t('engrave.centerHint')}>{t('engrave.centerTitle')}</p>
+            <Segmented
+              label={t('engrave.centerTitle')}
+              value={src.center ? 'point' : 'mask'}
+              options={[
+                { id: 'mask', label: t('engrave.centerMask'), hint: t('engrave.centerMaskHint') },
+                { id: 'point', label: t('engrave.centerPoint'), hint: t('engrave.centerPointHint') },
+              ]}
+              onchange={(v: 'mask' | 'point') => void store.setPathCenter(v)}
+            />
+            {#if src.center}
+              <NumField label={t('ctrl.cx')} field="layout.source.center" value={src.center.x} onchange={(v) => setSourceCenter('x', v)} />
+              <NumField label={t('ctrl.cy')} field="layout.source.center" value={src.center.y} onchange={(v) => setSourceCenter('y', v)} />
+            {/if}
+          </Disclosure>
+        {/if}
+        {#if src.type === 'drawn'}
+          <button class="btn" type="button" onclick={drawPath}><Spline size={14} /> {l.paths.length ? t('layout.drawAnother') : t('layout.drawPath')}</button>
+        {:else}
+          <button class="btn" type="button" use:tip={t('layout.source.convertHint')} onclick={() => void store.convertPaths()}><Spline size={14} /> {t('layout.source.convert')}</button>
+        {/if}
+      {:else if l.mode === 'contour'}
+        {@render pitchMode()}
+        {@render pitch(true, t('layout.contour.pitch'), t('layout.contour.pitchHint'), 'pitch', l.pitch)}
+        {@render pitch(false, t('layout.spacingAlong'), t('layout.contour.spacingHint'), 'spacing', l.spacing)}
+        <label class="check" use:tip={t('layout.contour.autoStartHint')}>
+          <input type="checkbox" checked={l.start == null} onchange={(e) => setAutoStart((e.currentTarget as HTMLInputElement).checked)} />
+          {t('layout.contour.autoStart')}
+        </label>
+        {#if l.start != null}
+          <NumField label={t('layout.contour.start')} hint={t('layout.contour.startHint')} field="layout.start" min={0} value={l.start} onchange={(v) => setL('start', v)} />
+        {/if}
+        <NumField label={t('layout.contour.rows')} hint={t('layout.contour.rowsHint')} kind="count" field="layout.rows" min={0} max={500} value={l.rows} onchange={(v) => setL('rows', Math.round(v))} />
+        <label class="check" use:tip={t('layout.contour.staggerHint')}>
+          <input type="checkbox" checked={l.stagger} onchange={(e) => setL('stagger', (e.currentTarget as HTMLInputElement).checked)} />
+          {t('layout.contour.stagger')}
+        </label>
+        <label class="check" use:tip={t('layout.contour.aroundHint')}>
+          <input type="checkbox" checked={l.around_features} onchange={(e) => setL('around_features', (e.currentTarget as HTMLInputElement).checked)} />
+          {t('layout.contour.around')}
+        </label>
+        <label class="check" use:tip={t('layout.contour.orientHint')}>
+          <input type="checkbox" checked={l.orient} onchange={(e) => setL('orient', (e.currentTarget as HTMLInputElement).checked)} />
+          {t('layout.contour.orient')}
+        </label>
+      {:else if l.mode === 'voronoi'}
+        <NumField label={t('layout.cellSize')} hint={t('layout.cellSizeHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
+        <NumField label={t('layout.rib')} hint={t('layout.ribHint')} field="layout.rib" min={0} value={l.rib} onchange={(v) => setL('rib', v)} />
+        <NumField label={t('layout.fillet')} hint={t('layout.filletHint')} field="layout.fillet" min={0} value={l.fillet} onchange={(v) => setL('fillet', v)} />
+        <NumField label={t('layout.relax')} hint={t('layout.relaxHint')} kind="count" field="layout.relax" min={0} max={20} value={l.relax} onchange={(v) => setL('relax', Math.round(v))} />
+        <NumField label={t('layout.stretch')} hint={t('layout.stretchHint')} kind="plain" unit="×" decimals={1} step={0.1} field="layout.stretch" min={1} max={5} value={l.stretch ?? 1} onchange={setStretch} />
+        {#if (l.stretch ?? 1) !== 1}
+          <NumField label={t('layout.stretchAngle')} hint={t('layout.stretchAngleHint')} kind="angle" field="layout.stretch_angle" value={l.stretch_angle ?? 0} onchange={(v) => setOptional('stretch_angle', v, 0)} />
+        {/if}
+        <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
+          <span class="val tabular">{l.seed}</span>
+          <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+        </Field>
+      {:else if l.mode === 'script'}
+        <p class="sub" use:tip={t('layout.scriptHint')}>{t('layout.script')}</p>
+        <textarea
+          class="input code"
+          rows="14"
+          spellcheck="false"
+          aria-label={t('layout.script')}
+          value={l.source}
+          oninput={(e) => {
+            const v = (e.currentTarget as HTMLTextAreaElement).value;
+            store.edit((q) => q.layout.mode === 'script' && (q.layout.source = v), 'layout.source');
+          }}
+        ></textarea>
+        {#each store.frame?.report.sliders ?? [] as sl (sl.name)}
+          <NumField
+            label={sl.name}
+            hint={t('layout.sliderHint', { min: sl.min, max: sl.max, value: sl.default })}
+            kind="plain"
+            min={sl.min}
+            max={sl.max}
+            decimals={2}
+            step={(sl.max - sl.min) / 100}
+            value={sl.value}
+            onchange={(v) =>
+              store.edit((q) => {
+                if (q.layout.mode !== 'script') return;
+                q.layout.params = { ...(q.layout.params ?? {}), [sl.name]: v };
+              }, `layout.params.${sl.name}`)}
+          />
+        {/each}
+        <Field label={t('layout.seed')} hint={t('layout.scriptSeedHint')}>
+          <span class="val tabular">{l.seed}</span>
+          <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+        </Field>
+      {:else if l.mode === 'flow'}
+        <p class="sub" use:tip={t('layout.flow.presetHint')}>{t('layout.flow.preset')}</p>
+        <Segmented
+          grid
+          label={t('layout.flow.preset')}
+          value={flowPreset as FlowPreset}
+          options={[
+            { id: 'calm', label: t('layout.flow.calm'), hint: t('layout.flow.calmHint') },
+            { id: 'sweep', label: t('layout.flow.sweep'), hint: t('layout.flow.sweepHint') },
+            { id: 'swirl', label: t('layout.flow.swirl'), hint: t('layout.flow.swirlHint') },
+          ]}
+          onchange={applyFlowPreset}
+        />
+        <NumField label={t('layout.lineGap')} hint={t('layout.lineGapHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
+        <NumField label={t('layout.ribbon')} hint={t('layout.ribbonHint')} field="layout.width" min={0} value={l.width} onchange={(v) => setL('width', v)} />
+        <Field label={t('layout.ends')}>
+          <Segmented
+            label={t('layout.ends')}
+            value={l.ends}
+            options={[
+              { id: 'round', label: t('layout.endsRound') },
+              { id: 'flat', label: t('layout.endsFlat') },
+            ]}
+            onchange={(v: FlowEnds) => setL('ends', v as never)}
+          />
+        </Field>
+        <label class="check" use:tip={t('layout.flow.fillHint')}>
+          <input type="checkbox" checked={!!l.fill} onchange={(e) => setFlowFill((e.currentTarget as HTMLInputElement).checked)} />
+          {t('layout.flow.fill')}
+        </label>
+        <p class="sub" use:tip={t('layout.flow.directionHint')}>{t('layout.flow.direction')}</p>
+        <Segmented
+          label={t('layout.flow.direction')}
+          value={l.swirl ? 'center' : 'parallel'}
+          options={[
+            { id: 'parallel', label: t('layout.flow.parallel'), hint: t('layout.flow.parallelHint') },
+            { id: 'center', label: t('layout.flow.around'), hint: t('layout.flow.aroundHint') },
+          ]}
+          onchange={(v: 'parallel' | 'center') => setFlowSwirl(v === 'center')}
+        />
+        {#if l.swirl}
+          {@const sw = l.swirl}
+          <NumField label={t('layout.flow.inward')} hint={t('layout.flow.inwardHint')} kind="angle" field="layout.swirl.inward" min={-90} max={90} value={sw.inward} onchange={(v) => setFlow('swirl', { ...sw, inward: v })} />
+          <p class="note">{t('layout.flow.centerNote')}</p>
+          <button class="btn" type="button" use:tip={t('layout.flow.recenterHint')} onclick={() => setFlow('swirl', { ...sw, center: plateMiddle() })}><Crosshair size={14} /> {t('layout.flow.recenter')}</button>
+        {:else}
+          <NumField label={t('layout.angle')} hint={t('layout.flowAngleHint')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+        {/if}
+        <p class="sub" use:tip={t('layout.flow.turbulenceHint')}>{t('layout.flow.turbulence')}</p>
+        <NumField label={t('layout.flow.amplitude')} hint={t('layout.flow.turbulenceAmpHint')} kind="angle" field="layout.turbulence.amplitude" min={0} max={90} value={l.turbulence?.amplitude ?? 0} onchange={setTurbulenceAmplitude} />
+        {#if l.turbulence}
+          {@const tb = l.turbulence}
+          <NumField label={t('layout.flow.scale')} hint={t('layout.flow.scaleHint')} field="layout.turbulence.scale" min={0} value={tb.scale} onchange={(v) => setFlow('turbulence', { ...tb, scale: v })} />
+          <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
+            <span class="val tabular">{tb.seed}</span>
+            <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setFlow('turbulence', { ...tb, seed: (tb.seed % 99999) + 1 })}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+          </Field>
+        {/if}
+        <p class="sub" use:tip={t('layout.flow.waveHint')}>{t('layout.flow.wave')}</p>
+        <NumField label={t('layout.flow.amplitude')} hint={t('layout.flow.waveAmpHint')} kind="angle" field="layout.wave.amplitude" min={0} max={90} value={l.wave?.amplitude ?? 0} onchange={setWaveAmplitude} />
+        {#if l.wave}
+          {@const wv = l.wave}
+          <NumField label={t('layout.flow.wavelength')} hint={t(l.swirl ? 'layout.flow.wavelengthSwirlHint' : 'layout.flow.wavelengthHint')} field="layout.wave.wavelength" min={0} value={wv.wavelength} onchange={(v) => setFlow('wave', { ...wv, wavelength: v })} />
+        {/if}
+      {:else if l.mode === 'turing'}
+        <p class="sub" use:tip={t('layout.turing.presetHint')}>{t('layout.turing.preset')}</p>
+        <Segmented
+          grid
+          label={t('layout.turing.preset')}
+          value={l.preset}
+          options={[
+            { id: 'labyrinth', label: t('layout.turing.labyrinth'), hint: t('layout.turing.labyrinthHint') },
+            { id: 'fingerprint', label: t('layout.turing.fingerprint'), hint: t('layout.turing.fingerprintHint') },
+            { id: 'spots', label: t('layout.turing.spots'), hint: t('layout.turing.spotsHint') },
+            { id: 'stripes', label: t('layout.turing.stripes'), hint: t('layout.turing.stripesHint') },
+          ]}
+          onchange={(v: TuringPreset) => {
+            setL('preset', v);
+            // Labyrinthe et Taches sont isotropes : l'onglet Angle disparaît.
+            if (!store.tabs.includes(store.tab)) store.setTab('size');
+          }}
+        />
+        <NumField label={t('layout.turing.scale')} hint={t(l.preset === 'spots' ? 'layout.turing.scaleSpotsHint' : 'layout.turing.scaleHint')} field="layout.scale" min={0} value={l.scale} onchange={(v) => setL('scale', v)} />
+        <NumField label={t('layout.turing.open')} hint={t('layout.turing.openHint')} kind="plain" unit="%" decimals={1} step={1} field="layout.open" min={0} max={100} value={l.open} onchange={(v) => setL('open', v)} />
+        <NumField label={t('layout.turing.smoothing')} hint={t('layout.turing.smoothingHint')} kind="percent" decimals={0} step={5} field="layout.smoothing" min={0} max={1} value={l.smoothing} onchange={(v) => setL('smoothing', v)} />
+        {#if turingOriented(l.preset)}
+          <NumField label={t('layout.turing.angle')} hint={t('layout.turing.angleHint')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+        {/if}
+        <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
+          <span class="val tabular">{l.seed}</span>
+          <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+        </Field>
+      {:else if l.mode === 'veins'}
+        <p class="sub" use:tip={t('layout.veins.rootsHint')}>{t('layout.veins.roots')}</p>
+        <Segmented
+          label={t('layout.veins.roots')}
+          value={l.roots}
+          options={[
+            { id: 'points', label: t('layout.veins.points'), hint: t('layout.veins.pointsHint') },
+            { id: 'bottom', label: t('layout.veins.bottom'), hint: t('layout.veins.bottomHint') },
+          ]}
+          onchange={(v: VeinRoots) => {
+            setL('roots', v);
+            // Racines au bas de la zone : l'onglet Racines disparaît.
+            if (!store.tabs.includes(store.tab)) store.setTab('size');
+            if (store.selection?.kind === 'path' && v === 'bottom') store.select(null);
+          }}
+        />
+        {#if l.roots === 'points'}
+          <button class="btn" type="button" onclick={placeRoot}><Crosshair size={14} /> {t('layout.veins.placeRoot')}</button>
+        {/if}
+        <NumField label={t('layout.veins.spacing')} hint={t('layout.veins.spacingHint')} field="layout.spacing" min={0} value={l.spacing} onchange={(v) => setL('spacing', v)} />
+        <NumField label={t('layout.veins.coverage')} hint={t('layout.veins.coverageHint')} kind="plain" unit="%" decimals={0} step={5} field="layout.coverage" min={0} max={100} value={l.coverage} onchange={(v) => setL('coverage', v)} />
+        <NumField label={t('layout.veins.depth')} hint={t('layout.veins.depthHint')} kind="count" field="layout.depth" min={0} max={16} value={l.depth} onchange={(v) => setL('depth', Math.round(v))} />
+        <NumField label={t('layout.veins.trunk')} hint={t('layout.veins.trunkHint')} field="layout.trunk" min={0} value={l.trunk} onchange={(v) => setL('trunk', v)} />
+        <NumField label={t('layout.veins.tip')} hint={t('layout.veins.tipHint')} field="layout.tip" min={0} value={l.tip} onchange={(v) => setL('tip', v)} />
+        <NumField label={t('layout.veins.smoothing')} hint={t('layout.veins.smoothingHint')} kind="percent" decimals={0} step={5} field="layout.smoothing" min={0} max={1} value={l.smoothing} onchange={(v) => setL('smoothing', v)} />
+        <NumField label={t('layout.veins.angle')} hint={t('layout.veins.angleHint')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
+        <NumField label={t('layout.veins.bias')} hint={t('layout.veins.biasHint')} kind="percent" decimals={0} step={5} field="layout.bias" min={0} max={1} value={l.bias} onchange={(v) => setL('bias', v)} />
+        <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
+          <span class="val tabular">{l.seed}</span>
+          <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+        </Field>
+      {:else if l.mode === 'truchet'}
+        <p class="sub" use:tip={t('layout.truchet.tileHint')}>{t('layout.truchet.tile')}</p>
+        <Segmented
+          label={t('layout.truchet.tile')}
+          value={l.tile}
+          options={[
+            { id: 'arcs', label: t('layout.truchet.arcs'), hint: t('layout.truchet.arcsHint') },
+            { id: 'diagonals', label: t('layout.truchet.diagonals'), hint: t('layout.truchet.diagonalsHint') },
+          ]}
+          onchange={(v: TruchetTile) => setL('tile', v)}
+        />
+        <NumField label={t('layout.truchet.side')} hint={t('layout.truchet.sideHint')} field="layout.side" min={0} value={l.side} onchange={(v) => setL('side', v)} />
+        <NumField label={t('layout.truchet.width')} hint={t('layout.truchet.widthHint')} field="layout.width" min={0} value={l.width} onchange={(v) => setL('width', v)} />
+        <NumField label={t('layout.truchet.bridge')} hint={t('layout.truchet.bridgeHint')} field="layout.bridge" min={0} value={l.bridge} onchange={(v) => setL('bridge', v)} />
+        {#if morphDriven}
+          <p class="note">{t('layout.truchet.driven')}</p>
+        {:else}
+          <NumField label={t('layout.truchet.proportion')} hint={t('layout.truchet.proportionHint')} kind="percent" decimals={0} step={5} field="layout.proportion" min={0} max={1} value={l.proportion} onchange={(v) => setL('proportion', v)} />
+          <Field label={t('layout.seed')} hint={t('layout.seedHint')}>
+            <span class="val tabular">{l.seed}</span>
+            <button class="btn quiet grow-right" type="button" use:tip={t('layout.reroll')} onclick={() => setL('seed', (l.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+          </Field>
+          <button class="btn" type="button" use:tip={t('layout.truchet.byImageHint')} onclick={orientByImage}><Image size={14} /> {t('layout.truchet.byImage')}</button>
+        {/if}
+        <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
       {/if}
-      <NumField label={t('layout.angle')} kind="angle" field="layout.angle" value={l.angle} onchange={(v) => setL('angle', v)} />
-    {/if}
-    {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'path' || l.mode === 'fibonacci'}
-      <label class="check" use:tip={t(l.mode === 'fibonacci' ? 'layout.orientRadialHint' : 'layout.orientHint')}>
-        <input type="checkbox" checked={l.orient} onchange={(e) => setL('orient', (e.currentTarget as HTMLInputElement).checked)} />
-        {t(l.mode === 'fibonacci' ? 'layout.orientRadial' : 'layout.orient')}
-      </label>
-    {/if}
-    {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'fibonacci' || l.mode === 'cross_hatch' || l.mode === 'mesh' || l.mode === 'polar' || l.mode === 'truchet'}
-      <Disclosure id="layout.advanced" label={t('layout.advanced')}>
-        <NumField label={t('layout.offsetX')} hint={t('layout.offsetHint')} field="layout.offset_x" value={l.offset_x} onchange={(v) => setL('offset_x', v)} />
-        <NumField label={t('layout.offsetY')} field="layout.offset_y" value={l.offset_y} onchange={(v) => setL('offset_y', v)} />
+      {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'path' || l.mode === 'fibonacci'}
+        <label class="check" use:tip={t(l.mode === 'fibonacci' ? 'layout.orientRadialHint' : 'layout.orientHint')}>
+          <input type="checkbox" checked={l.orient} onchange={(e) => setL('orient', (e.currentTarget as HTMLInputElement).checked)} />
+          {t(l.mode === 'fibonacci' ? 'layout.orientRadial' : 'layout.orient')}
+        </label>
+      {/if}
+      {#if l.mode === 'spiral' || l.mode === 'concentric' || l.mode === 'fibonacci' || l.mode === 'cross_hatch' || l.mode === 'mesh' || l.mode === 'polar' || l.mode === 'truchet'}
+        <Disclosure id="layout.advanced" label={t('layout.advanced')}>
+          <NumField label={t('layout.offsetX')} hint={t('layout.offsetHint')} field="layout.offset_x" value={l.offset_x} onchange={(v) => setL('offset_x', v)} />
+          <NumField label={t('layout.offsetY')} field="layout.offset_y" value={l.offset_y} onchange={(v) => setL('offset_y', v)} />
+        </Disclosure>
+      {/if}
+    </fieldset>
+  </Section>
+
+  <Section id="shape" title={t('shape.title')} step={3} collapsed={!perforate}>
+    <fieldset class="group" disabled={!perforate}>
+      {#if shapesHoles(l)}
+        <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : l.mode === 'mesh' ? 'shape.byMesh' : l.mode === 'turing' ? 'shape.byTuring' : l.mode === 'veins' ? 'shape.byVeins' : l.mode === 'truchet' ? 'shape.byTruchet' : 'shape.byFlow')}</p>
+      {:else}
+      <div class="shapes" role="radiogroup" aria-label={t('shape.type')}>
+        {#each SHAPES as s (s)}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={kind.type === s}
+            aria-label={t(`shape.types.${s}`)}
+            class:on={kind.type === s}
+            use:tip={t(`shape.types.${s}`)}
+            onclick={() => setShape(s)}><ShapeGlyph type={s} /></button
+          >
+        {/each}
+      </div>
+      <NumField label={sizeLabel} hint={t('shape.sizeHint')} field="shape.size" min={0} value={p.shape.size} onchange={(v) => store.edit((q) => (q.shape.size = v), 'shape.size')} />
+      {#if kind.type === 'custom'}
+        <button class="btn import" type="button" use:tip={t('workshop.openHint')} onclick={() => (store.workshop = 'kind')}><PenTool size={14} /> {t('workshop.open')}</button>
+      {/if}
+      {#if kind.type === 'rectangle'}
+        {@const k = kind}
+        <NumField
+          label={t('shape.height')}
+          field="shape.aspect"
+          min={0}
+          value={p.shape.size * k.aspect}
+          onchange={(v) => store.edit((q) => q.shape.kind.type === 'rectangle' && (q.shape.kind.aspect = q.shape.size > 0 ? v / q.shape.size : 1), 'shape.aspect')}
+        />
+        <NumField label={t('shape.corner')} field="shape.corner" min={0} value={k.corner} onchange={(v) => store.edit((q) => q.shape.kind.type === 'rectangle' && (q.shape.kind.corner = v), 'shape.corner')} />
+      {:else if kind.type === 'slot'}
+        {@const k = kind}
+        <NumField
+          label={t('shape.slotWidth')}
+          field="shape.aspect"
+          min={0}
+          value={p.shape.size * k.aspect}
+          onchange={(v) => store.edit((q) => q.shape.kind.type === 'slot' && (q.shape.kind.aspect = q.shape.size > 0 ? v / q.shape.size : 1), 'shape.aspect')}
+        />
+      {:else if kind.type === 'polygon'}
+        {@const k = kind}
+        <NumField label={t('shape.sides')} kind="count" field="shape.sides" min={3} max={64} value={k.sides} onchange={(v) => store.edit((q) => q.shape.kind.type === 'polygon' && (q.shape.kind.sides = Math.round(v)), 'shape.sides')} />
+      {:else if kind.type === 'star'}
+        {@const k = kind}
+        <NumField label={t('shape.points')} kind="count" field="shape.points" min={3} max={64} value={k.points} onchange={(v) => store.edit((q) => q.shape.kind.type === 'star' && (q.shape.kind.points = Math.round(v)), 'shape.points')} />
+        <NumField label={t('shape.inner')} hint={t('shape.innerHint')} kind="percent" field="shape.inner" min={0.01} max={0.99} value={k.inner} onchange={(v) => store.edit((q) => q.shape.kind.type === 'star' && (q.shape.kind.inner = v), 'shape.inner')} />
+      {:else if kind.type === 'ellipse'}
+        {@const k = kind}
+        <NumField label={t('shape.height')} field="shape.aspect" min={0} value={p.shape.size * k.aspect} onchange={(v) => setKind('ellipse', 'shape.aspect', (k, s) => (k.aspect = ratio(v, s)))} />
+      {:else if kind.type === 'diamond'}
+        {@const k = kind}
+        <NumField label={t('shape.height')} field="shape.aspect" min={0} value={p.shape.size * k.aspect} onchange={(v) => setKind('diamond', 'shape.aspect', (k, s) => (k.aspect = ratio(v, s)))} />
+        <NumField label={t('shape.corner')} hint={t('shape.cornerHint')} field="shape.corner" min={0} value={k.corner} onchange={(v) => setKind('diamond', 'shape.corner', (k) => (k.corner = v))} />
+      {:else if kind.type === 'cross'}
+        {@const k = kind}
+        <NumField label={t('shape.arm')} field="shape.arm" min={0} value={p.shape.size * k.arm} onchange={(v) => setKind('cross', 'shape.arm', (k, s) => (k.arm = ratio(v, s)))} />
+        <NumField label={t('shape.corner')} hint={t('shape.outerCornerHint')} field="shape.corner" min={0} value={k.corner} onchange={(v) => setKind('cross', 'shape.corner', (k) => (k.corner = v))} />
+      {:else if kind.type === 'chevron'}
+        {@const k = kind}
+        <NumField label={t('shape.opening')} hint={t('shape.openingHint')} kind="angle" field="shape.opening" min={1} max={179} value={k.opening} onchange={(v) => setKind('chevron', 'shape.opening', (k) => (k.opening = v))} />
+        <NumField label={t('shape.thickness')} field="shape.thickness" min={0} value={p.shape.size * k.thickness} onchange={(v) => setKind('chevron', 'shape.thickness', (k, s) => (k.thickness = ratio(v, s)))} />
+        <NumField label={t('shape.corner')} hint={t('shape.outerCornerHint')} field="shape.corner" min={0} value={k.corner} onchange={(v) => setKind('chevron', 'shape.corner', (k) => (k.corner = v))} />
+      {:else if kind.type === 'leaf'}
+        {@const k = kind}
+        <NumField label={t('shape.slotWidth')} field="shape.aspect" min={0} value={p.shape.size * k.aspect} onchange={(v) => setKind('leaf', 'shape.aspect', (k, s) => (k.aspect = ratio(v, s)))} />
+        <NumField label={t('shape.tip')} hint={t('shape.tipHint')} field="shape.tip" min={0} value={k.tip} onchange={(v) => setKind('leaf', 'shape.tip', (k) => (k.tip = v))} />
+      {:else if kind.type === 'bridged_ring'}
+        {@const k = kind}
+        <NumField label={t('shape.ringWidth')} field="shape.width" min={0} value={p.shape.size * k.width} onchange={(v) => setKind('bridged_ring', 'shape.width', (k, s) => (k.width = ratio(v, s)))} />
+        <NumField label={t('shape.bridges')} kind="count" field="shape.bridges" min={2} max={12} value={k.bridges} onchange={(v) => setKind('bridged_ring', 'shape.bridges', (k) => (k.bridges = Math.round(v)))} />
+        <NumField label={t('shape.bridge')} hint={t('shape.bridgeHint')} field="shape.bridge" min={0} value={k.bridge} onchange={(v) => setKind('bridged_ring', 'shape.bridge', (k) => (k.bridge = v))} />
+      {/if}
+      {#if kind.type !== 'circle'}
+        <NumField label={t('shape.rotation')} kind="angle" field="shape.rotation" value={p.shape.rotation} onchange={(v) => store.edit((q) => (q.shape.rotation = v), 'shape.rotation')} />
+      {/if}
+      <p class="sub" use:tip={t('shape.targetHint')}>{t('shape.target')}</p>
+      {#if kind.type === 'bridged_ring'}
+        <p class="note">{t('shape.ringNoMorph')}</p>
+      {/if}
+      <div class="shapes" role="radiogroup" aria-label={t('shape.target')}>
+        <button type="button" role="radio" aria-checked={morphType === 'none'} aria-label={t('shape.noTarget')} class:on={morphType === 'none'} use:tip={t('shape.noTarget')} onclick={() => setMorph('none')}><Ban size={16} /></button>
+        {#each TARGETS as s (s)}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={morphType === s}
+            aria-label={t(`shape.types.${s}`)}
+            class:on={morphType === s}
+            disabled={kind.type === 'bridged_ring' && morphType !== s}
+            use:tip={t(`shape.types.${s}`)}
+            onclick={() => setMorph(s)}><ShapeGlyph type={s} /></button
+          >
+        {/each}
+      </div>
+      {#if morphType === 'custom'}
+        <button class="btn import" type="button" onclick={() => (store.workshop = 'morph')}><PenTool size={14} /> {t('shape.editTarget')}</button>
+      {/if}
+      <Disclosure id="shape.scatter" label={t('shape.scatter.title')}>
+        <p class="note">{t('shape.scatter.intro')}</p>
+        <NumField
+          label={t('shape.scatter.size')}
+          hint={t('shape.scatter.sizeHint')}
+          kind="percent"
+          decimals={0}
+          field="shape.scatter.size"
+          min={0}
+          value={scatter.size}
+          onchange={(v) => setScatter('size', v)}
+        />
+        <NumField
+          label={t('shape.scatter.angle')}
+          hint={t('shape.scatter.angleHint')}
+          kind="angle"
+          field="shape.scatter.angle"
+          min={0}
+          value={scatter.angle}
+          onchange={(v) => setScatter('angle', v)}
+        />
+        <NumField
+          label={t('shape.scatter.position')}
+          hint={t('shape.scatter.positionHint')}
+          field="shape.scatter.position"
+          min={0}
+          value={scatter.position}
+          onchange={(v) => setScatter('position', v)}
+        />
+        <Field label={t('shape.scatter.seed')} hint={t('shape.scatter.seedHint')}>
+          <span class="val tabular">{scatter.seed}</span>
+          <button class="btn quiet grow-right" type="button" use:tip={t('ctrl.reroll')} onclick={() => setScatter('seed', (scatter.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
+        </Field>
       </Disclosure>
-    {/if}
+      {/if}
+    </fieldset>
   </Section>
 
-  <Section id="shape" title={t('shape.title')} step={3}>
-    {#if shapesHoles(l)}
-      <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : l.mode === 'mesh' ? 'shape.byMesh' : l.mode === 'turing' ? 'shape.byTuring' : l.mode === 'veins' ? 'shape.byVeins' : l.mode === 'truchet' ? 'shape.byTruchet' : 'shape.byFlow')}</p>
-    {:else}
-    <div class="shapes" role="radiogroup" aria-label={t('shape.type')}>
-      {#each SHAPES as s (s)}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={kind.type === s}
-          aria-label={t(`shape.types.${s}`)}
-          class:on={kind.type === s}
-          use:tip={t(`shape.types.${s}`)}
-          onclick={() => setShape(s)}><ShapeGlyph type={s} /></button
-        >
-      {/each}
-    </div>
-    <NumField label={sizeLabel} hint={t('shape.sizeHint')} field="shape.size" min={0} value={p.shape.size} onchange={(v) => store.edit((q) => (q.shape.size = v), 'shape.size')} />
-    {#if kind.type === 'custom'}
-      <button class="btn import" type="button" use:tip={t('workshop.openHint')} onclick={() => (store.workshop = 'kind')}><PenTool size={14} /> {t('workshop.open')}</button>
-    {/if}
-    {#if kind.type === 'rectangle'}
-      {@const k = kind}
-      <NumField
-        label={t('shape.height')}
-        field="shape.aspect"
-        min={0}
-        value={p.shape.size * k.aspect}
-        onchange={(v) => store.edit((q) => q.shape.kind.type === 'rectangle' && (q.shape.kind.aspect = q.shape.size > 0 ? v / q.shape.size : 1), 'shape.aspect')}
+  <Section id="edge" title={t('edge.title')} step={4} collapsed={!perforate}>
+    <fieldset class="group" disabled={!perforate}>
+      {#if l.mode === 'turing' || l.mode === 'veins'}
+        <p class="note">{t(l.mode === 'veins' ? 'edge.byVeins' : 'edge.byTuring')}</p>
+      {:else}
+      <Segmented
+        label={t('edge.title')}
+        value={p.edge}
+        options={[
+          { id: 'center', label: t('edge.center'), hint: t('edge.centerHint') },
+          { id: 'whole', label: t('edge.whole'), hint: t('edge.wholeHint') },
+          { id: 'clip', label: t('edge.clip'), hint: t('edge.clipHint') },
+        ]}
+        onchange={(v: EdgeMode) => store.edit((q) => (q.edge = v))}
       />
-      <NumField label={t('shape.corner')} field="shape.corner" min={0} value={k.corner} onchange={(v) => store.edit((q) => q.shape.kind.type === 'rectangle' && (q.shape.kind.corner = v), 'shape.corner')} />
-    {:else if kind.type === 'slot'}
-      {@const k = kind}
-      <NumField
-        label={t('shape.slotWidth')}
-        field="shape.aspect"
-        min={0}
-        value={p.shape.size * k.aspect}
-        onchange={(v) => store.edit((q) => q.shape.kind.type === 'slot' && (q.shape.kind.aspect = q.shape.size > 0 ? v / q.shape.size : 1), 'shape.aspect')}
-      />
-    {:else if kind.type === 'polygon'}
-      {@const k = kind}
-      <NumField label={t('shape.sides')} kind="count" field="shape.sides" min={3} max={64} value={k.sides} onchange={(v) => store.edit((q) => q.shape.kind.type === 'polygon' && (q.shape.kind.sides = Math.round(v)), 'shape.sides')} />
-    {:else if kind.type === 'star'}
-      {@const k = kind}
-      <NumField label={t('shape.points')} kind="count" field="shape.points" min={3} max={64} value={k.points} onchange={(v) => store.edit((q) => q.shape.kind.type === 'star' && (q.shape.kind.points = Math.round(v)), 'shape.points')} />
-      <NumField label={t('shape.inner')} hint={t('shape.innerHint')} kind="percent" field="shape.inner" min={0.01} max={0.99} value={k.inner} onchange={(v) => store.edit((q) => q.shape.kind.type === 'star' && (q.shape.kind.inner = v), 'shape.inner')} />
-    {:else if kind.type === 'ellipse'}
-      {@const k = kind}
-      <NumField label={t('shape.height')} field="shape.aspect" min={0} value={p.shape.size * k.aspect} onchange={(v) => setKind('ellipse', 'shape.aspect', (k, s) => (k.aspect = ratio(v, s)))} />
-    {:else if kind.type === 'diamond'}
-      {@const k = kind}
-      <NumField label={t('shape.height')} field="shape.aspect" min={0} value={p.shape.size * k.aspect} onchange={(v) => setKind('diamond', 'shape.aspect', (k, s) => (k.aspect = ratio(v, s)))} />
-      <NumField label={t('shape.corner')} hint={t('shape.cornerHint')} field="shape.corner" min={0} value={k.corner} onchange={(v) => setKind('diamond', 'shape.corner', (k) => (k.corner = v))} />
-    {:else if kind.type === 'cross'}
-      {@const k = kind}
-      <NumField label={t('shape.arm')} field="shape.arm" min={0} value={p.shape.size * k.arm} onchange={(v) => setKind('cross', 'shape.arm', (k, s) => (k.arm = ratio(v, s)))} />
-      <NumField label={t('shape.corner')} hint={t('shape.outerCornerHint')} field="shape.corner" min={0} value={k.corner} onchange={(v) => setKind('cross', 'shape.corner', (k) => (k.corner = v))} />
-    {:else if kind.type === 'chevron'}
-      {@const k = kind}
-      <NumField label={t('shape.opening')} hint={t('shape.openingHint')} kind="angle" field="shape.opening" min={1} max={179} value={k.opening} onchange={(v) => setKind('chevron', 'shape.opening', (k) => (k.opening = v))} />
-      <NumField label={t('shape.thickness')} field="shape.thickness" min={0} value={p.shape.size * k.thickness} onchange={(v) => setKind('chevron', 'shape.thickness', (k, s) => (k.thickness = ratio(v, s)))} />
-      <NumField label={t('shape.corner')} hint={t('shape.outerCornerHint')} field="shape.corner" min={0} value={k.corner} onchange={(v) => setKind('chevron', 'shape.corner', (k) => (k.corner = v))} />
-    {:else if kind.type === 'leaf'}
-      {@const k = kind}
-      <NumField label={t('shape.slotWidth')} field="shape.aspect" min={0} value={p.shape.size * k.aspect} onchange={(v) => setKind('leaf', 'shape.aspect', (k, s) => (k.aspect = ratio(v, s)))} />
-      <NumField label={t('shape.tip')} hint={t('shape.tipHint')} field="shape.tip" min={0} value={k.tip} onchange={(v) => setKind('leaf', 'shape.tip', (k) => (k.tip = v))} />
-    {:else if kind.type === 'bridged_ring'}
-      {@const k = kind}
-      <NumField label={t('shape.ringWidth')} field="shape.width" min={0} value={p.shape.size * k.width} onchange={(v) => setKind('bridged_ring', 'shape.width', (k, s) => (k.width = ratio(v, s)))} />
-      <NumField label={t('shape.bridges')} kind="count" field="shape.bridges" min={2} max={12} value={k.bridges} onchange={(v) => setKind('bridged_ring', 'shape.bridges', (k) => (k.bridges = Math.round(v)))} />
-      <NumField label={t('shape.bridge')} hint={t('shape.bridgeHint')} field="shape.bridge" min={0} value={k.bridge} onchange={(v) => setKind('bridged_ring', 'shape.bridge', (k) => (k.bridge = v))} />
-    {/if}
-    {#if kind.type !== 'circle'}
-      <NumField label={t('shape.rotation')} kind="angle" field="shape.rotation" value={p.shape.rotation} onchange={(v) => store.edit((q) => (q.shape.rotation = v), 'shape.rotation')} />
-    {/if}
-    <p class="sub" use:tip={t('shape.targetHint')}>{t('shape.target')}</p>
-    {#if kind.type === 'bridged_ring'}
-      <p class="note">{t('shape.ringNoMorph')}</p>
-    {/if}
-    <div class="shapes" role="radiogroup" aria-label={t('shape.target')}>
-      <button type="button" role="radio" aria-checked={morphType === 'none'} aria-label={t('shape.noTarget')} class:on={morphType === 'none'} use:tip={t('shape.noTarget')} onclick={() => setMorph('none')}><Ban size={16} /></button>
-      {#each TARGETS as s (s)}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={morphType === s}
-          aria-label={t(`shape.types.${s}`)}
-          class:on={morphType === s}
-          disabled={kind.type === 'bridged_ring' && morphType !== s}
-          use:tip={t(`shape.types.${s}`)}
-          onclick={() => setMorph(s)}><ShapeGlyph type={s} /></button
-        >
-      {/each}
-    </div>
-    {#if morphType === 'custom'}
-      <button class="btn import" type="button" onclick={() => (store.workshop = 'morph')}><PenTool size={14} /> {t('shape.editTarget')}</button>
-    {/if}
-    <Disclosure id="shape.scatter" label={t('shape.scatter.title')}>
-      <p class="note">{t('shape.scatter.intro')}</p>
-      <NumField
-        label={t('shape.scatter.size')}
-        hint={t('shape.scatter.sizeHint')}
-        kind="percent"
-        decimals={0}
-        field="shape.scatter.size"
-        min={0}
-        value={scatter.size}
-        onchange={(v) => setScatter('size', v)}
-      />
-      <NumField
-        label={t('shape.scatter.angle')}
-        hint={t('shape.scatter.angleHint')}
-        kind="angle"
-        field="shape.scatter.angle"
-        min={0}
-        value={scatter.angle}
-        onchange={(v) => setScatter('angle', v)}
-      />
-      <NumField
-        label={t('shape.scatter.position')}
-        hint={t('shape.scatter.positionHint')}
-        field="shape.scatter.position"
-        min={0}
-        value={scatter.position}
-        onchange={(v) => setScatter('position', v)}
-      />
-      <Field label={t('shape.scatter.seed')} hint={t('shape.scatter.seedHint')}>
-        <span class="val tabular">{scatter.seed}</span>
-        <button class="btn quiet grow-right" type="button" use:tip={t('ctrl.reroll')} onclick={() => setScatter('seed', (scatter.seed % 99999) + 1)}><Dices size={14} /> {t('ctrl.rerollShort')}</button>
-      </Field>
-    </Disclosure>
-    {/if}
-  </Section>
-
-  <Section id="edge" title={t('edge.title')} step={4}>
-    {#if l.mode === 'turing' || l.mode === 'veins'}
-      <p class="note">{t(l.mode === 'veins' ? 'edge.byVeins' : 'edge.byTuring')}</p>
-    {:else}
-    <Segmented
-      label={t('edge.title')}
-      value={p.edge}
-      options={[
-        { id: 'center', label: t('edge.center'), hint: t('edge.centerHint') },
-        { id: 'whole', label: t('edge.whole'), hint: t('edge.wholeHint') },
-        { id: 'clip', label: t('edge.clip'), hint: t('edge.clipHint') },
-      ]}
-      onchange={(v: EdgeMode) => store.edit((q) => (q.edge = v))}
-    />
-    {/if}
+      {/if}
+    </fieldset>
   </Section>
 
   <Section id="fabrication" title={t('fab.title')} step={5}>
@@ -1209,6 +1223,28 @@
     border-right: 1px solid var(--border);
     overflow-y: auto;
     min-height: 0;
+  }
+
+  /* Groupe de réglages grisé d'un coup (plaque sans perforation) : mêmes
+     espacements que le corps d'une section, opacité des éléments désactivés. */
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .group:disabled {
+    opacity: 0.45;
+  }
+
+  /* Les éléments du groupe ne s'estompent pas une seconde fois. */
+  .group:disabled :global(input:disabled),
+  .group:disabled :global(.btn:disabled) {
+    opacity: 1;
   }
 
   .check {

@@ -79,6 +79,7 @@ const fr = {
       target_range: 'Taux visé entre 0 et 100 %.',
       no_feasible: 'Aucun réglage ne respecte la nervure mini : réduisez-la ou changez de disposition.',
       size_proportional: 'Pas proportionnel : le taux d’ouverture ne dépend pas de la taille. Faites varier le facteur (Espacement).',
+      no_perforation: 'Plaque sans perforation : aucun taux d’ouverture à viser. Cochez Perforer (Disposition).',
     },
   },
   panel: { pattern: 'Motif', inspector: 'Inspecteur' },
@@ -106,6 +107,9 @@ const fr = {
   },
   layout: {
     title: 'Disposition',
+    perforate: 'Perforer',
+    perforateHint: 'Décochée : la plaque n’a plus de perforation et garde sa gravure (cadran, plaque signalétique, décor). Les réglages de disposition, de forme et de bords sont gardés : recocher rend le même motif.',
+    perforateOff: 'Perforations désactivées : la plaque n’a que sa gravure.',
     mode: 'Type',
     pattern: 'Motif',
     square: 'Carré',
@@ -1172,6 +1176,7 @@ const fr = {
     proportionalNote: 'Pas proportionnel : le taux d’ouverture ne dépend pas de la taille (aux bords près) ; le solveur règle le facteur.',
     turingNote: 'Labyrinthe de Turing : le solveur corrige le taux visé de la disposition, sans relancer la simulation.',
     veinsNote: 'Nervures : pas de solveur. Réglez le taux par les largeurs au tronc et aux pointes, l’écart et la couverture.',
+    offNote: 'Plaque sans perforation : rien à viser. Cochez Perforer dans la section Disposition.',
   },
   metrics: {
     title: 'Mesures',
@@ -1453,6 +1458,7 @@ const fr = {
     failedLong: 'Le moteur de calcul (WebAssembly) n’a pas pu démarrer. Rechargez la page ; si le problème persiste, reconstruisez-le avec « npm run wasm ».',
     engine: 'Moteur {v}',
     holes: '{n} perforations',
+    holesOff: '0 perforation · gravure seule',
     compute: 'calcul {ms} ms',
     deferred: 'Motif lourd : calcul au relâchement',
     computing: 'Calcul…',

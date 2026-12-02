@@ -91,7 +91,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | FAB-03 | *Ajout* : trous trop petits supprimés et comptés (jamais en silence) | v0.1 | fait |
 | FAB-04 | Chevauchements détectés et signalés | v0.1 | fait |
 | FAB-05 | Taux d'ouverture exact (booléens) avec chevauchements et découpe | v0.3 | fait |
-| FAB-06 | Solveur de taux d'ouverture cible (dichotomie) ; nervure ou pas du maillage (v1.1) ; facteur ou écart du pas lié à la taille (LAY-16, v1.1) ; taux visé du labyrinthe de Turing, sans relancer la simulation (LAY-17, v1.2) | v0.7 | fait |
+| FAB-06 | Solveur de taux d'ouverture cible (dichotomie) ; nervure ou pas du maillage (v1.1) ; facteur ou écart du pas lié à la taille (LAY-16, v1.1) ; taux visé du labyrinthe de Turing, sans relancer la simulation (LAY-17, v1.2) ; refusé sur une plaque sans perforation (ENG-26, v1.4) | v0.7 | fait |
 
 ## Exports et fichiers (EXP)
 
@@ -139,6 +139,7 @@ Quatre canaux : **Taille**, **Espacement**, **Angle**, **Forme**. Un contrôleur
 | ENG-23 | Soleil, spirales et spirographe : amplitude (spirographe : distance du stylo) et déphasage suivis par les contrôleurs, sans écart ni mélange (ADR-0023) | v1.4 | fait |
 | ENG-24 | Préréglage **Portrait guilloché** : vagues serrées d'amplitude de base nulle qui suivent la Taille d'une image (cible 0,42 écart, contraste 1,5) ; en tête du menu des préréglages, il fait choisir une image s'il n'y en a pas (une étape d'annulation) ; CLI `engrave --portrait [image]`, MCP `fabvents_engraving` `portrait` (ADR-0023) | v1.4 | fait |
 | ENG-25 | Interface : « Suivre les contrôleurs » (boutons bascule Amplitude, Écart, Phase, Mélange ; canaux impossibles grisés avec leur raison ; rappel quand aucun contrôleur n'agit sur un canal suivi), second générateur et ses réglages d'ondulation ; l'inspecteur signale qu'un contrôleur (ou un canal) agit aussi sur la gravure ; textes FR / EN (ADR-0023) | v1.4 | fait |
+| ENG-26 | **Plaque sans perforation** (R-038) : case **Perforer** en tête de la section Disposition (champ `perforate` du projet, absent quand il est vrai) ; décochée, aucune perforation (ni germe ni trou), disposition, forme et bords gardés tels quels, grisés et ni calculés ni contrôlés (aucun message, pas même « aucune perforation »), sections Forme et Bords repliées ; recocher rend la géométrie au micron ; gravure inchangée (masque zone utile = plaque moins la marge ∩ zone perforée) ; exports SVG / DXF avec gravure, contour et trous de fixation, STEP plaque pleine ; solveur refusé (`solve.no_perforation`, note dans l'interface) ; barre d'état « 0 perforation · gravure seule » ; galerie et préréglages recochent Perforer ; CLI et MCP par le JSON du projet (guide MCP) | v1.4 | fait |
 
 ## Canevas et ergonomie (UX)
 

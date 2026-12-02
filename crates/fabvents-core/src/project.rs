@@ -15,7 +15,8 @@
 //! formes de plus, pas lié à la taille ; v1.2 : dispositions Labyrinthe de
 //! Turing, Nervures, Truchet et Le long du contour, sans changement de
 //! version ; v1.4 : couche de gravure `engraving`, absente quand elle est
-//! vide). Les versions précédentes se lisent telles quelles.
+//! vide, et `perforate`, absent quand il est vrai). Les versions
+//! précédentes se lisent telles quelles.
 
 use crate::geom::Vec2;
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,11 @@ pub struct Project {
     pub version: u32,
     pub name: String,
     pub plate: Plate,
+    /// Perforer la plaque (R-038) : faux, aucune perforation, la plaque n'a
+    /// que sa gravure ; la disposition et la forme sont gardées telles
+    /// quelles. Absent quand il est vrai.
+    #[serde(skip_serializing_if = "is_true")]
+    pub perforate: bool,
     pub layout: Layout,
     pub shape: Shape,
     pub edge: EdgeMode,
@@ -50,6 +56,7 @@ impl Default for Project {
             version: VERSION,
             name: String::new(),
             plate: Plate::default(),
+            perforate: true,
             layout: Layout::default(),
             shape: Shape::default(),
             edge: EdgeMode::Whole,

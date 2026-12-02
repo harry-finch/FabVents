@@ -1525,3 +1525,187 @@ mod modulated {
             .collect()
     }
 }
+
+// ---------------------------------------------------------------------------
+// Plaque sans perforation (R-038)
+
+mod no_perforation {
+    use super::*;
+    use crate::project::{Grid, Layout, Zone};
+
+    /// Plaque par défaut perforée à gauche (zone rectangulaire), un cadran
+    /// guilloché à droite hors des perforations, un trou de fixation.
+    fn dial_plate() -> Project {
+        let mut p = Project::default();
+        p.plate.zone = Zone::Rectangle {
+            center: Vec2::new(55.0, 75.0),
+            width: 90.0,
+            height: 130.0,
+            corner: 0.0,
+        };
+        p.features = vec![Feature {
+            id: 1,
+            shape: FeatureShape::Circle {
+                center: Vec2::new(190.0, 140.0),
+                diameter: 4.0,
+            },
+            cut: true,
+            clearance: 2.0,
+        }];
+        let mask = EngraveMask::Dial {
+            center: Vec2::new(150.0, 75.0),
+            outer: 35.0,
+            inner: 8.0,
+        };
+        let mut l = layer(1, Generator::default(), mask);
+        let preset = presets::PRESETS
+            .iter()
+            .find(|x| x.id == "hour_rosette")
+            .unwrap();
+        l.generator = preset.generator(&l, &p.plate);
+        p.engraving.layers.push(l);
+        p
+    }
+
+    fn entity_layers(dxf: &str) -> Vec<String> {
+        let lines: Vec<&str> = dxf.lines().collect();
+        let pairs: Vec<(u16, &str)> = lines
+            .chunks(2)
+            .map(|c| (c[0].trim().parse().unwrap(), c[1]))
+            .collect();
+        let start = pairs.iter().position(|p| *p == (2, "ENTITIES")).unwrap();
+        pairs[start..]
+            .windows(2)
+            .filter(|w| w[0].0 == 0 && matches!(w[0].1, "POLYLINE" | "CIRCLE" | "LWPOLYLINE"))
+            .map(|w| w[1].1.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn engraving_is_kept_and_holes_come_back_unchanged() {
+        let p = dial_plate();
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(f.issues.is_empty(), "{:?}", f.issues);
+        let holes = f.holes.len();
+        assert!(holes > 100);
+        let holes_fp = f.fingerprint();
+        let engraved_fp = fingerprint(&f.engraving.strokes);
+        assert!(f.engraving.strokes.len() > 20);
+
+        let off = Project {
+            perforate: false,
+            ..p.clone()
+        };
+        let f = pl.compute(&off);
+        assert_eq!(f.holes.len(), 0);
+        assert!(f.cuts.is_empty() && f.cut_contours.is_empty());
+        assert_eq!(f.stats, crate::pipeline::Stats::default());
+        assert_eq!(f.metrics.open_ratio, 0.0);
+        assert!(f.metrics.open_area.is_sign_positive(), "pas de −0 affiché");
+        // Aucun message : ni « aucune perforation », ni autre.
+        assert!(f.issues.is_empty(), "{:?}", f.issues);
+        // Gravure identique, au micron.
+        assert_eq!(fingerprint(&f.engraving.strokes), engraved_fp);
+
+        // Réglages de perforation hors domaine : ni contrôlés ni calculés.
+        let mut broken = off.clone();
+        broken.layout = Layout::Grid(Grid {
+            pitch_x: 0.0,
+            ..Grid::default()
+        });
+        broken.shape.size = -1.0;
+        let f = pl.compute(&broken);
+        assert!(f.issues.is_empty(), "{:?}", f.issues);
+        assert_eq!(fingerprint(&f.engraving.strokes), engraved_fp);
+
+        // Recocher : la même géométrie, même pipeline et pipeline neuf.
+        let f = pl.compute(&p);
+        assert_eq!((f.holes.len(), f.fingerprint()), (holes, holes_fp.clone()));
+        let mut fresh = Pipeline::new();
+        assert_eq!(fresh.compute(&p).fingerprint(), holes_fp);
+    }
+
+    #[test]
+    fn exports_keep_the_outline_the_mounting_holes_and_the_engraving() {
+        let p = Project {
+            perforate: false,
+            ..dial_plate()
+        };
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        let n = f.engraving.strokes.len();
+        assert!(n > 20);
+        let out = dxf::dxf(&Drawing::new(&p, &f));
+        let layers = entity_layers(&out);
+        assert_eq!(layers.iter().filter(|l| *l == "ENGRAVE").count(), n);
+        assert_eq!(layers.iter().filter(|l| *l == "CUT_OUTER").count(), 1);
+        // Seul le trou de fixation sur CUT_INNER.
+        assert_eq!(layers.iter().filter(|l| *l == "CUT_INNER").count(), 1);
+        // SVG : gravure, contour, un seul contour intérieur.
+        let s = svg::svg(&Drawing::new(&p, &f));
+        assert!(s.contains(r#"<g id="engrave""#) && s.contains(r#"<g id="cut-outer""#));
+        assert_eq!(Drawing::new(&p, &f).inner_contours().len(), 1);
+        // Gravure seule : inchangée.
+        let only = dxf::dxf_engraving(&Drawing::new(&p, &f));
+        assert!(!only.contains("CUT_"));
+        // STEP : une plaque pleine, percée du seul trou de fixation.
+        let step = crate::export::step::step_file(&p, &f, "2026-12-01T00:00:00").unwrap();
+        assert_eq!(step.matches("MANIFOLD_SOLID_BREP").count(), 1);
+        // Le projet embarqué garde le réglage.
+        let back = crate::export::project_from_svg(&s).unwrap().unwrap();
+        assert!(!back.perforate);
+    }
+
+    #[test]
+    fn the_field_is_written_only_when_perforations_are_off() {
+        let p = dial_plate();
+        assert!(!p.to_json().contains("perforate"));
+        let off = Project {
+            perforate: false,
+            ..p
+        };
+        let json = off.to_json();
+        assert!(json.contains(r#""perforate":false"#), "{json}");
+        let back = Project::from_json(&json).unwrap();
+        assert_eq!(back, off);
+    }
+
+    #[test]
+    fn the_solver_is_refused() {
+        let p = Project {
+            perforate: false,
+            ..Project::example()
+        };
+        assert_eq!(
+            crate::solve::solve_open_ratio(&p, 30.0, crate::solve::SolveParam::Size).err(),
+            Some("solve.no_perforation")
+        );
+    }
+
+    #[test]
+    fn the_zone_mask_is_unchanged() {
+        // Masque « Zone utile » : plaque moins la marge ∩ zone perforée,
+        // avec ou sans perforations (seuls les traits autour des trous
+        // changent).
+        let mut p = dial_plate();
+        p.engraving.layers[0].mask = EngraveMask::Zone;
+        p.engraving.layers[0].generator = waves(1.0, 0.0, 0.0);
+        p.perforate = false;
+        let mut pl = Pipeline::new();
+        let f = pl.compute(&p);
+        assert!(f.issues.is_empty(), "{:?}", f.issues);
+        let area = p.plate.perforable();
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for q in f.engraving.strokes.iter().flat_map(|s| &s.points) {
+            lo = lo.min(q.x);
+            hi = hi.max(q.x);
+            assert!(area.iter().any(|c| point_in_polygon(*q, c) || {
+                let n = c.len();
+                (0..n).any(|i| crate::geom::dist_point_segment(*q, c[i], c[(i + 1) % n]) < 1e-6)
+            }));
+        }
+        // Traits pleins d'un bord à l'autre de la zone (10 à 100 mm).
+        assert!((lo - 10.0).abs() < 0.01 && (hi - 100.0).abs() < 0.01, "{lo} {hi}");
+    }
+}
