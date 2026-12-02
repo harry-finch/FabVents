@@ -2,7 +2,7 @@
 id: R-051
 titre: "Truchet gravé (traits continus)"
 resume: "Nouveau générateur de gravure : labyrinthe de quarts de cercle raccordés en traits continus (boucles et méandres), avec symétrie et pilotage par image."
-statut: en-cours
+statut: a-tester
 jalon: v1.4
 cree: 2026-12-02
 maj: 2026-12-02

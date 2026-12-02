@@ -2,7 +2,7 @@
 id: R-050
 titre: "Vagues distordues (gravure)"
 resume: "Le générateur Vagues reçoit une distorsion par bruit lisse : lignes organiques, façon courbes de niveau, qui se resserrent sans jamais se croiser."
-statut: en-cours
+statut: a-tester
 jalon: v1.4
 cree: 2026-12-02
 maj: 2026-12-02

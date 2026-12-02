@@ -86,9 +86,9 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Le menu Exporter rappelle les avertissements (îlots, nervures fines) et ⌘E réexporte le dernier format.
 35. **[R-049 Aide à jour et premier lancement guidé](roadmap/items/R-049-aide-a-jour-et-premier-lancement-guide.md)** · À tester · jalon v1.5
    Aide réécrite pour les fonctions v1.1–v1.4 et trois bulles discrètes au premier lancement, rejouables depuis l'aide.
-36. **[R-050 Vagues distordues (gravure)](roadmap/items/R-050-vagues-distordues-gravure.md)** · En cours · jalon v1.4
+36. **[R-050 Vagues distordues (gravure)](roadmap/items/R-050-vagues-distordues-gravure.md)** · À tester · jalon v1.4
    Le générateur Vagues reçoit une distorsion par bruit lisse : lignes organiques, façon courbes de niveau, qui se resserrent sans jamais se croiser.
-37. **[R-051 Truchet gravé (traits continus)](roadmap/items/R-051-truchet-grave-traits-continus.md)** · En cours · jalon v1.4
+37. **[R-051 Truchet gravé (traits continus)](roadmap/items/R-051-truchet-grave-traits-continus.md)** · À tester · jalon v1.4
    Nouveau générateur de gravure : labyrinthe de quarts de cercle raccordés en traits continus (boucles et méandres), avec symétrie et pilotage par image.
 38. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
    Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
@@ -152,6 +152,10 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 - [ ] [A-056](roadmap/actions/A-056-exporter-une-plaque-avec-des-avertissements-puis.md) Exporter une plaque avec des avertissements, puis retoucher et réexporter avec ⌘E ; dire si le rappel est utile sans être gênant. (tester, R-047)
 - [ ] [A-057](roadmap/actions/A-057-poser-un-controleur-qui-agit-sur-deux-canaux-et.md) Poser un contrôleur qui agit sur deux canaux et dire si l'inspecteur est plus clair. (tester, R-048)
 - [ ] [A-058](roadmap/actions/A-058-relire-la-nouvelle-aide-et-les-trois-bulles-et.md) Relire la nouvelle aide et les trois bulles, et corriger le ton ou le contenu. (valider, R-049)
+- [ ] [A-059](roadmap/actions/A-059-composer-un-champ-de-lignes-distordues.md) Composer un champ de lignes distordues comparable à votre exemple et juger le rendu. (tester, R-050)
+- [ ] [A-060](roadmap/actions/A-060-graver-ou-tracer-une-petite-plaque-et-juger-la.md) Graver ou tracer une petite plaque et juger la finesse du résultat. (tester, R-050)
+- [ ] [A-061](roadmap/actions/A-061-composer-un-labyrinthe-de-truchet-grave.md) Composer un labyrinthe de Truchet gravé comparable à votre exemple et juger le rendu. (tester, R-051)
+- [ ] [A-062](roadmap/actions/A-062-graver-une-petite-plaque-et-verifier-que-les.md) Graver une petite plaque et vérifier que les traits sont continus. (tester, R-051)
 
 ## Livré
 
