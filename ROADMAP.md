@@ -12,7 +12,7 @@
 
 La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md) (chaque fonction y a son identifiant et son jalon).
 
-**Avancement : 7 livrés sur 45** (16 %)
+**Avancement : 7 livrés sur 47** (15 %)
 
 ## Restant à faire
 
@@ -86,11 +86,15 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Le menu Exporter rappelle les avertissements (îlots, nervures fines) et ⌘E réexporte le dernier format.
 35. **[R-049 Aide à jour et premier lancement guidé](roadmap/items/R-049-aide-a-jour-et-premier-lancement-guide.md)** · À tester · jalon v1.5
    Aide réécrite pour les fonctions v1.1–v1.4 et trois bulles discrètes au premier lancement, rejouables depuis l'aide.
-36. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
+36. **[R-050 Vagues distordues (gravure)](roadmap/items/R-050-vagues-distordues-gravure.md)** · En cours · jalon v1.4
+   Le générateur Vagues reçoit une distorsion par bruit lisse : lignes organiques, façon courbes de niveau, qui se resserrent sans jamais se croiser.
+37. **[R-051 Truchet gravé (traits continus)](roadmap/items/R-051-truchet-grave-traits-continus.md)** · En cours · jalon v1.4
+   Nouveau générateur de gravure : labyrinthe de quarts de cercle raccordés en traits continus (boucles et méandres), avec symétrie et pilotage par image.
+38. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
    Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
-37. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
+39. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
    Tests de bout en bout de l'interface, issus du découpage de R-008.
-38. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
+40. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
    Documentation utilisateur en français et en anglais, issue du découpage de R-008.
 
 ## Actions à faire
@@ -134,7 +138,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 - [ ] [A-042](roadmap/actions/A-042-faire-un-portrait-guilloche-a-partir-d-une-photo.md) Faire un portrait guilloché à partir d'une photo de votre choix et juger sa lisibilité à l'écran. (tester, R-035)
 - [ ] [A-043](roadmap/actions/A-043-graver-ce-portrait-et-juger-le-rendu-reel.md) Graver ce portrait et juger le rendu réel. (tester, R-035)
 - [ ] [A-044](roadmap/actions/A-044-composer-une-facade-d-enceinte-avec-une-rosette.md) Composer une façade d'enceinte avec une rosette de trous accordée à un cadran gravé, et juger le rendu. (tester, R-036)
-- [ ] [A-045](roadmap/actions/A-045-installer-le-build-macos-des-v1-1-a-v1-4.md) Installer le build macOS des v1.1 à v1.4 (tester)
+- [ ] [A-045](roadmap/actions/A-045-installer-le-build-macos-des-v1-1-a-v1-4.md) Installer le build macOS des v1.1 à v1.5 (tester)
 - [ ] [A-046](roadmap/actions/A-046-faire-une-plaque-seulement-gravee-cadran.md) Faire une plaque seulement gravée (cadran guilloché) et l'exporter en DXF. (tester, R-038)
 - [ ] [A-047](roadmap/actions/A-047-comparer-l-interface-avant-apres-en-theme-sombre.md) Comparer l'interface avant / après en thème sombre et juger la lisibilité et le rendu du bouton Exporter. (tester, R-039)
 - [ ] [A-048](roadmap/actions/A-048-parcourir-l-application-a-1100-px-de-large-et.md) Parcourir l'application à 1100 px de large et signaler toute troncature ou doublon restant. (valider, R-040)
