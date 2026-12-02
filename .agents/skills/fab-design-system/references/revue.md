@@ -40,6 +40,7 @@
 
 - [ ] Contrôles de 28 px, rayon 4 px, espacements par jetons.
 - [ ] Une propriété par ligne ; libellés de 100 px ; unités alignées.
+- [ ] Réglages rares repliés ; un repli non neutre montre son résumé, un repli neutre rien.
 - [ ] Aucun débordement à 1100 px de large (panneaux de 264 px) ni défilement horizontal.
 - [ ] Le travail de l'utilisateur occupe le centre.
 

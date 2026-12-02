@@ -44,7 +44,7 @@ Le kit contient : `app.css` (jetons et styles de base, dont les jetons des illus
 5. **Une seule action principale** (`btn primary`) par contexte.
 6. **Le moteur ne corrige rien en silence** : message à code stable, compté, rendu par l'interface dans la langue ; champ fautif souligné ; gravité visuelle = gravité réelle.
 7. **En direct et réversible** : pas de bouton « Calculer » ; tout est annulable, un geste = une étape ; le document et les préférences sont mémorisés.
-8. **Inspecteur contextuel et divulgation progressive** : on montre ce qui sert maintenant, le reste derrière une section, « ▸ Avancé » ou une infobulle.
+8. **Inspecteur contextuel et divulgation progressive** : on montre ce qui sert maintenant, le reste derrière une section, « ▸ Avancé » ou une infobulle ; un réglage replié non neutre montre un résumé de sa valeur (« ▸ Variations : damier, ondulation », voir [mise-en-page.md](references/mise-en-page.md#divulgation-progressive-dans-un-panneau)).
 9. **Textes** : français de référence, anglais complet et vérifié par TypeScript, typographie française, ton sobre et concret, infobulle sur chaque terme technique.
 10. **Millimètres et degrés** dans le moteur et les fichiers ; les pouces ne sont qu'un affichage.
 

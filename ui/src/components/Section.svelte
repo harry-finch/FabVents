@@ -3,8 +3,8 @@
   // (un `h2` pour les lecteurs d'écran),
   // numéro d'étape optionnel, actions à droite. L'état ouvert est mémorisé.
   // `collapsed` : section sans objet (Forme et Bords d'une plaque sans
-  // perforation) ; repliée d'office, rouvrable sans que ce soit mémorisé,
-  // puis rendue à son état mémorisé quand `collapsed` redevient faux.
+  // perforation, Gravure sans calque) ; repliée d'office, rouvrable sans
+  // que ce soit mémorisé, puis rendue à son état mémorisé quand `collapsed` redevient faux.
   import { ChevronRight } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
 

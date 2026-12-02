@@ -104,7 +104,9 @@
   }
 </script>
 
-<Section id="engraving" title={t('engrave.title')} step={6}>
+<!-- Sans calque, la section est sans objet : repliée d'office (R-043), le
+     bouton + de l'en-tête ajoute le premier calque et la rouvre. -->
+<Section id="engraving" title={t('engrave.title')} step={6} collapsed={!layers.length}>
   {#snippet actions()}
     <button class="btn quiet icon" type="button" aria-label={t('engrave.add')} use:tip={t('engrave.addHint')} onclick={() => store.addEngraveLayer()}><Plus size={14} /></button>
   {/snippet}

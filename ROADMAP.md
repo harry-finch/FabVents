@@ -72,7 +72,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Une valeur tapée hors bornes est transmise au moteur et signalée telle quelle, au lieu d'être ramenée en silence au minimum.
 28. **[R-042 Clavier et lecteur d'écran](roadmap/items/R-042-clavier-et-lecteur-d-ecran.md)** · En cours · jalon v1.5
    Une tabulation par groupe et les flèches dedans, F6 entre les zones, zone principale et titres déclarés, messages du moteur annoncés.
-29. **[R-043 Panneau Motif plus court (divulgation progressive)](roadmap/items/R-043-panneau-motif-plus-court-divulgation-progressive.md)** · Spécifiée · jalon v1.5
+29. **[R-043 Panneau Motif plus court (divulgation progressive)](roadmap/items/R-043-panneau-motif-plus-court-divulgation-progressive.md)** · En cours · jalon v1.5
    Variations, forme cible, mode de pas et export STEP repliés avec un résumé quand ils sont actifs : le panneau tient en moins de 1 100 px.
 30. **[R-044 Onglets et sections sans collision](roadmap/items/R-044-onglets-et-sections-sans-collision.md)** · Spécifiée · jalon v1.5
    Onglets du canevas renommés (Fixations, Morphing), stables d'une disposition à l'autre, et liés aux sections du panneau (Gravure).

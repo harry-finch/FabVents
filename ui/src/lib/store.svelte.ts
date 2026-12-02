@@ -387,11 +387,14 @@ class Store {
   get tabs(): Tab[] {
     if (!this.project) return ['size', 'angle'];
     const l = this.p.layout;
-    // Canal Forme : avec une forme cible (pas pour une forme posée par la
-    // disposition), pour le congé du maillage ou l'orientation des tuiles
-    // de Truchet. Canal Angle : sans effet
-    // sur les cellules du maillage.
-    const morph = l.mode === 'mesh' || l.mode === 'truchet' || (!!this.p.shape.morph && !shapesHoles(l));
+    // Canal Forme : pour une forme de perforation (pas pour une forme posée
+    // par la disposition), même sans forme cible encore choisie (le panneau
+    // y renvoie pour poser un premier contrôleur, puis montre les cibles ;
+    // R-043) — sauf l'anneau à ponts, qui ne se déforme pas ; pour le congé
+    // du maillage ou l'orientation des tuiles de Truchet. Canal Angle : sans
+    // effet sur les cellules du maillage.
+    const shape = this.p.shape;
+    const morph = l.mode === 'mesh' || l.mode === 'truchet' || (!shapesHoles(l) && (!!shape.morph || shape.kind.type !== 'bridged_ring'));
     const out: Tab[] = CHANNELS.filter(
       (c) => (c !== 'spacing' || baseSpacing(l) != null) && (c !== 'morph' || morph) && (c !== 'angle' || followsAngle(l)),
     );

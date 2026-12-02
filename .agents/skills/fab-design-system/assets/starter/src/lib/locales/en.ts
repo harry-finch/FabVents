@@ -18,6 +18,7 @@ const en: Shape<typeof fr> = {
     close: 'Close',
     cancel: 'Cancel',
     apply: 'Apply',
+    summarySep: ': ',
   },
   file: {
     menu: 'File',

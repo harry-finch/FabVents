@@ -16,6 +16,7 @@ const fr = {
     close: 'Fermer',
     cancel: 'Annuler',
     apply: 'Appliquer',
+    summarySep: '\u00a0: ',
   },
   file: {
     menu: 'Fichier',

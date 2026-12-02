@@ -78,7 +78,7 @@ Variante de la barre d'application (vue, unités, langue, thème) : rail de 28 p
 
 ## `Section`, `Disclosure`
 
-Voir [mise-en-page.md](mise-en-page.md). Numéro d'étape : cercle de 16 px, chiffre `--fs-xs` (10,5 px, le minimum de la famille) 600. `Disclosure` : bouton 24 px, chevron 13 px, texte `--fs-sm` muted (survol primary), corps en colonne gap 8 px ; fermé par défaut, état mémorisé.
+Voir [mise-en-page.md](mise-en-page.md). Numéro d'étape : cercle de 16 px, chiffre `--fs-xs` (10,5 px, le minimum de la famille) 600. `Disclosure` : bouton 24 px, chevron 13 px, texte `--fs-sm` muted (survol primary), corps en colonne gap 8 px ; fermé par défaut (`open` pour l'inverse), état mémorisé ; `summary` : résumé d'une valeur non neutre montré replié après le libellé (« : damier, ondulation », `--text-secondary`, ellipse) ; `force` : ouvert d'office tant que la valeur n'est pas neutre ; `hint` : infobulle. Règle : [mise-en-page.md](mise-en-page.md#divulgation-progressive-dans-un-panneau).
 
 ## `Popover` — menus et sélecteurs
 

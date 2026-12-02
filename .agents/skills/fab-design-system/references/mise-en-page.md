@@ -65,6 +65,19 @@ Grille CSS de la fenêtre : `grid-template-rows: auto 1fr auto; height: 100vh`. 
 - **Sélecteur à trois options ou plus** : ne pas le mettre dans un `Field` (la colonne de 100 px le comprime). Écrire un sous-libellé (`--fs-sm`, secondary) puis le `Segmented` sur toute la largeur du panneau.
 - Un groupe de réglages secondaires se range sous `Disclosure` (« ▸ Avancé », « ▸ Centre de la zone »).
 
+## Divulgation progressive dans un panneau
+
+Un panneau montre d'abord ce qui sert à chaque motif ; le reste se replie, sans disparaître (FabVents R-043 : le panneau Motif est passé de 1 600 à moins de 1 100 px sur le projet d'exemple).
+
+- **Un réglage replié non neutre montre un résumé** de sa valeur à côté de son libellé, en `--text-secondary` après un deux-points (« ▸ Variations : damier, ondulation », « ▸ Export STEP : dépouille 2°, 2 × 1 dalles ») ; tronqué par une ellipse s'il est long. Un réglage neutre (aucune, libre, 0, toute la plaque) replié ne montre rien : l'absence de résumé dit « rien de particulier ici ».
+- Résumé court, en minuscules, les morceaux séparés par une virgule, dans l'ordre du repli ; il nomme ce qui est actif, pas toutes les valeurs.
+- Un réglage dont la valeur change le sens des champs voisins (pas lié : les champs deviennent un facteur ou un écart) **s'ouvre d'office** quand il n'est pas neutre (`force`) ; on peut le refermer, son résumé reste.
+- L'état de chaque repli est mémorisé par poste (`<app>.disclosure.<id>`), comme les sections ; fermé par défaut.
+- Une grille de choix qui ne sert qu'après une autre action (forme cible d'un canal encore sans contrôleur) laisse la place à **une ligne qui mène à cette action** (« Morphing — Onglet Forme ») ; elle reparaît dès que l'action est faite ou qu'une valeur est choisie.
+- Une section sans objet (rien à régler : plaque sans perforation, gravure sans calque) est repliée d'office (`collapsed`), titre atténué ; son action d'ajout reste dans l'en-tête.
+- Une case qui active toute une section peut se placer dans l'en-tête de la section (actions à droite) : elle reste visible section repliée.
+- Les logiques de résumé et de visibilité vont dans un module pur testé (FabVents : `ui/src/lib/disclosure.ts`) ; un test vérifie qu'aucun champ n'a disparu en repliant.
+
 ## Espace de travail
 
 - Toujours centré sur le travail : cadrage automatique tant que l'utilisateur n'a ni zoomé ni déplacé la vue ; `F` recadre.

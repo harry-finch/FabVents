@@ -2,7 +2,7 @@
 id: R-043
 titre: "Panneau Motif plus court (divulgation progressive)"
 resume: "Variations, forme cible, mode de pas et export STEP repliés avec un résumé quand ils sont actifs : le panneau tient en moins de 1 100 px."
-statut: specifiee
+statut: en-cours
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02
@@ -41,3 +41,8 @@ Raccourcir le panneau Motif, qui fait aujourd'hui 1 557 px de contenu pour 834 p
 ## Vérifications de l'utilisateur
 
 - Refaire quelques motifs habituels et dire si un réglage manque à portée de main.
+
+## Notes de développement
+
+- Pour passer sous 1 100 px (1 076 px mesurés, contre 1 599 avant), quatre ajouts à la spécification : « ▸ Zone perforée » replié avec résumé, section Gravure repliée tant qu'elle n'a pas de calque, case « Perforer » dans l'en-tête de la section Disposition (R-038 la plaçait en tête de section), « Importer un contour… » affiché seulement avec le contour Libre.
+- L'onglet Forme du canevas est désormais proposé pour toutes les dispositions qui posent des formes, pour que le bouton « Onglet Forme » puisse l'ouvrir.
