@@ -42,4 +42,4 @@
 
 ## À suivre
 
-Actions en attente dans FabBoard : vérifications de la v1.1 (R-015 à R-020, R-029 à R-031), de la v1.2 (R-021 à R-024), de la v1.3 (R-025 à R-028, R-032), de la v1.4 (R-033 à R-036, R-038), de la v1.5 (R-039 à R-049), de la v1.0 (R-008) et de la v0.7. Reste à décider : numéro de version et publication des v1.1 à v1.4 ; idée R-037 (rubans découpés le long des courbes guillochées), voir [ROADMAP.md](ROADMAP.md).
+Actions en attente dans FabBoard : vérifications de la v1.1 (R-015 à R-020, R-029 à R-031), de la v1.2 (R-021 à R-024), de la v1.3 (R-025 à R-028, R-032), de la v1.4 (R-033 à R-036, R-038), de la v1.5 (R-039 à R-049), de la v1.0 (R-008) et de la v0.7. Reste à décider : numéro de version et publication des v1.1 à v1.5 ; idée R-037 (rubans découpés le long des courbes guillochées), voir [ROADMAP.md](ROADMAP.md).
