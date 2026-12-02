@@ -1,20 +1,26 @@
 {
   "version": 1,
   "skills": {
+    "chef-orchestre": {
+      "fingerprint": "sha256:14fb62ea297df162b7f8a46619344ed3969bdded88a446a161855f9106c9afbb"
+    },
     "fab-design-system": {
-      "fingerprint": "sha256:7697891ed079c50913b1f33c18f0b4490c10fdfd9b61b0a9ae0d83a892292157"
+      "fingerprint": "sha256:0a10155ebd24e93f112296153cf54d7b372003f3e3fd9eeb03fcc6501af3b94d"
     },
     "fab-illustration-system": {
       "fingerprint": "sha256:6e48a3e4385688ad64e3a88f3de008e005e6956d31b61d24a29b561123fae31c"
     },
     "fab-roadmap": {
-      "fingerprint": "sha256:5871c41453c7655348176c5dc65081950987664420c4bf01b06e86d907e69e26"
+      "fingerprint": "sha256:c286b24766708c912cecb93768808a5714b60b4b9d9d24edb6b66da7c8537b28"
     },
     "professional-workshop-ui": {
       "fingerprint": "sha256:16a5b53ac65a22806432de60d53ffe4cc2afdc225ce8a0f9f98a593d22348638"
     },
     "project-documentation": {
-      "fingerprint": "sha256:a94c5f45d801835f13723fece14c3394615640258076a42a99dc585710c8310b"
+      "fingerprint": "sha256:f697334142e535c6c51e14cb0ada139e5be7429b6e8001afab1b3d0e0b1e0197"
+    },
+    "ux-modern-expert": {
+      "fingerprint": "sha256:2d9e5a80b8fbd662f16f49d1f9a1c493047bdfa7c98b0635103b535ab79fe32c"
     }
   }
 }

@@ -16,6 +16,7 @@ Elle n'est jamais utilisée pour un bouton, une sélection, un état ou un graph
 | FabSpeed | `#EE46FC` magenta | `#C03FC4` | Pivot et deux anneaux d'arcs interrompus (rotation) | `FabSpeed/branding/fabspeed-logo.svg` (logo V2, 25/10/2026) |
 | FabVents | `#B5D93A` chartreuse | `#6F8C12` | Perforations hexagonales dont la taille croît vers le centre | `FabVents/ui/public/fabvents-logo.svg` |
 | FabWeave | `#58B5F5` bleu FabCAM | `#438ABA` (3:1 sur `#e6e6e6`) | Deux cercles ondulés entrelacés, 3 ondes, dessus-dessous alternés | `FabWeave/branding/fabweave-logo.svg` |
+| FabOMX | `#2D22BF` indigo | `#22198f` | Buse, jet d'eau qui frappe la tôle et jaillit en langues et en gouttes | `FabOMX/branding/fabomx-logo.svg` (variante A « Gerbe », 18/11/2026). Contraste sur la tuile ≈ 1,4:1, sous la règle (3:1) : teinte gardée par choix de l'utilisateur |
 | FabCAM | `#58B5F5` (logo) | — | — | `FabCAM/logo/FabCAM_A_optical_precision/A0_baseline_app-icon.svg` |
 | KiPartManager | `#E8B954` (logo) | — | — | `KiPartManager/src/kipartmanager/ui/branding/source/app_icon.svg` |
 
