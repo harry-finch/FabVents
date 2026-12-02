@@ -109,7 +109,7 @@ pub fn curves(
             None => Ok(Vec::new()),
         };
     };
-    let mut clipper = clip::Clipper::new(&base);
+    let mut clipper = clip::Clipper::new(&super::stroke_region(layer, &base));
     let mut out = Vec::new();
     for line in &raw {
         for piece in clipper.clip(line) {

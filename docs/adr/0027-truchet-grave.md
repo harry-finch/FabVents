@@ -27,3 +27,4 @@ R-051 veut graver des labyrinthes de Truchet en traits continus. La disposition 
 - Le Truchet suit seulement le canal Forme ; les autres canaux cochés donnent `engraving.follow_ignored`.
 - Une source guillochée de Chemin (R-036) peut techniquement prendre un Truchet (ses courbes sont des polylignes) ; ce cas n'est pas spécifié (idée à part).
 - `engraving.too_dense` (champ `side`) si le réseau dépasse le plafond de points.
+- Bord fermé (tuiles entières, extrémités du bord refermées) et réseau ajusté au masque : ADR-0028 (R-052).

@@ -204,7 +204,16 @@ pub fn generate_with(
         Generator::Spirals(p) => spirals(p, frame, m, &mut s)?,
         Generator::Spirograph(p) => spirograph(p, frame, m, &mut s)?,
         Generator::Hobnail(h) => return hobnail(h, frame),
-        Generator::Truchet(t) => return super::truchet::generate(t, frame, tol, m),
+        // Sans la région du masque (`generate_lines` la passe) : sa boîte.
+        Generator::Truchet(t) => {
+            let region = [vec![
+                frame.min,
+                Vec2::new(frame.max.x, frame.min.y),
+                frame.max,
+                Vec2::new(frame.min.x, frame.max.y),
+            ]];
+            return super::truchet::generate(t, frame, &region, tol, m);
+        }
     }
     Ok(s.out)
 }

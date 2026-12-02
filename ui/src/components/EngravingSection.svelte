@@ -21,7 +21,7 @@
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
   import { roving } from '../lib/roving';
-  import { CHANNELS, ENGRAVING_DEFAULT, generatorFollows, type Channel, type EngraveLayer, type MaskType } from '../lib/types';
+  import { CHANNELS, ENGRAVING_DEFAULT, generatorFollows, type Channel, type EngraveLayer, type GeneratorFlag, type MaskType } from '../lib/types';
 
   const layers = $derived(store.engraveLayers);
   const layer = $derived(store.engraveLayer);
@@ -50,9 +50,11 @@
 
   /** Nombre de lignes du calque de vagues sur son masque (R-050). */
   const lineCount = $derived(layer ? store.frame?.report.engraving?.lines?.[String(layer.id)] : undefined);
+  // Truchet ajusté au masque (R-052) : côté réel et nombre de tuiles.
+  const tileFit = $derived(layer ? store.frame?.report.engraving?.tiles?.[String(layer.id)] : undefined);
 
   /** Option du générateur (absente quand elle est fausse, comme dans le fichier). */
-  function setFlag(field: 'golden' | 'counter', on: boolean) {
+  function setFlag(field: GeneratorFlag, on: boolean) {
     if (!layer) return;
     store.editEngraveLayer(layer.id, (l) => {
       const g = l.generator as unknown as Record<string, unknown>;
@@ -159,7 +161,7 @@
     {/if}
 
     {@const g = layer.generator}
-    <GeneratorFields {g} {f} set={setGen} flag={setFlag} lines={lineCount} />
+    <GeneratorFields {g} {f} set={setGen} flag={setFlag} lines={lineCount} tiles={tileFit} />
 
     <p class="sub" use:tip={t('engrave.followHint')}>{t('engrave.follow')}</p>
     <div class="follow" role="group" aria-label={t('engrave.follow')}>

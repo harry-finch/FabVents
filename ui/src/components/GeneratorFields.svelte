@@ -10,22 +10,27 @@
   import { Dices } from '@lucide/svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
-  import { DISTORTION_DEFAULT, type Distortion, type EngraveGenerator, type SpiralsKind, type TruchetSymmetry, type TruchetTile } from '../lib/types';
+  import { store } from '../lib/store.svelte';
+  import { fmtLen } from '../lib/format';
+  import { DISTORTION_DEFAULT, type Distortion, type EngraveGenerator, type GeneratorFlag, type SpiralsKind, type TileFit, type TruchetSymmetry, type TruchetTile } from '../lib/types';
 
   // `lines` : nombre de lignes des vagues sur le masque (R-050), donné par
-  // le moteur ; absent pour une source de Chemin.
+  // le moteur ; `tiles` : réseau d'un Truchet ajusté au masque (R-052) ;
+  // absents pour une source de Chemin.
   let {
     g,
     f,
     set,
     flag,
     lines,
+    tiles,
   }: {
     g: EngraveGenerator;
     f: (name: string) => string | undefined;
     set: (field: string, v: unknown) => void;
-    flag: (field: 'golden' | 'counter', on: boolean) => void;
+    flag: (field: GeneratorFlag, on: boolean) => void;
     lines?: number;
+    tiles?: TileFit;
   } = $props();
 
   /** Intensité de la distorsion (R-050) : 0 la retire (vagues régulières,
@@ -178,7 +183,21 @@
     ]}
     onchange={(v: TruchetTile) => set('tile', v)}
   />
-  <NumField label={t('engrave.truchet.side')} hint={t('engrave.truchet.sideHint')} field={f('side')} min={0} value={g.side} onchange={(v) => set('side', v)} />
+  <label class="check" use:tip={t(g.tile === 'diagonals' ? 'engrave.truchet.closedEdgeDiagonalsHint' : 'engrave.truchet.closedEdgeHint')}>
+    <input type="checkbox" checked={!!g.closed_edge} onchange={(e) => flag('closed_edge', (e.currentTarget as HTMLInputElement).checked)} />
+    {t('engrave.truchet.closedEdge')}
+  </label>
+  <NumField label={t('engrave.truchet.side')} hint={t(g.fit_mask ? 'engrave.truchet.sideFitHint' : 'engrave.truchet.sideHint')} field={f('side')} min={0} value={g.side} onchange={(v) => set('side', v)} />
+  <label class="check" use:tip={t('engrave.truchet.fitMaskHint')}>
+    <input type="checkbox" checked={!!g.fit_mask} onchange={(e) => flag('fit_mask', (e.currentTarget as HTMLInputElement).checked)} />
+    {t('engrave.truchet.fitMask')}
+  </label>
+  {#if g.fit_mask && tiles}
+    <Field label={t('engrave.truchet.realSide')} hint={t('engrave.truchet.realSideHint')}>
+      <span class="val tabular">{fmtLen(tiles.side, store.units)}</span>
+      <span class="muted tabular">{tiles.columns} × {tiles.rows}</span>
+    </Field>
+  {/if}
   <NumField label={t('engrave.truchet.proportion')} hint={t('engrave.truchet.proportionHint')} kind="percent" decimals={0} step={5} field={f('proportion')} min={0} max={1} value={g.proportion} onchange={(v) => set('proportion', v)} />
   <Field label={t('engrave.seed')} hint={t('engrave.truchet.seedHint')}>
     <span class="val tabular">{g.seed}</span>
@@ -198,14 +217,20 @@
   />
   <NumField label={t('engrave.truchet.angle')} hint={t('engrave.truchet.angleHint')} field={f('angle')} kind="angle" value={g.angle} onchange={(v) => set('angle', v)} />
   <Disclosure id="engrave.truchet" label={t('engrave.truchet.offset')}>
-    <NumField label={t('engrave.truchet.offsetX')} hint={t('engrave.truchet.offsetHint')} field={f('offset_x')} value={g.offset_x} onchange={(v) => set('offset_x', v)} />
-    <NumField label={t('engrave.truchet.offsetY')} hint={t('engrave.truchet.offsetHint')} field={f('offset_y')} value={g.offset_y} onchange={(v) => set('offset_y', v)} />
+    {@const offHint = t(g.fit_mask ? 'engrave.truchet.offsetFitHint' : 'engrave.truchet.offsetHint')}
+    <NumField label={t('engrave.truchet.offsetX')} hint={offHint} field={f('offset_x')} disabled={!!g.fit_mask} value={g.offset_x} onchange={(v) => set('offset_x', v)} />
+    <NumField label={t('engrave.truchet.offsetY')} hint={offHint} field={f('offset_y')} disabled={!!g.fit_mask} value={g.offset_y} onchange={(v) => set('offset_y', v)} />
   </Disclosure>
 {/if}
 
 <style>
   .val {
     color: var(--text-primary);
+  }
+
+  .muted {
+    margin-left: auto;
+    color: var(--text-secondary);
   }
 
   .grow-right {

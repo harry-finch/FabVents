@@ -464,6 +464,77 @@ pub fn line_count(layer: &EngraveLayer, plate: &Plate) -> Option<usize> {
     Some((k1 - k0 + 1.0).min(1e9) as usize)
 }
 
+/// Région qui découpe les traits d'un calque (avant les obstacles) : la
+/// région `base` de son masque ; pour un Truchet à bord fermé (R-052), dont
+/// les traits restent dans le masque par construction (et peuvent toucher
+/// son bord), la boîte du masque élargie d'une tuile : le masque ne coupe
+/// plus rien, seuls les obstacles coupent.
+pub fn stroke_region(layer: &EngraveLayer, base: &[Vec<Vec2>]) -> Vec<Vec<Vec2>> {
+    match &layer.generator {
+        Generator::Truchet(t) if t.closed_edge => {
+            let mut pts = base.iter().flatten();
+            let Some(first) = pts.next() else {
+                return Vec::new();
+            };
+            let (mut lo, mut hi) = (*first, *first);
+            for p in pts {
+                lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
+                hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
+            }
+            let m = if t.side.is_finite() {
+                t.side.abs().max(1.0)
+            } else {
+                1.0
+            };
+            let (lo, hi) = (lo - Vec2::new(m, m), hi + Vec2::new(m, m));
+            vec![vec![lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)]]
+        }
+        _ => base.to_vec(),
+    }
+}
+
+/// Réseau d'un Truchet ajusté au masque (R-052) : côté réel des tuiles
+/// (mm) et nombre de tuiles entières (colonnes, rangées) sur la boîte du
+/// masque, dans le repère du réseau.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct TileFit {
+    pub side: f64,
+    pub columns: usize,
+    pub rows: usize,
+}
+
+/// Réseau ajusté d'un calque Truchet qui s'ajuste au masque ; `None` :
+/// autre générateur, ajustement non demandé, réglages invalides ou masque
+/// vide.
+pub fn truchet_fit(layer: &EngraveLayer, plate: &Plate) -> Option<TileFit> {
+    let Generator::Truchet(t) = &layer.generator else {
+        return None;
+    };
+    if !(t.fit_mask && t.side.is_finite() && t.side > 0.0 && t.angle.is_finite()) {
+        return None;
+    }
+    let base = region::mask(&layer.mask, plate);
+    let frame = generate::GenFrame::of(&base, &layer.mask, layer.center)?;
+    let l = truchet::Lattice::fitted(t, &frame, &base)?;
+    let (columns, rows) = l.fit?;
+    Some(TileFit {
+        side: l.side(),
+        columns,
+        rows,
+    })
+}
+
+/// Rayon des arcs d'un calque Truchet à arcs (mm) : la moitié du côté, réel
+/// s'il est ajusté au masque ; `None` : autre générateur ou diagonales.
+pub fn truchet_radius(layer: &EngraveLayer, plate: &Plate) -> Option<f64> {
+    match &layer.generator {
+        Generator::Truchet(t) if t.tile == crate::project::TruchetTile::Arcs => {
+            Some(truchet_fit(layer, plate).map_or(t.side, |f| f.side) / 2.0)
+        }
+        _ => None,
+    }
+}
+
 /// Avertissement : deux traits voisins du calque (qui ne se croisent pas)
 /// sont à `distance` l'un de l'autre, moins que l'épaisseur d'outil.
 pub fn too_close(layer: &EngraveLayer, distance: f64) -> Issue {
@@ -556,9 +627,15 @@ pub fn generate_lines(
         }
         c => c,
     };
-    let generated = match &controls {
-        None => generate::generate(&layer.generator, &frame, tolerance),
-        Some(c) => {
+    let generated = match (&controls, &layer.generator) {
+        // Truchet (R-051, R-052) : sur la région même du masque (tuiles
+        // entières du bord fermé, ajustement au masque).
+        (None, Generator::Truchet(t)) => {
+            truchet::generate(t, &frame, base, tolerance, &generate::Unmodulated)
+        }
+        (Some(c), Generator::Truchet(t)) => truchet::generate(t, &frame, base, tolerance, c),
+        (None, _) => generate::generate(&layer.generator, &frame, tolerance),
+        (Some(c), _) => {
             let d = modulate::base_spacing(&layer.generator);
             let low = c.spacing_min(d);
             if c.spacing.is_some() && !(low.is_finite() && low > 0.0) {
@@ -625,7 +702,7 @@ pub fn layer_strokes(
     let Some(raw) = generate_lines(layer, &base, tolerance, field, &mut out.issues) else {
         return out;
     };
-    let allowed = region::subtract(&base, avoid);
+    let allowed = region::subtract(&stroke_region(layer, &base), avoid);
     let mut clipper = clip::Clipper::new(&allowed);
     let mut simple = Vec::with_capacity(raw.len());
     for (k, line) in raw.iter().enumerate() {

@@ -22,7 +22,7 @@
   import { t, type Key } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
   import { roving } from '../lib/roving';
-  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type TruchetTile, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type FlowLayout, type Vec2, type GridPattern, type MeshCell, type PathSourceType, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type GeneratorFlag, type TuringPreset, type TruchetTile, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type FlowLayout, type Vec2, type GridPattern, type MeshCell, type PathSourceType, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
   import { peeked, type Peek } from '../lib/pickers';
 
   const p = $derived(store.p);
@@ -214,7 +214,7 @@
     }, field);
   }
   /** Option du générateur (absente quand elle est fausse, comme dans le fichier). */
-  function setSourceFlag(field: 'golden' | 'counter', on: boolean) {
+  function setSourceFlag(field: GeneratorFlag, on: boolean) {
     store.editPathSource((s) => {
       const g = s.generator as unknown as Record<string, unknown>;
       if (on) g[field] = true;

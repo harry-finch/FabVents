@@ -124,6 +124,18 @@ fn line_counts(project: &Project) -> serde_json::Value {
     serde_json::Value::Object(m)
 }
 
+/// Réseau de chaque calque Truchet ajusté au masque (R-052) :
+/// `{"<id du calque>": {"side": mm, "columns": n, "rows": m}}`.
+fn tile_fits(project: &Project) -> serde_json::Value {
+    let mut m = serde_json::Map::new();
+    for l in &project.engraving.layers {
+        if let Some(f) = fabvents_core::engrave::truchet_fit(l, &project.plate) {
+            m.insert(l.id.to_string(), json!(f));
+        }
+    }
+    serde_json::Value::Object(m)
+}
+
 fn read(project_json: &str) -> Result<Project, JsError> {
     Project::from_json(project_json).map_err(|e| JsError::new(e.code()))
 }
@@ -215,6 +227,7 @@ impl Engine {
                 "fingerprint": fabvents_core::engrave::fingerprint(&frame.engraving.strokes),
                 "recomputed": self.pipeline.engraved_run,
                 "lines": line_counts(&project),
+                "tiles": tile_fits(&project),
             },
             "stages": self.pipeline.last_runs,
         })

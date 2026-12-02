@@ -774,6 +774,23 @@ export interface EngraveTruchet {
   seed: number;
   /** Absente : aucune. */
   symmetry?: TruchetSymmetry;
+  /** Bord fermé (R-052) : tuiles entières seulement, extrémités du bord
+   *  refermées deux par deux. Absent : réseau coupé par le masque. */
+  closed_edge?: boolean;
+  /** Ajuster au masque (R-052) : réseau centré, côté adapté pour un nombre
+   *  entier de tuiles (côté réel : `report.engraving.tiles`). */
+  fit_mask?: boolean;
+}
+
+/** Options booléennes d'un générateur (absentes quand elles sont fausses). */
+export type GeneratorFlag = 'golden' | 'counter' | 'closed_edge' | 'fit_mask';
+
+/** Réseau d'un Truchet ajusté au masque (R-052), donné par le moteur. */
+export interface TileFit {
+  /** Côté réel des tuiles (mm). */
+  side: number;
+  columns: number;
+  rows: number;
 }
 
 /** Rosette : r = R₀ + k·d + A_k·sin(nθ + kα) + A₂_k·sin(m(nθ + kα)). */
@@ -1013,8 +1030,9 @@ export interface Report {
   sliders?: ScriptSlider[];
   /** Gravure : mesures et empreinte des traits. */
   /** `lines` : nombre de lignes de chaque calque de vagues sur son masque,
-   *  par identifiant de calque (R-050). */
-  engraving?: { metrics: EngraveMetrics; fingerprint: string; recomputed: boolean; lines?: Record<string, number> };
+   *  par identifiant de calque (R-050) ; `tiles` : réseau de chaque calque
+   *  Truchet ajusté au masque (R-052). */
+  engraving?: { metrics: EngraveMetrics; fingerprint: string; recomputed: boolean; lines?: Record<string, number>; tiles?: Record<string, TileFit> };
 }
 
 /** Géométrie calculée par le moteur, prête à dessiner. */

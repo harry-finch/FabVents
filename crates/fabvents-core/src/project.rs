@@ -2397,6 +2397,19 @@ pub struct EngraveTruchet {
     /// Symétrie du tirage : les axes passent par l'origine du réseau.
     #[serde(skip_serializing_if = "is_default")]
     pub symmetry: TruchetSymmetry,
+    /// Bord fermé (R-052, ADR-0028) : seules les tuiles entières qui
+    /// tiennent dans le masque avec une réserve d'une demi-tuile sont
+    /// gardées, et les extrémités du bord sont refermées deux par deux :
+    /// toutes les courbes à arcs sont des boucles fermées. Absent : réseau
+    /// coupé par le masque (R-051).
+    #[serde(skip_serializing_if = "is_false")]
+    pub closed_edge: bool,
+    /// Ajuster au masque (R-052) : réseau centré sur la boîte du masque
+    /// (dans son repère tourné), côté adapté pour un nombre entier de
+    /// tuiles ; le décalage est alors sans effet. Côté réel :
+    /// `engrave::truchet_fit`.
+    #[serde(skip_serializing_if = "is_false")]
+    pub fit_mask: bool,
 }
 
 impl Default for EngraveTruchet {
@@ -2410,6 +2423,8 @@ impl Default for EngraveTruchet {
             proportion: 0.5,
             seed: 1,
             symmetry: TruchetSymmetry::None,
+            closed_edge: false,
+            fit_mask: false,
         }
     }
 }

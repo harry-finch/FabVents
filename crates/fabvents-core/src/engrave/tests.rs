@@ -935,6 +935,11 @@ fn frozen_cases() -> Vec<(String, Project)> {
     for preset in &presets::PRESETS {
         let mut p = plate_with(Generator::default(), dial_40());
         p.engraving.layers[0].generator = preset.generator(&p.engraving.layers[0], &p.plate);
+        // Truchet : bord fermé retiré (R-052) ; sans lui, les traits de R-051
+        // au micron (un calque d'avant n'a pas le champ).
+        if let Generator::Truchet(t) = &mut p.engraving.layers[0].generator {
+            t.closed_edge = false;
+        }
         // Contrôleur de l'exemple : il ne doit rien changer à la gravure.
         p.controllers = Project::example().controllers;
         out.push((preset.id.to_string(), p));
@@ -2234,5 +2239,419 @@ mod distorted_and_truchet {
         let fw = compute(&w);
         let dw = Drawing::new(&w, &fw);
         assert!(dw.stroke_arcs(&fw.engraving.strokes[0]).is_none());
+    }
+
+    // --- Truchet gravé : bord fermé (R-052)
+
+    fn closed(side: f64, seed: u64, symmetry: TruchetSymmetry) -> EngraveTruchet {
+        EngraveTruchet {
+            side,
+            seed,
+            symmetry,
+            closed_edge: true,
+            ..EngraveTruchet::default()
+        }
+    }
+
+    /// Distance d'un point au masque (0 dedans).
+    fn outside(base: &[Vec<Vec2>], inside: &clip::Clipper, p: Vec2) -> f64 {
+        if inside.contains(p) {
+            return 0.0;
+        }
+        base.iter()
+            .flat_map(|c| (0..c.len()).map(move |i| (c[i], c[(i + 1) % c.len()])))
+            .map(|(a, b)| crate::geom::dist_point_segment(p, a, b))
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Tous les traits fermés, et dans le masque (à 1 µm près).
+    fn assert_closed_in_mask(p: &Project, what: &str) -> usize {
+        let f = compute(p);
+        assert!(errors_of(&f.issues).is_empty(), "{what} {:?}", f.issues);
+        let strokes = &f.engraving.strokes;
+        assert!(!strokes.is_empty(), "{what}");
+        let open = strokes.iter().filter(|s| !s.closed).count();
+        assert_eq!(open, 0, "{what} : {open} traits ouverts");
+        let base = region::mask(&p.engraving.layers[0].mask, &p.plate);
+        let inside = clip::Clipper::new(&base);
+        for s in strokes {
+            for q in &s.points {
+                let d = outside(&base, &inside, *q);
+                assert!(d <= 1e-6, "{what} : {q:?} à {d} mm hors du masque");
+            }
+        }
+        strokes.len()
+    }
+
+    #[test]
+    fn closed_edge_closes_every_curve_on_a_rectangle() {
+        let syms = [
+            TruchetSymmetry::None,
+            TruchetSymmetry::Horizontal,
+            TruchetSymmetry::Vertical,
+            TruchetSymmetry::Both,
+        ];
+        std::thread::scope(|scope| {
+            for sym in syms {
+                scope.spawn(move || {
+                    for seed in 1..=20 {
+                        let mut t = closed(5.0, seed, sym);
+                        t.angle = if seed % 5 == 0 { 30.0 } else { 0.0 };
+                        let p = bare(90.0, 70.0, Generator::Truchet(t));
+                        assert_closed_in_mask(&p, &format!("{sym:?} {seed}"));
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn closed_edge_on_a_dial_and_a_drawn_curve_stays_in_the_mask() {
+        let masks = [
+            EngraveMask::Dial {
+                center: Vec2::new(60.0, 45.0),
+                outer: 38.0,
+                inner: 0.0,
+            },
+            EngraveMask::Dial {
+                center: Vec2::new(60.0, 45.0),
+                outer: 40.0,
+                inner: 12.0,
+            },
+            EngraveMask::Curve(crate::project::Curve {
+                points: vec![
+                    Vec2::new(10.0, 10.0),
+                    Vec2::new(110.0, 15.0),
+                    Vec2::new(70.0, 45.0),
+                    Vec2::new(105.0, 80.0),
+                    Vec2::new(15.0, 75.0),
+                    Vec2::new(45.0, 45.0),
+                ],
+                closed: true,
+                fillets: Vec::new(),
+            }),
+        ];
+        for (k, mask) in masks.into_iter().enumerate() {
+            for seed in 1..=6 {
+                let mut t = closed(4.0, seed, TruchetSymmetry::None);
+                t.angle = 15.0 * seed as f64;
+                t.fit_mask = seed % 2 == 0;
+                let mut p = bare(120.0, 90.0, Generator::Truchet(t));
+                p.engraving.layers[0].mask = mask.clone();
+                assert_closed_in_mask(&p, &format!("masque {k}, graine {seed}"));
+            }
+        }
+    }
+
+    #[test]
+    fn closing_arcs_join_the_tile_arcs_and_export_as_exact_arcs() {
+        let p = bare(
+            60.0,
+            45.0,
+            Generator::Truchet(closed(6.0, 2, TruchetSymmetry::None)),
+        );
+        let f = compute(&p);
+        // Continuité : aucun saut plus long qu'une corde d'arc (les
+        // fermetures partent des nœuds mêmes des arcs de tuiles).
+        let h = 3.0;
+        for s in &f.engraving.strokes {
+            assert!(s.closed);
+            let n = s.points.len();
+            for k in 0..n {
+                let (a, b) = (s.points[k], s.points[(k + 1) % n]);
+                assert!(a.distance(b) <= h * 1.6, "saut de {}", a.distance(b));
+            }
+        }
+        // Chaque point (tuiles et fermetures) est sur un cercle de 3 mm
+        // autour d'un sommet du réseau (origine au centre de la zone).
+        let base = region::mask(&EngraveMask::Zone, &p.plate);
+        let frame = generate::GenFrame::of(&base, &EngraveMask::Zone, None).unwrap();
+        let o = frame.center;
+        for q in f.engraving.strokes.iter().flat_map(|s| &s.points) {
+            let d = *q - o;
+            let near = (0..4)
+                .map(|k| {
+                    let c = Vec2::new(
+                        ((d.x / 6.0).floor() + (k % 2) as f64) * 6.0,
+                        ((d.y / 6.0).floor() + (k / 2) as f64) * 6.0,
+                    );
+                    (d.distance(c) - h).abs()
+                })
+                .fold(f64::INFINITY, f64::min);
+            assert!(near < 1e-6, "{near}");
+        }
+        // Les raccords : chaque milieu de côté traversé l'est par un seul
+        // trait, à 0,001 mm près (extrémités communes).
+        let d = Drawing::new(&p, &f);
+        let mut straight = 0;
+        let mut arcs = 0;
+        for s in &f.engraving.strokes {
+            for v in d.stroke_arcs(s).unwrap() {
+                if v.bulge == 0.0 {
+                    straight += 1;
+                } else {
+                    arcs += 1;
+                    assert!(v.bulge.abs() <= 0.47, "{}", v.bulge);
+                }
+            }
+        }
+        // Fermetures comprises, des arcs exacts (DXF : bulge).
+        assert!(
+            arcs > 50 && straight * 50 < arcs,
+            "{arcs} arcs, {straight} segments"
+        );
+        let out = dxf::dxf(&d);
+        let ents = &out[out.find("ENTITIES").unwrap()..];
+        assert!(ents.matches("\n 42\n").count() >= arcs);
+        let svg = svg::svg(&d);
+        assert!(svg.contains("A3 3 0 0 "));
+    }
+
+    #[test]
+    fn closing_points_meet_the_tile_arcs_to_the_micron() {
+        // Bord fermé et réseau coupé (R-051) partagent les nœuds des tuiles
+        // gardées : chaque nœud d'un trait fermé au bord du réseau gardé
+        // est un point du trait, et deux traits ne se touchent jamais.
+        let p = bare(
+            50.0,
+            40.0,
+            Generator::Truchet(closed(5.0, 4, TruchetSymmetry::None)),
+        );
+        let f = compute(&p);
+        assert_eq!(crossings_of(&f.engraving.strokes), vec![]);
+        let pts: Vec<Vec2> = f
+            .engraving
+            .strokes
+            .iter()
+            .flat_map(|s| s.points.clone())
+            .collect();
+        // Milieux de côtés du réseau (origine au centre de la zone) : chacun
+        // atteint par un trait l'est à 0,001 mm près, et une seule fois.
+        let base = region::mask(&EngraveMask::Zone, &p.plate);
+        let frame = generate::GenFrame::of(&base, &EngraveMask::Zone, None).unwrap();
+        let o = frame.center;
+        let mut seen = 0;
+        for i in -6..6 {
+            for j in -6..6 {
+                for m in [
+                    Vec2::new((i as f64 + 0.5) * 5.0, j as f64 * 5.0),
+                    Vec2::new(i as f64 * 5.0, (j as f64 + 0.5) * 5.0),
+                ] {
+                    let q = o + m;
+                    let hits = pts.iter().filter(|p| p.distance(q) <= 0.001).count();
+                    assert!(hits <= 1, "{q:?}");
+                    seen += hits;
+                }
+            }
+        }
+        // (la simplification retire une partie des nœuds)
+        assert!(seen > 10, "{seen}");
+    }
+
+    #[test]
+    fn fit_to_mask_uses_whole_tiles_and_reports_the_side_used() {
+        // Zone de 88 × 68 mm (plaque 100 × 80, marge 6) ; consigne 6 mm :
+        // 88 / 6 − 1 ≈ 13,7 → 14 tuiles, côté 88 / 15.
+        let mut t = closed(6.0, 3, TruchetSymmetry::None);
+        t.fit_mask = true;
+        let p = bare(100.0, 80.0, Generator::Truchet(t));
+        let fit = truchet_fit(&p.engraving.layers[0], &p.plate).unwrap();
+        let s = 88.0 / 15.0;
+        assert_eq!((fit.columns, fit.rows), (14, 10));
+        assert!((fit.side - s).abs() < 1e-9, "{}", fit.side);
+        let f = compute(&p);
+        // Côté réel = celui des arcs (export) et des traits : chaque point
+        // à s / 2 d'un sommet du réseau centré.
+        let d = Drawing::new(&p, &f);
+        assert!((d.truchet_radii[0].unwrap() - s / 2.0).abs() < 1e-12);
+        let (mut lo, mut hi) = (Vec2::new(1e9, 1e9), Vec2::new(-1e9, -1e9));
+        for q in f.engraving.strokes.iter().flat_map(|s| &s.points) {
+            lo = Vec2::new(lo.x.min(q.x), lo.y.min(q.y));
+            hi = Vec2::new(hi.x.max(q.x), hi.y.max(q.y));
+            let dq = *q - Vec2::new(50.0, 40.0);
+            let near = (0..4)
+                .map(|k| {
+                    let c = Vec2::new(
+                        ((dq.x / s).floor() + (k % 2) as f64) * s,
+                        ((dq.y / s).floor() + (k / 2) as f64) * s,
+                    );
+                    (dq.distance(c) - s / 2.0).abs()
+                })
+                .fold(f64::INFINITY, f64::min);
+            assert!(near < 1e-6, "{near}");
+        }
+        // 14 tuiles entières et une demi-tuile de chaque côté : toute la
+        // largeur ; en hauteur, 10 tuiles centrées.
+        assert!(
+            (lo.x - 6.0).abs() < 1e-6 && (hi.x - 94.0).abs() < 1e-6,
+            "{lo:?} {hi:?}"
+        );
+        assert!((hi.y - lo.y - 11.0 * s).abs() < 1e-6, "{lo:?} {hi:?}");
+        assert!(((lo.y + hi.y) / 2.0 - 40.0).abs() < 1e-6);
+        // Sans ajustement : rien à signaler.
+        let mut q = p.clone();
+        if let Generator::Truchet(t) = &mut q.engraving.layers[0].generator {
+            t.fit_mask = false;
+        }
+        assert!(truchet_fit(&q.engraving.layers[0], &q.plate).is_none());
+        // Miroir gauche-droite : nombre pair de colonnes (88 / 6,5 − 1 ≈
+        // 12,5 → 12), motif symétrique autour de x = 50.
+        let mut t = closed(6.5, 3, TruchetSymmetry::Vertical);
+        t.fit_mask = true;
+        let p = bare(100.0, 80.0, Generator::Truchet(t));
+        let fit = truchet_fit(&p.engraving.layers[0], &p.plate).unwrap();
+        assert_eq!(fit.columns, 12);
+        let f = compute(&p);
+        let key = |q: Vec2| ((q.x * 1e3).round() as i64, (q.y * 1e3).round() as i64);
+        let pts: Vec<Vec2> = f
+            .engraving
+            .strokes
+            .iter()
+            .flat_map(|s| s.points.clone())
+            .collect();
+        let set: std::collections::HashSet<(i64, i64)> = pts.iter().map(|q| key(*q)).collect();
+        let missing = pts
+            .iter()
+            .filter(|q| {
+                let m = key(Vec2::new(100.0 - q.x, q.y));
+                !(-1..=1).any(|dx| (-1..=1).any(|dy| set.contains(&(m.0 + dx, m.1 + dy))))
+            })
+            .count();
+        assert!(missing < pts.len() / 2, "{missing} / {}", pts.len());
+    }
+
+    #[test]
+    fn closed_edge_is_written_only_when_set_and_old_layers_keep_their_strokes() {
+        // Calque d'avant R-052 : ni bord fermé, ni ajustement ; traits de
+        // R-051 (les empreintes des préréglages sans bord fermé sont figées
+        // dans `unmodulated_engraving_is_unchanged_since_r034`).
+        let p = bare(60.0, 40.0, truchet(6.0, 0.5, 2));
+        let json = p.to_json();
+        assert!(!json.contains("closed_edge") && !json.contains("fit_mask"));
+        let back = Project::from_json(&json).unwrap();
+        let Generator::Truchet(t) = &back.engraving.layers[0].generator else {
+            unreachable!()
+        };
+        assert!(!t.closed_edge && !t.fit_mask);
+        assert!(compute(&p).engraving.strokes.iter().any(|s| !s.closed));
+        // Écrit quand il est coché ; un nouveau calque Truchet (préréglage
+        // de départ) l'a.
+        let mut t = closed(6.0, 2, TruchetSymmetry::None);
+        t.fit_mask = true;
+        let q = bare(60.0, 40.0, Generator::Truchet(t));
+        let json = q.to_json();
+        assert!(json.contains("\"closed_edge\": true") || json.contains("\"closed_edge\":true"));
+        assert!(json.contains("fit_mask"));
+        assert_eq!(Project::from_json(&json).unwrap(), q);
+        let layer = &q.engraving.layers[0];
+        for g in [
+            presets::for_kind("truchet", layer, &q.plate).unwrap(),
+            presets::find("mirror_truchet")
+                .unwrap()
+                .generator(layer, &q.plate),
+        ] {
+            let Generator::Truchet(t) = g else {
+                unreachable!()
+            };
+            assert!(t.closed_edge);
+        }
+    }
+
+    #[test]
+    fn closed_edge_strokes_are_frozen_and_follow_the_morphing_channel() {
+        // Même graine → même géométrie (empreintes figées, à comparer en
+        // WebAssembly : `fabvents info`).
+        let frozen: Vec<(Project, &str)> = vec![
+            (
+                bare(
+                    90.0,
+                    70.0,
+                    Generator::Truchet(closed(5.0, 7, TruchetSymmetry::Both)),
+                ),
+                "dde49744aa10596f",
+            ),
+            (
+                {
+                    let mut t = closed(4.0, 3, TruchetSymmetry::None);
+                    t.fit_mask = true;
+                    t.tile = TruchetTile::Diagonals;
+                    bare(90.0, 70.0, Generator::Truchet(t))
+                },
+                "52156eb5e70ae6fb",
+            ),
+        ];
+        for (p, fp) in &frozen {
+            assert_eq!(fingerprint(&compute(p).engraving.strokes), *fp);
+        }
+        // Canal Morphing suivi (image en deux tons) : toujours fermé.
+        let mut p = bare(
+            60.0,
+            40.0,
+            Generator::Truchet(closed(5.0, 9, TruchetSymmetry::None)),
+        );
+        p.plate.margin = 2.0;
+        p.engraving.layers[0].follow = Follow {
+            morph: true,
+            ..Follow::default()
+        };
+        p.controllers = vec![Controller {
+            morph: Some(Influence::new(1.0, 1.0)),
+            ..Controller::new(
+                1,
+                Geometry::Image {
+                    at: Vec2::ZERO,
+                    width: 60.0,
+                    height: 40.0,
+                    raster: Raster {
+                        width: 2,
+                        height: 1,
+                        luma: crate::raster::base64_encode(&[0, 255]),
+                    },
+                },
+            )
+        }];
+        assert_closed_in_mask(&p, "morphing");
+        let mut q = p.clone();
+        q.controllers.clear();
+        q.engraving.layers[0].follow = Follow::default();
+        assert_ne!(
+            fingerprint(&compute(&p).engraving.strokes),
+            fingerprint(&compute(&q).engraving.strokes)
+        );
+    }
+
+    #[test]
+    fn closed_edge_still_stops_around_perforations() {
+        // Plaque perforée : le bord du masque ne coupe rien, les
+        // perforations (et leur garde) si.
+        let mut p = plate_with(
+            Generator::Truchet(closed(8.0, 1, TruchetSymmetry::None)),
+            EngraveMask::Zone,
+        );
+        p.engraving.layers[0].guard = 0.5;
+        let f = compute(&p);
+        assert!(f.engraving.strokes.iter().any(|s| !s.closed));
+        assert!(!f.has_errors());
+        // Diagonales à bord fermé : dans le masque.
+        let mut t = closed(6.0, 2, TruchetSymmetry::None);
+        t.tile = TruchetTile::Diagonals;
+        let q = bare(80.0, 60.0, Generator::Truchet(t.clone()));
+        let fq = compute(&q);
+        let base = region::mask(&EngraveMask::Zone, &q.plate);
+        let inside = clip::Clipper::new(&base);
+        for pt in fq.engraving.strokes.iter().flat_map(|s| &s.points) {
+            assert!(outside(&base, &inside, *pt) <= 1e-6);
+        }
+        // Moins d'extrémités libres que le réseau coupé.
+        t.closed_edge = false;
+        let r = bare(80.0, 60.0, Generator::Truchet(t));
+        let ends =
+            |f: &crate::pipeline::Frame| f.engraving.strokes.iter().filter(|s| !s.closed).count();
+        assert!(
+            ends(&fq) < ends(&compute(&r)),
+            "{} {}",
+            ends(&fq),
+            ends(&compute(&r))
+        );
     }
 }

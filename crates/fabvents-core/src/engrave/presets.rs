@@ -206,7 +206,7 @@ fn distorted(
     })
 }
 
-/// Truchet gravé (R-051) : côté en unités d'écart.
+/// Truchet gravé (R-051) : côté en unités d'écart ; bord fermé (R-052).
 fn truchet(f: &Fit, side: f64, proportion: f64, seed: u64, symmetry: TruchetSymmetry) -> Generator {
     Generator::Truchet(EngraveTruchet {
         tile: TruchetTile::Arcs,
@@ -217,6 +217,8 @@ fn truchet(f: &Fit, side: f64, proportion: f64, seed: u64, symmetry: TruchetSymm
         proportion,
         seed,
         symmetry,
+        closed_edge: true,
+        fit_mask: false,
     })
 }
 
@@ -569,6 +571,8 @@ pub fn random_fit(seed: u64, f: &Fit) -> Generator {
             proportion: round2(q.range(0.2, 0.8)),
             seed: q.next_u64() % 100_000,
             symmetry,
+            closed_edge: true,
+            fit_mask: false,
         });
     }
     let kind = int(&mut r, 0, GENERATORS.len() as u32 - 2) as usize;

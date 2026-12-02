@@ -93,6 +93,9 @@ pub struct Drawing<'a> {
     pub cut_contours: &'a [CutContour],
     /// Traits gravés, dans l'ordre de gravure (vide : aucune gravure).
     pub engraving: &'a [Stroke],
+    /// Rayon des arcs de chaque calque Truchet à arcs (R-051 ; côté réel
+    /// d'un réseau ajusté au masque, R-052), rangé comme les calques.
+    pub truchet_radii: Vec<Option<f64>>,
 }
 
 impl<'a> Drawing<'a> {
@@ -103,6 +106,12 @@ impl<'a> Drawing<'a> {
             complex: frame.complex,
             cut_contours: frame.cut_contours,
             engraving: &frame.engraving.strokes,
+            truchet_radii: project
+                .engraving
+                .layers
+                .iter()
+                .map(|l| crate::engrave::truchet_radius(l, &project.plate))
+                .collect(),
         }
     }
 
@@ -124,20 +133,13 @@ impl<'a> Drawing<'a> {
     /// Sommets d'un trait dont les arcs sont exacts (*bulge*), pour un
     /// calque Truchet à arcs (R-051) ; `None` : polyligne droite.
     pub fn stroke_arcs(&self, s: &Stroke) -> Option<Vec<crate::contour::Vertex>> {
-        let l = self.project.engraving.layers.get(s.layer)?;
-        match &l.generator {
-            crate::project::Generator::Truchet(t)
-                if t.tile == crate::project::TruchetTile::Arcs =>
-            {
-                Some(crate::engrave::truchet::arcs(
-                    &s.points,
-                    s.closed,
-                    crate::engrave::truchet::arc_radius(t),
-                    self.project.engraving.tolerance,
-                ))
-            }
-            _ => None,
-        }
+        let radius = (*self.truchet_radii.get(s.layer)?)?;
+        Some(crate::engrave::truchet::arcs(
+            &s.points,
+            s.closed,
+            radius,
+            self.project.engraving.tolerance,
+        ))
     }
 }
 
