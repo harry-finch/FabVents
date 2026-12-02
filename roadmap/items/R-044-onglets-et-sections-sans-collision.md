@@ -2,7 +2,7 @@
 id: R-044
 titre: "Onglets et sections sans collision"
 resume: "Onglets du canevas renommés (Fixations, Morphing), stables d'une disposition à l'autre, et liés aux sections du panneau (Gravure)."
-statut: en-cours
+statut: a-tester
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02

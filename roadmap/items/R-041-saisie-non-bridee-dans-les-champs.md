@@ -2,7 +2,7 @@
 id: R-041
 titre: "Saisie non bridée dans les champs"
 resume: "Une valeur tapée hors bornes est transmise au moteur et signalée telle quelle, au lieu d'être ramenée en silence au minimum."
-statut: en-cours
+statut: a-tester
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02

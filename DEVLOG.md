@@ -207,3 +207,21 @@ Feuille de route étendue de R-015 à R-037 après l'examen de HoleSnap, MuralDX
 **Défauts corrigés pendant la vérification.** Bouton Préréglages et nom du générateur tronqués à 1100 px (tirage en icône, sélecteur en pleine largeur) ; « -0,0 % » affiché sans perforation.
 
 **Limites.** Gravure absente du STEP ; DXF lourds pour les gravures denses ; conversion en tracés très chargée en nœuds ; portrait à juger à l'œil et à la gravure.
+
+## 2026-12-02 — v1.5 : ergonomie
+
+Audit UX complet (skill `ux-modern-expert`) : 31 captures, passe d'accessibilité dans la page, calcul des contrastes des jetons ; 17 améliorations regroupées en 11 éléments (R-039 à R-049), spécifiées, validées et développées en 7 lots.
+
+**Choix.**
+- Contrastes : `--text-muted` #8c8c8c et bouton principal `--accent-strong` #2b74c9 en sombre ; `--border-control` à 3:1 ; ratios vérifiés par un test qui lit `app.css`. Les valeurs sont reportées dans la skill fab-design-system, kit de démarrage compris.
+- Saisie : la valeur tapée part au moteur (« −20 mm n'est pas accepté ») ; les gestes (flèches, libellé) gardent les bornes ; un plantage sur une plaque de largeur négative est corrigé ; les curseurs de script hors bornes sont signalés au lieu d'être bridés.
+- Clavier : `use:roving` (un arrêt par groupe, option spatiale pour les grilles), zones F6, lien d'évitement, `main` et `h2`, régions `aria-live` polie et assertive.
+- Divulgation : `Disclosure` avec résumé non neutre et mémoire par poste. Quatre ajouts à la spécification pour passer sous 1 100 px : zone perforée repliée, Gravure repliée sans calque, Perforer dans l'en-tête de la Disposition, import de contour avec Libre seulement.
+- Onglets : Fixations et Morphing, 7 onglets toujours visibles à la même place (atténués avec la raison), pastille au lieu du compteur ; Gravure ouvre la section ⑥. Conséquence : Image, Bruit et Règle passent dans « … » à 1440 px.
+- Inspecteur : zone haute qui défile, Mesures, Gravure et Messages fixées en bas ; canaux actifs seulement et « Agir aussi sur » ; `Controller.name` facultatif, ignoré par les clés de cache.
+- Sélecteurs illustrés : module `thumbs` (vignettes de disposition et de générateur), cartes groupées, navigation spatiale (ADR-0025).
+- Export : ligne de contrôle (îlots, puis dépouille, puis nervures), ⌘E, « Projet FabVents » retiré du menu Exporter ; aide en 8 étapes, bulles de premier lancement non modales.
+
+**Vérification.** 422 tests Rust, 100 tests TypeScript ; vérifications dans la page par le pilote Chromium sans fenêtre de Playwright (le Chrome du poste ne démarre plus en mode sans fenêtre depuis sa mise à jour) : contrastes, cibles ≥ 24 px, hauteur du panneau, tabulations, onglets, rappel avant export, bulles.
+
+**Non fait.** VoiceOver, application de bureau (lien de l'aide dans la vue web Tauri, ⌘E qui écrit dans le dernier dossier).

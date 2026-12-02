@@ -2,7 +2,7 @@
 id: R-045
 titre: "Mesures toujours visibles"
 resume: "Mesures fixées en bas de l'inspecteur, taux d'ouverture et nervure dans la barre d'état, mesures adaptées à la disposition."
-statut: en-cours
+statut: a-tester
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02

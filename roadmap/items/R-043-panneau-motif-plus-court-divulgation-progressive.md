@@ -2,7 +2,7 @@
 id: R-043
 titre: "Panneau Motif plus court (divulgation progressive)"
 resume: "Variations, forme cible, mode de pas et export STEP repliés avec un résumé quand ils sont actifs : le panneau tient en moins de 1 100 px."
-statut: en-cours
+statut: a-tester
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02

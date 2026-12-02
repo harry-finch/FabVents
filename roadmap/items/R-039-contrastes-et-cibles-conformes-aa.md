@@ -2,7 +2,7 @@
 id: R-039
 titre: "Contrastes et cibles conformes (AA)"
 resume: "Texte atténué et bouton principal au contraste AA en thème sombre, bords de champs visibles, cibles d'au moins 24 px, jetons documentés dans le design system."
-statut: en-cours
+statut: a-tester
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02

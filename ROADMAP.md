@@ -64,27 +64,27 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    La disposition Chemin prend pour source un générateur guilloché, lié ou non à un calque de gravure, pour des rosettes ou des spirographes de trous.
 24. **[R-038 Plaque sans perforation (gravure seule)](roadmap/items/R-038-plaque-sans-perforation-gravure-seule.md)** · À tester · jalon v1.4
    Une case Perforer dans la section Disposition : décochée, la plaque n'a plus de perforation et garde sa gravure, ses réglages de motif étant conservés.
-25. **[R-039 Contrastes et cibles conformes (AA)](roadmap/items/R-039-contrastes-et-cibles-conformes-aa.md)** · En cours · jalon v1.5
+25. **[R-039 Contrastes et cibles conformes (AA)](roadmap/items/R-039-contrastes-et-cibles-conformes-aa.md)** · À tester · jalon v1.5
    Texte atténué et bouton principal au contraste AA en thème sombre, bords de champs visibles, cibles d'au moins 24 px, jetons documentés dans le design system.
-26. **[R-040 Retouches d'interface relevées par l'audit](roadmap/items/R-040-retouches-d-interface-relevees-par-l-audit.md)** · En cours · jalon v1.5
+26. **[R-040 Retouches d'interface relevées par l'audit](roadmap/items/R-040-retouches-d-interface-relevees-par-l-audit.md)** · À tester · jalon v1.5
    Sélecteurs à 4 options en 2 × 2, doublons de texte retirés, aides exactes, bascules de gravure en cases à cocher, garde-fous et pied de l'atelier de formes.
-27. **[R-041 Saisie non bridée dans les champs](roadmap/items/R-041-saisie-non-bridee-dans-les-champs.md)** · En cours · jalon v1.5
+27. **[R-041 Saisie non bridée dans les champs](roadmap/items/R-041-saisie-non-bridee-dans-les-champs.md)** · À tester · jalon v1.5
    Une valeur tapée hors bornes est transmise au moteur et signalée telle quelle, au lieu d'être ramenée en silence au minimum.
-28. **[R-042 Clavier et lecteur d'écran](roadmap/items/R-042-clavier-et-lecteur-d-ecran.md)** · En cours · jalon v1.5
+28. **[R-042 Clavier et lecteur d'écran](roadmap/items/R-042-clavier-et-lecteur-d-ecran.md)** · À tester · jalon v1.5
    Une tabulation par groupe et les flèches dedans, F6 entre les zones, zone principale et titres déclarés, messages du moteur annoncés.
-29. **[R-043 Panneau Motif plus court (divulgation progressive)](roadmap/items/R-043-panneau-motif-plus-court-divulgation-progressive.md)** · En cours · jalon v1.5
+29. **[R-043 Panneau Motif plus court (divulgation progressive)](roadmap/items/R-043-panneau-motif-plus-court-divulgation-progressive.md)** · À tester · jalon v1.5
    Variations, forme cible, mode de pas et export STEP repliés avec un résumé quand ils sont actifs : le panneau tient en moins de 1 100 px.
-30. **[R-044 Onglets et sections sans collision](roadmap/items/R-044-onglets-et-sections-sans-collision.md)** · En cours · jalon v1.5
+30. **[R-044 Onglets et sections sans collision](roadmap/items/R-044-onglets-et-sections-sans-collision.md)** · À tester · jalon v1.5
    Onglets du canevas renommés (Fixations, Morphing), stables d'une disposition à l'autre, et liés aux sections du panneau (Gravure).
-31. **[R-045 Mesures toujours visibles](roadmap/items/R-045-mesures-toujours-visibles.md)** · En cours · jalon v1.5
+31. **[R-045 Mesures toujours visibles](roadmap/items/R-045-mesures-toujours-visibles.md)** · À tester · jalon v1.5
    Mesures fixées en bas de l'inspecteur, taux d'ouverture et nervure dans la barre d'état, mesures adaptées à la disposition.
-32. **[R-048 Inspecteur de contrôleur épuré](roadmap/items/R-048-inspecteur-de-controleur-epure.md)** · En cours · jalon v1.5
+32. **[R-048 Inspecteur de contrôleur épuré](roadmap/items/R-048-inspecteur-de-controleur-epure.md)** · À tester · jalon v1.5
    Seuls les canaux actifs sont dépliés, une ligne « Agir aussi sur » ajoute un canal, et les contrôleurs peuvent être renommés.
-33. **[R-046 Sélecteurs illustrés et groupés](roadmap/items/R-046-selecteurs-illustres-et-groupes.md)** · En cours · jalon v1.5
+33. **[R-046 Sélecteurs illustrés et groupés](roadmap/items/R-046-selecteurs-illustres-et-groupes.md)** · À tester · jalon v1.5
    Dispositions et générateurs groupés par famille avec vignettes du moteur ; nom de la forme choisie affiché sous la grille.
-34. **[R-047 Contrôle avant export et réexport rapide](roadmap/items/R-047-controle-avant-export-et-reexport-rapide.md)** · En cours · jalon v1.5
+34. **[R-047 Contrôle avant export et réexport rapide](roadmap/items/R-047-controle-avant-export-et-reexport-rapide.md)** · À tester · jalon v1.5
    Le menu Exporter rappelle les avertissements (îlots, nervures fines) et ⌘E réexporte le dernier format.
-35. **[R-049 Aide à jour et premier lancement guidé](roadmap/items/R-049-aide-a-jour-et-premier-lancement-guide.md)** · En cours · jalon v1.5
+35. **[R-049 Aide à jour et premier lancement guidé](roadmap/items/R-049-aide-a-jour-et-premier-lancement-guide.md)** · À tester · jalon v1.5
    Aide réécrite pour les fonctions v1.1–v1.4 et trois bulles discrètes au premier lancement, rejouables depuis l'aide.
 36. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
    Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
@@ -136,6 +136,18 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 - [ ] [A-044](roadmap/actions/A-044-composer-une-facade-d-enceinte-avec-une-rosette.md) Composer une façade d'enceinte avec une rosette de trous accordée à un cadran gravé, et juger le rendu. (tester, R-036)
 - [ ] [A-045](roadmap/actions/A-045-installer-le-build-macos-des-v1-1-a-v1-4.md) Installer le build macOS des v1.1 à v1.4 (tester)
 - [ ] [A-046](roadmap/actions/A-046-faire-une-plaque-seulement-gravee-cadran.md) Faire une plaque seulement gravée (cadran guilloché) et l'exporter en DXF. (tester, R-038)
+- [ ] [A-047](roadmap/actions/A-047-comparer-l-interface-avant-apres-en-theme-sombre.md) Comparer l'interface avant / après en thème sombre et juger la lisibilité et le rendu du bouton Exporter. (tester, R-039)
+- [ ] [A-048](roadmap/actions/A-048-parcourir-l-application-a-1100-px-de-large-et.md) Parcourir l'application à 1100 px de large et signaler toute troncature ou doublon restant. (valider, R-040)
+- [ ] [A-049](roadmap/actions/A-049-taper-une-valeur-negative-ou-nulle-dans-quelques.md) Taper une valeur négative ou nulle dans quelques champs et juger le message. (tester, R-041)
+- [ ] [A-050](roadmap/actions/A-050-regler-une-plaque-complete-sans-souris-forme.md) Régler une plaque complète sans souris (forme, disposition, un contrôleur, export) et dire ce qui bloque. (tester, R-042)
+- [ ] [A-051](roadmap/actions/A-051-si-possible-parcourir-l-application-avec.md) Si possible, parcourir l'application avec VoiceOver (⌘F5) quelques minutes. (tester, R-042)
+- [ ] [A-052](roadmap/actions/A-052-refaire-quelques-motifs-habituels-et-dire-si-un.md) Refaire quelques motifs habituels et dire si un réglage manque à portée de main. (tester, R-043)
+- [ ] [A-053](roadmap/actions/A-053-ajouter-un-trou-de-fixation-et-un-calque-de.md) Ajouter un trou de fixation et un calque de gravure en partant de zéro, et dire si le chemin est évident. (tester, R-044)
+- [ ] [A-054](roadmap/actions/A-054-regler-un-controleur-avec-beaucoup-d-options-et.md) Régler un contrôleur avec beaucoup d'options et vérifier que le taux reste lisible pendant le réglage. (tester, R-045)
+- [ ] [A-055](roadmap/actions/A-055-choisir-une-disposition-et-une-forme-que-vous.md) Choisir une disposition et une forme que vous connaissez mal, et dire si les vignettes et les noms aident. (tester, R-046)
+- [ ] [A-056](roadmap/actions/A-056-exporter-une-plaque-avec-des-avertissements-puis.md) Exporter une plaque avec des avertissements, puis retoucher et réexporter avec ⌘E ; dire si le rappel est utile sans être gênant. (tester, R-047)
+- [ ] [A-057](roadmap/actions/A-057-poser-un-controleur-qui-agit-sur-deux-canaux-et.md) Poser un contrôleur qui agit sur deux canaux et dire si l'inspecteur est plus clair. (tester, R-048)
+- [ ] [A-058](roadmap/actions/A-058-relire-la-nouvelle-aide-et-les-trois-bulles-et.md) Relire la nouvelle aide et les trois bulles, et corriger le ton ou le contenu. (valider, R-049)
 
 ## Livré
 
