@@ -1,6 +1,6 @@
 # État du projet
 
-**Jalon** : **v1.1 — contrôleurs et réseaux**, **v1.2 — générateurs organiques**, **v1.3 — raffinements et galerie** et **v1.4 — gravure et guilloché** développées (30/11 et 01/12/2026), et **v1.5 — ergonomie** (02/12/2026, issue de l'audit UX), à tester (actions dans FabBoard ; numéro de version de l'application encore 1.0.0), voir [ROADMAP.md](ROADMAP.md). v1.0 (publication, R-008) : release `v1.0.0` en brouillon sur GitHub, installeurs à vérifier. v0.1 à v0.6 validées, v0.7 livrée pour essai.
+**Jalon** : **v1.1 — contrôleurs et réseaux**, **v1.2 — générateurs organiques**, **v1.3 — raffinements et galerie** et **v1.4 — gravure et guilloché** développées (30/11 et 01/12/2026), et **v1.5 — ergonomie** (02/12/2026, issue de l'audit UX), à tester (actions dans FabBoard) ; publiées en **version 1.1.0** (tag `v1.1.0`, release GitHub), voir [ROADMAP.md](ROADMAP.md). v1.0 (publication, R-008) : release `v1.0.0` publiée sur GitHub, installeurs à vérifier. v0.1 à v0.6 validées, v0.7 livrée pour essai.
 
 | Élément | État |
 | --- | --- |
@@ -42,4 +42,4 @@
 
 ## À suivre
 
-Actions en attente dans FabBoard : vérifications de la v1.1 (R-015 à R-020, R-029 à R-031), de la v1.2 (R-021 à R-024), de la v1.3 (R-025 à R-028, R-032), de la v1.4 (R-033 à R-036, R-038, R-050 à R-052), de la v1.5 (R-039 à R-049), de la v1.0 (R-008) et de la v0.7. Reste à décider : numéro de version et publication des v1.1 à v1.5 ; idée R-037 (rubans découpés le long des courbes guillochées), voir [ROADMAP.md](ROADMAP.md).
+Actions en attente dans FabBoard : vérifications de la v1.1 (R-015 à R-020, R-029 à R-031), de la v1.2 (R-021 à R-024), de la v1.3 (R-025 à R-028, R-032), de la v1.4 (R-033 à R-036, R-038, R-050 à R-052), de la v1.5 (R-039 à R-049), de la v1.0 (R-008) et de la v0.7. Release `v1.1.0` : installeurs Windows et Linux construits par le workflow, `.dmg` macOS construit en local et joint à la main ; idée R-037 (rubans découpés le long des courbes guillochées), voir [ROADMAP.md](ROADMAP.md).
