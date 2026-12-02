@@ -72,22 +72,22 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Une valeur tapée hors bornes est transmise au moteur et signalée telle quelle, au lieu d'être ramenée en silence au minimum.
 28. **[R-042 Clavier et lecteur d'écran](roadmap/items/R-042-clavier-et-lecteur-d-ecran.md)** · En cours · jalon v1.5
    Une tabulation par groupe et les flèches dedans, F6 entre les zones, zone principale et titres déclarés, messages du moteur annoncés.
-29. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
-   Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
-30. **[R-043 Panneau Motif plus court (divulgation progressive)](roadmap/items/R-043-panneau-motif-plus-court-divulgation-progressive.md)** · Spécifiée · jalon v1.5
+29. **[R-043 Panneau Motif plus court (divulgation progressive)](roadmap/items/R-043-panneau-motif-plus-court-divulgation-progressive.md)** · Spécifiée · jalon v1.5
    Variations, forme cible, mode de pas et export STEP repliés avec un résumé quand ils sont actifs : le panneau tient en moins de 1 100 px.
-31. **[R-044 Onglets et sections sans collision](roadmap/items/R-044-onglets-et-sections-sans-collision.md)** · Spécifiée · jalon v1.5
+30. **[R-044 Onglets et sections sans collision](roadmap/items/R-044-onglets-et-sections-sans-collision.md)** · Spécifiée · jalon v1.5
    Onglets du canevas renommés (Fixations, Morphing), stables d'une disposition à l'autre, et liés aux sections du panneau (Gravure).
-32. **[R-045 Mesures toujours visibles](roadmap/items/R-045-mesures-toujours-visibles.md)** · Spécifiée · jalon v1.5
+31. **[R-045 Mesures toujours visibles](roadmap/items/R-045-mesures-toujours-visibles.md)** · Spécifiée · jalon v1.5
    Mesures fixées en bas de l'inspecteur, taux d'ouverture et nervure dans la barre d'état, mesures adaptées à la disposition.
-33. **[R-046 Sélecteurs illustrés et groupés](roadmap/items/R-046-selecteurs-illustres-et-groupes.md)** · Spécifiée · jalon v1.5
+32. **[R-046 Sélecteurs illustrés et groupés](roadmap/items/R-046-selecteurs-illustres-et-groupes.md)** · Spécifiée · jalon v1.5
    Dispositions et générateurs groupés par famille avec vignettes du moteur ; nom de la forme choisie affiché sous la grille.
-34. **[R-047 Contrôle avant export et réexport rapide](roadmap/items/R-047-controle-avant-export-et-reexport-rapide.md)** · Spécifiée · jalon v1.5
+33. **[R-047 Contrôle avant export et réexport rapide](roadmap/items/R-047-controle-avant-export-et-reexport-rapide.md)** · Spécifiée · jalon v1.5
    Le menu Exporter rappelle les avertissements (îlots, nervures fines) et ⌘E réexporte le dernier format.
-35. **[R-048 Inspecteur de contrôleur épuré](roadmap/items/R-048-inspecteur-de-controleur-epure.md)** · Spécifiée · jalon v1.5
+34. **[R-048 Inspecteur de contrôleur épuré](roadmap/items/R-048-inspecteur-de-controleur-epure.md)** · Spécifiée · jalon v1.5
    Seuls les canaux actifs sont dépliés, une ligne « Agir aussi sur » ajoute un canal, et les contrôleurs peuvent être renommés.
-36. **[R-049 Aide à jour et premier lancement guidé](roadmap/items/R-049-aide-a-jour-et-premier-lancement-guide.md)** · Spécifiée · jalon v1.5
+35. **[R-049 Aide à jour et premier lancement guidé](roadmap/items/R-049-aide-a-jour-et-premier-lancement-guide.md)** · Spécifiée · jalon v1.5
    Aide réécrite pour les fonctions v1.1–v1.4 et trois bulles discrètes au premier lancement, rejouables depuis l'aide.
+36. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
+   Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
 37. **[R-014 v1.0 — Tests de bout en bout de l'interface](roadmap/items/R-014-v1-0-tests-de-bout-en-bout-de-l-interface.md)** · Idée · jalon v1.0
    Tests de bout en bout de l'interface, issus du découpage de R-008.
 38. **[R-013 v1.0 — Documentation utilisateur FR / EN](roadmap/items/R-013-v1-0-documentation-utilisateur-fr-en.md)** · Idée · jalon v1.0
