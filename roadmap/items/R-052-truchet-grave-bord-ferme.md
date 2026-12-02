@@ -2,7 +2,7 @@
 id: R-052
 titre: "Truchet gravé : bord fermé"
 resume: "Option qui ne garde que des tuiles entières et referme les extrémités du bord deux par deux : toutes les courbes deviennent des boucles fermées, réseau ajustable au masque."
-statut: en-cours
+statut: a-tester
 jalon: v1.4
 cree: 2026-12-02
 maj: 2026-12-02

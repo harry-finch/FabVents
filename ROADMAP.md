@@ -90,7 +90,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Le générateur Vagues reçoit une distorsion par bruit lisse : lignes organiques, façon courbes de niveau, qui se resserrent sans jamais se croiser.
 37. **[R-051 Truchet gravé (traits continus)](roadmap/items/R-051-truchet-grave-traits-continus.md)** · À tester · jalon v1.4
    Nouveau générateur de gravure : labyrinthe de quarts de cercle raccordés en traits continus (boucles et méandres), avec symétrie et pilotage par image.
-38. **[R-052 Truchet gravé : bord fermé](roadmap/items/R-052-truchet-grave-bord-ferme.md)** · En cours · jalon v1.4
+38. **[R-052 Truchet gravé : bord fermé](roadmap/items/R-052-truchet-grave-bord-ferme.md)** · À tester · jalon v1.4
    Option qui ne garde que des tuiles entières et referme les extrémités du bord deux par deux : toutes les courbes deviennent des boucles fermées, réseau ajustable au masque.
 39. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
    Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.
@@ -158,6 +158,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
 - [ ] [A-060](roadmap/actions/A-060-graver-ou-tracer-une-petite-plaque-et-juger-la.md) Graver ou tracer une petite plaque et juger la finesse du résultat. (tester, R-050)
 - [ ] [A-061](roadmap/actions/A-061-composer-un-labyrinthe-de-truchet-grave.md) Composer un labyrinthe de Truchet gravé comparable à votre exemple et juger le rendu. (tester, R-051)
 - [ ] [A-062](roadmap/actions/A-062-graver-une-petite-plaque-et-verifier-que-les.md) Graver une petite plaque et vérifier que les traits sont continus. (tester, R-051)
+- [ ] [A-063](roadmap/actions/A-063-graver-ou-tracer-une-plaque-truchet-sans.md) Graver ou tracer une plaque Truchet sans perforation et vérifier que toutes les courbes se referment au bord. (tester, R-052)
 
 ## Livré
 
