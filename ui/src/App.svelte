@@ -24,6 +24,9 @@
   import { cycleZone, focusZone, trackZoneFocus } from './lib/zones';
   import type { Tool } from './lib/types';
   import { tabForKey } from './lib/tabs';
+  import { isTyping, quickExport } from './lib/export-check';
+  import { exportFacts, runExport } from './lib/export-run';
+  import TourBubble from './components/TourBubble.svelte';
 
   // Recalcul à chaque changement du projet (le moteur garde en cache les
   // étages inchangés ; un seul calcul en cours, le plus récent gagne).
@@ -60,10 +63,7 @@
 
   const TOOL_KEYS: Record<string, Tool> = { v: 'select', h: 'hand', p: 'point', l: 'line', c: 'curve', r: 'ruler' };
 
-  function typing(e: KeyboardEvent) {
-    const el = e.target as HTMLElement | null;
-    return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
-  }
+  const typing = (e: KeyboardEvent) => isTyping(e.target as HTMLElement | null);
 
   function nudge(dx: number, dy: number) {
     const k = store.selection;
@@ -100,6 +100,15 @@
     } else if (mod && k === 's') {
       e.preventDefault();
       void exportAs('project');
+    } else if (mod && k === 'e') {
+      // Réexport rapide (R-047) : le dernier format, sinon le menu Exporter.
+      // Rien pendant la saisie dans un champ.
+      const q = quickExport(e, typing(e), store.lastExport, exportFacts());
+      if (q) {
+        e.preventDefault();
+        if (q.kind === 'export') runExport(q.format, true);
+        else store.exportMenuSeq++;
+      }
     }
     if (mod || e.altKey || typing(e)) return;
     // En situation : seuls la vue (Espace, F) et l'aide ont un raccourci.
@@ -210,6 +219,7 @@
 {#if store.workshop}<ShapeWorkshop />{/if}
 {#if store.presetsOpen}<PresetsDialog />{/if}
 {#if store.galleryOpen}<GalleryDialog />{/if}
+{#if store.project}<TourBubble />{/if}
 
 <div class="toasts" aria-live="polite">
   {#each store.toasts as tt (tt.id)}

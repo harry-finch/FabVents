@@ -4,6 +4,7 @@
 import { store } from './store.svelte';
 import { t } from './i18n.svelte';
 import { isDesktop, openFile as openNative, openPath, saveFile, writeFile, type Opened } from './desktop';
+import type { ExportFormat } from './export-check';
 
 export const PROJECT_EXT = '.fabvents.json';
 
@@ -30,15 +31,35 @@ const FILTERS: Record<string, string> = {
 
 /** Remet un fichier à l'utilisateur : fenêtre d'enregistrement native dans
  *  l'application de bureau, téléchargement dans le navigateur. Renvoie le
- *  chemin choisi (bureau), `''` (navigateur) ou `null` si l'utilisateur annule. */
-export async function deliver(data: string | Uint8Array<ArrayBuffer>, filename: string, mime: string): Promise<string | null> {
+ *  chemin choisi (bureau), `''` (navigateur) ou `null` si l'utilisateur annule.
+ *  `format` : export du menu Exporter, retenu pour ⌘E (R-047) ; `quick` :
+ *  réexport par ⌘E, écrit sans fenêtre dans le dossier du dernier export
+ *  (bureau ; dans le navigateur, un nouveau téléchargement). */
+export async function deliver(data: string | Uint8Array<ArrayBuffer>, filename: string, mime: string, opts: { format?: ExportFormat; quick?: boolean } = {}): Promise<string | null> {
+  let path: string | null;
   if (isDesktop) {
     const ext = filename.split('.').pop() ?? '';
-    return saveFile(filename, data, FILTERS[ext] ?? ext.toUpperCase(), [ext]);
+    path = null;
+    if (opts.quick && store.lastExportDir) {
+      try {
+        await writeFile(store.lastExportDir + filename, data);
+        path = store.lastExportDir + filename;
+      } catch {
+        /* dossier disparu ou protégé : fenêtre d'enregistrement */
+      }
+    }
+    path ??= await saveFile(filename, data, FILTERS[ext] ?? ext.toUpperCase(), [ext]);
+  } else {
+    download(data, filename, mime);
+    path = '';
   }
-  download(data, filename, mime);
-  return '';
+  if (path != null && opts.format) store.rememberExport(opts.format, path);
+  return path;
 }
+
+/** Nom affiché d'un fichier remis : le chemin entier après un réexport
+ *  sans fenêtre (bureau, ⌘E), sinon le nom. */
+const shownName = (path: string, file: string, quick: boolean) => (quick && path ? path : file);
 
 export function download(data: string | Uint8Array<ArrayBuffer>, filename: string, mime: string) {
   const url = URL.createObjectURL(new Blob([data], { type: mime }));
@@ -57,7 +78,7 @@ const MIME = { svg: 'image/svg+xml', dxf: 'application/dxf', step: 'model/step',
 const fileOf = (name: string, format: keyof typeof MIME) =>
   format === 'engrave-svg' ? `${name}-${t('export.engraveSuffix')}.svg` : format === 'engrave-dxf' ? `${name}-${t('export.engraveSuffix')}.dxf` : `${name}.${format}`;
 
-export async function exportAs(format: 'svg' | 'dxf' | 'step' | 'step-zip' | 'engrave-svg' | 'engrave-dxf' | 'project') {
+export async function exportAs(format: 'svg' | 'dxf' | 'step' | 'step-zip' | 'engrave-svg' | 'engrave-dxf' | 'project', quick = false) {
   const p = store.project;
   if (!p) return;
   const name = baseName(p.name);
@@ -80,14 +101,16 @@ export async function exportAs(format: 'svg' | 'dxf' | 'step' | 'step-zip' | 'en
     if (format === 'step-zip') {
       const bytes = await store.engine.exportStepZip(json);
       const file = `${name}-dalles.zip`;
-      if ((await deliver(bytes as Uint8Array<ArrayBuffer>, file, 'application/zip')) == null) return;
-      store.toast(t('file.exported', { name: file }));
+      const path = await deliver(bytes as Uint8Array<ArrayBuffer>, file, 'application/zip', { format, quick });
+      if (path == null) return;
+      store.toast(t('file.exported', { name: shownName(path, file, quick) }));
       return;
     }
     const text = await store.engine.export(format, json);
     const file = fileOf(name, format);
-    if ((await deliver(text, file, MIME[format])) == null) return;
-    store.toast(t('file.exported', { name: file }));
+    const path = await deliver(text, file, MIME[format], { format, quick });
+    if (path == null) return;
+    store.toast(t('file.exported', { name: shownName(path, file, quick) }));
   } catch (e) {
     const code = e instanceof Error ? e.message : '';
     store.toast(t(`errors.${code}` as never));
@@ -116,7 +139,7 @@ export function pickOutline() {
  *  perforations vides, les traits gravés à leur épaisseur d'outil en
  *  transparence partielle (la gravure laisse deviner le fond). 300 ppp,
  *  plafonné à 8 192 px de côté. */
-export function exportPng() {
+export function exportPng(quick = false) {
   const f = store.frame;
   const p = store.project;
   if (!f || !p) return;
@@ -181,8 +204,9 @@ export function exportPng() {
   c.toBlob(async (blob) => {
     if (!blob) return;
     const data = new Uint8Array(await blob.arrayBuffer());
-    if ((await deliver(data, name, 'image/png')) == null) return;
-    store.toast(t('file.exportedPng', { name, dpi, w: c.width, h: c.height }));
+    const path = await deliver(data, name, 'image/png', { format: 'png', quick });
+    if (path == null) return;
+    store.toast(t('file.exportedPng', { name: shownName(path, name, quick), dpi, w: c.width, h: c.height }));
   }, 'image/png');
 }
 

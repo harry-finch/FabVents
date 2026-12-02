@@ -78,7 +78,7 @@ Variante de la barre d'application (vue, unités, langue, thème) : rail de 28 p
 
 ## `Section`, `Disclosure`
 
-Voir [mise-en-page.md](mise-en-page.md). Numéro d'étape : cercle de 16 px, chiffre `--fs-xs` (10,5 px, le minimum de la famille) 600. `Disclosure` : bouton 24 px, chevron 13 px, texte `--fs-sm` muted (survol primary), corps en colonne gap 8 px ; fermé par défaut (`open` pour l'inverse), état mémorisé ; `summary` : résumé d'une valeur non neutre montré replié après le libellé (« : damier, ondulation », `--text-secondary`, ellipse) ; `force` : ouvert d'office tant que la valeur n'est pas neutre ; `hint` : infobulle. Règle : [mise-en-page.md](mise-en-page.md#divulgation-progressive-dans-un-panneau).
+Voir [mise-en-page.md](mise-en-page.md). Une section peut être **montrée de l'extérieur** (`reveal`, compteur : ouverte, mémorisée, défilée à l'écran dans son panneau) et, avec `flash`, **mise en évidence** un instant (fond `--bg-selected` et filet intérieur gauche 2 px `--accent`, effacés en 600 ms, sans transition sous `prefers-reduced-motion`) et focalisée sur son titre : « Voir les messages » du menu Exporter. Numéro d'étape : cercle de 16 px, chiffre `--fs-xs` (10,5 px, le minimum de la famille) 600. `Disclosure` : bouton 24 px, chevron 13 px, texte `--fs-sm` muted (survol primary), corps en colonne gap 8 px ; fermé par défaut (`open` pour l'inverse), état mémorisé ; `summary` : résumé d'une valeur non neutre montré replié après le libellé (« : damier, ondulation », `--text-secondary`, ellipse) ; `force` : ouvert d'office tant que la valeur n'est pas neutre ; `hint` : infobulle. Règle : [mise-en-page.md](mise-en-page.md#divulgation-progressive-dans-un-panneau).
 
 ## `Popover` — menus et sélecteurs
 
@@ -89,7 +89,8 @@ Voir [mise-en-page.md](mise-en-page.md). Numéro d'étape : cercle de 16 px, chi
 - **Ligne riche** (sélecteur) : pictogramme 22 px, nom 500 + description `--fs-sm` muted sur deux lignes, coche à droite pour l'option courante, ligne courante sur `--bg-selected`.
 - Séparateur : 1 px `--divider`, marge 4 px. Sous-titre de groupe : `--fs-xs` 600 majuscules 0,04em `--text-section`, marge `8px 8px 4px`.
 - Pastilles d'action rapide (gabarits 40 / 60 / 80…) : 24 px, fond `--bg-control`, bord `--border`, survol bord `--accent`, icône 12 px.
-- Note en pied de menu : `--fs-xs` muted (« Ou déposez un fichier dans la fenêtre ») ; avertissement en tête : même taille en `--warning` (« Corrigez les erreurs avant d'exporter »).
+- Note en pied de menu : `--fs-xs` muted (« Ou déposez un fichier dans la fenêtre ») ; avertissement en tête : même taille en `--warning` (« STEP impossible pour l'instant… »).
+- **Ligne de contrôle** en tête du menu Exporter (FabVents R-047, règle dans [interactions.md](interactions.md#fichiers)) : grille `14px 1fr`, gap 8 px, padding `6px 8px`, `--fs-sm` ; icône 14 px (`TriangleAlert` `--warning`, `CircleX` `--danger`) ; résumé 500 primary (erreur : `--danger-text` sur `--danger-tint`, rayon 4 px) ; dessous, nombre de messages en muted, « · » et le lien « Voir les messages » (bouton sans fond, `--accent-text`, souligné au survol). Prêt : une ligne `CircleCheck` 13 px `--success` + texte muted. Séparateur sous la ligne. Raccourci d'un format (dernier export, `⌘E`) : à droite de la ligne, `--fs-xs` muted, comme `⌘O` dans le menu Fichier.
 
 ### Sélecteur illustré (FabVents R-046)
 
@@ -116,6 +117,17 @@ Même panneau que `Popover` (z-index 600, largeur mini 210 px), lignes de 28 px,
 Fenêtre d'édition **sans validation** (les changements s'appliquent en direct, comme l'atelier de formes de FabVents) : pied avec, à gauche, une note `--fs-sm` muted (« Modifications appliquées en direct ; ⌘Z pour revenir ») et, à droite, un bouton `btn` **Fermer** — pas de bouton OK qui laisserait croire à une validation.
 
 Assistant en plusieurs étapes (premier lancement) : points d'avancement 8 px dans l'en-tête (`--border-strong`, fait `--text-muted`, courant `--accent`), corps de 300 px de haut au moins, phrase d'introduction en `--fs-lg`, boutons Précédent / Suivant en pied.
+
+## Bulle de premier lancement
+
+Pour faire découvrir **trois** gestes au plus au premier lancement (FabVents R-049 : galerie, contrôleur, export), sans assistant modal :
+
+- Bulle **non modale** (`role="dialog"`, `aria-labelledby` / `aria-describedby`, sans voile) : rien n'est masqué ni bloqué, l'utilisateur peut travailler bulle ouverte. Elle attend qu'une fenêtre modale (aide, galerie…) soit fermée.
+- 280 px, fond `--bg-elevated`, bord 1 px `--border-strong`, rayon 6 px, `--shadow-pop`, padding `8px 12px 12px`, z-index sous les menus (450). **Pointe** de 10 px (carré tourné, même fond et bord) face au centre de l'élément concerné, à 12 px au moins des coins.
+- **Ancrée** sous l'élément concerné (au-dessus s'il manque la place), écart 10 px, centrée sur lui puis ramenée dans la fenêtre à 8 px près ; replacée au redimensionnement. Les ancres sont marquées `data-tour="…"` (FabVents : menu Fichier, groupe des outils du canevas, bouton Exporter).
+- Contenu : titre `--fs-md` 600 (une consigne : « Partez d'un motif »), une phrase `--fs-sm` secondary interligne 1,45 (≤ 130 caractères, avec le chemin du menu et la touche), en pied « 1 sur 3 » (`--fs-xs` muted) et le bouton `btn` **Suivant** (**Terminer** sur la dernière) ; X 14 px (`btn quiet icon` 24 px) « Fermer la visite » en haut à droite. Pas de bouton bleu : l'action principale de l'écran reste Exporter.
+- Clavier : à l'apparition, le focus va à « Suivant » (sans défilement) ; Échap ou X ferment la visite, le focus revient où il était. Fermée ou terminée, elle **ne revient plus** d'elle-même ; « Revoir la visite guidée » dans l'aide la rejoue.
+- Apparition : 1,2 s après le premier dessin, fondu et montée de 4 px en 160 ms, **sans animation** sous `prefers-reduced-motion: reduce`.
 
 ## `Alerts` / liste de messages
 

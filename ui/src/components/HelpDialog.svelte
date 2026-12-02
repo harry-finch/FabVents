@@ -1,64 +1,58 @@
 <script lang="ts">
-  // Aide : prise en main en quelques lignes et raccourcis.
-  import { X } from '@lucide/svelte';
+  // Aide (R-049) : prise en main en étapes courtes (galerie, plaque et
+  // perforation, contrôleurs et canaux, gravure, vérification, export, en
+  // situation), la visite guidée à rejouer, le lien vers la documentation
+  // et le tableau complet des raccourcis, par groupe.
+  import { X, Play, BookOpen } from '@lucide/svelte';
   import { store } from '../lib/store.svelte';
-  import { t } from '../lib/i18n.svelte';
+  import { t, type Key } from '../lib/i18n.svelte';
+  import { tip } from '../lib/tip';
+  import { HELP_STEPS, SHORTCUT_GROUPS, DOCS_URL } from '../lib/help';
 
-  const SHORTCUTS: [string, string][] = [
-    ['V', 'help.keys.select'],
-    ['H', 'help.keys.hand'],
-    ['P', 'help.keys.point'],
-    ['L', 'help.keys.line'],
-    ['C', 'help.keys.curve'],
-    ['I', 'help.keys.image'],
-    ['N', 'help.keys.noise'],
-    ['R', 'help.keys.ruler'],
-    ['1 – 7', 'help.keys.channel'],
-    ['F', 'help.keys.fit'],
-    ['⌫', 'help.keys.delete'],
-    ['← ↑ → ↓', 'help.keys.nudge'],
-    [t('help.nodes'), 'help.keys.nodes'],
-    [t('help.context'), 'help.keys.context'],
-    ['⌘Z / ⇧⌘Z', 'help.keys.undo'],
-    ['⌘O / ⌘S', 'help.keys.file'],
-    [t('help.wheel'), 'help.keys.zoom'],
-    [t('help.space'), 'help.keys.pan'],
-    [t('help.scrub'), 'help.keys.scrub'],
-    ['F6 / ⇧F6', 'help.keys.zones'],
-    ['Tab / ⇧Tab', 'help.keys.canvasTab'],
-    [t('help.groups'), 'help.keys.groups'],
-  ];
+  /** Touche affichée : texte tel quel, ou clé de traduction (`help.wheel`). */
+  const keyText = (k: string) => (k.startsWith('help.') ? t(k as Key) : k);
+
   let dialog = $state<HTMLDialogElement>();
   $effect(() => dialog?.showModal());
+
+  /** Ferme l'aide et rejoue les trois bulles du premier lancement. */
+  function replay() {
+    store.startTour();
+    dialog?.close();
+  }
 </script>
 
-<dialog bind:this={dialog} class="dlg" aria-label={t('help.title')} onclose={() => (store.help = false)}>
+<dialog bind:this={dialog} class="dlg" aria-labelledby="help-title" onclose={() => (store.help = false)}>
   <header>
-    <h2>{t('help.title')}</h2>
+    <h2 id="help-title">{t('help.title')}</h2>
     <button class="btn quiet icon" type="button" aria-label={t('help.close')} onclick={() => dialog?.close()}><X size={16} /></button>
   </header>
   <div class="body">
     <ol class="steps">
-      <li>{t('help.steps.pattern')}</li>
-      <li>{t('help.steps.controllers')}</li>
-      <li>{t('help.steps.tabs')}</li>
-      <li>{t('help.steps.check')}</li>
-      <li>{t('help.steps.export')}</li>
-      <li>{t('help.steps.situation')}</li>
-    </ol>
-    <h3>{t('help.shortcuts')}</h3>
-    <dl class="keys">
-      {#each SHORTCUTS as [k, label] (label)}
-        <dt><kbd>{k}</kbd></dt>
-        <dd>{t(label as never)}</dd>
+      {#each HELP_STEPS as s (s)}
+        <li><strong>{t(`help.steps.${s}.title`)}</strong> — {t(`help.steps.${s}.text`)}</li>
       {/each}
-    </dl>
+    </ol>
+    <div class="links">
+      <button class="btn" type="button" use:tip={t('help.tourHint')} onclick={replay}><Play size={13} />{t('help.tour')}</button>
+      <a class="doc" href={DOCS_URL} target="_blank" rel="noopener noreferrer" use:tip={`${t('help.docsHint')}\n${DOCS_URL}`}><BookOpen size={13} />{t('help.docs')}</a>
+    </div>
+    <h3>{t('help.shortcuts')}</h3>
+    {#each SHORTCUT_GROUPS as g (g.id)}
+      <h4>{t(`help.sections.${g.id}`)}</h4>
+      <dl class="keys">
+        {#each g.keys as [k, label] (label)}
+          <dt><kbd>{keyText(k)}</kbd></dt>
+          <dd>{t(label)}</dd>
+        {/each}
+      </dl>
+    {/each}
   </div>
 </dialog>
 
 <style>
   .dlg {
-    width: min(560px, calc(100vw - 32px));
+    width: min(600px, calc(100vw - 32px));
     padding: 0;
     border: 0;
     border-radius: var(--radius-lg);
@@ -75,7 +69,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: var(--s3) var(--s3) 0 var(--s4);
+    padding: var(--s3) var(--s3) var(--s3) var(--s4);
+    border-bottom: 1px solid var(--divider);
   }
 
   h2 {
@@ -83,7 +78,8 @@
     font-size: var(--fs-lg);
   }
 
-  h3 {
+  h3,
+  h4 {
     margin: var(--s4) 0 var(--s2);
     font-size: var(--fs-xs);
     font-weight: 600;
@@ -92,8 +88,19 @@
     color: var(--text-section);
   }
 
+  h4 {
+    margin: var(--s3) 0 6px;
+    letter-spacing: 0.04em;
+    text-transform: none;
+    font-size: var(--fs-sm);
+    color: var(--text-secondary);
+  }
+
   .body {
-    padding: var(--s2) var(--s4) var(--s4);
+    max-height: min(78vh, 720px);
+    overflow-y: auto;
+    padding: var(--s3) var(--s4) var(--s4);
+    line-height: 1.55;
   }
 
   .steps {
@@ -105,9 +112,31 @@
     color: var(--text-secondary);
   }
 
+  .steps strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .links {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    margin-top: var(--s3);
+  }
+
+  .doc {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--fs-sm);
+    color: var(--accent-text);
+  }
+
+  /* Même colonne des touches dans tous les groupes : les libellés sont
+     alignés d'un groupe à l'autre. */
   .keys {
     display: grid;
-    grid-template-columns: max-content 1fr;
+    grid-template-columns: 172px 1fr;
     gap: 6px var(--s3);
     margin: 0;
   }

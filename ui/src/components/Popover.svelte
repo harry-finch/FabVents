@@ -6,7 +6,10 @@
   // (à droite, sinon à gauche), aussi haut que la fenêtre le permet,
   // décalé vers le haut pour ne jamais en dépasser le bas ; au-delà, il
   // défile à l'intérieur.
-  import { tick, type Snippet } from 'svelte';
+  // `openSeq` (menu Exporter, ⌘E, R-047) : chaque nouvelle valeur ouvre le
+  // menu et met le focus sur sa première ligne marquée `data-autofocus`
+  // active (sinon son premier bouton actif).
+  import { tick, untrack, type Snippet } from 'svelte';
 
   let {
     trigger,
@@ -14,12 +17,14 @@
     width = 320,
     label,
     side = false,
+    openSeq = 0,
   }: {
     trigger: Snippet<[{ open: boolean; toggle: () => void }]>;
     content: Snippet<[{ close: () => void }]>;
     width?: number;
     label: string;
     side?: boolean;
+    openSeq?: number;
   } = $props();
 
   /** Hauteur au plus d'un menu sous son déclencheur. */
@@ -62,6 +67,21 @@
   }
 
   const close = () => (open = false);
+
+  // Ouverture demandée de l'extérieur (raccourci) : focus sur la première
+  // ligne active, pour continuer au clavier.
+  let seen = untrack(() => openSeq);
+  $effect(() => {
+    const n = openSeq;
+    if (!n || n === seen) return;
+    seen = n;
+    untrack(async () => {
+      if (!open) await toggle();
+      await tick();
+      const first = panel?.querySelector('[data-autofocus]:not(:disabled)') ?? panel?.querySelector('button:not(:disabled), a[href]');
+      (first as HTMLElement | null)?.focus();
+    });
+  });
 
   function outside(e: PointerEvent) {
     const t = e.target as Node;

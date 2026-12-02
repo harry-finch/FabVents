@@ -61,7 +61,9 @@ import { availableTabs, countKey, TAB_SECTION, tabOff, type TabFacts, type TabOf
 import { activeChannels, controllerName as nameOf, normalizeName, tabAfterRemoval } from './controller';
 import { fmtLen, num, pct } from './format';
 
-const PROJECT_KEY = 'fabvents.project.v1';
+import { PROJECT_KEY, markToured, nextStep, shouldTour } from './tour';
+import { LAST_DIR_KEY, LAST_EXPORT_KEY, dirOf, parseLastExport, type ExportFormat } from './export-check';
+
 const PREFS_KEY = 'fabvents.prefs.v1';
 const HISTORY_MAX = 200;
 const MIN_SCALE = 0.05;
@@ -87,6 +89,14 @@ function readPrefs(): Prefs {
     return { ...fallback, ...(v ?? {}) };
   } catch {
     return fallback;
+  }
+}
+
+function readKey(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
   }
 }
 
@@ -219,6 +229,48 @@ class Store {
   galleryOpen = $state(false);
   toasts = $state<{ id: number; text: string }[]>([]);
   #toastSeq = 0;
+
+  // ---- Export (R-047)
+  /** Dernier format exporté, mémorisé par poste : ⌘E le réexporte. */
+  lastExport = $state<ExportFormat | null>(parseLastExport(readKey(LAST_EXPORT_KEY)));
+  /** Dossier du dernier export (application de bureau) : ⌘E y réécrit le fichier. */
+  lastExportDir: string | null = readKey(LAST_DIR_KEY);
+  /** Incrémenté pour ouvrir le menu Exporter (⌘E sans export possible). */
+  exportMenuSeq = $state(0);
+
+  /** Retient un export réussi (`path` : chemin choisi sur le bureau, `''`
+   *  dans le navigateur). */
+  rememberExport(format: ExportFormat, path: string) {
+    this.lastExport = format;
+    const dir = path ? dirOf(path) : null;
+    if (dir) this.lastExportDir = dir;
+    try {
+      localStorage.setItem(LAST_EXPORT_KEY, format);
+      if (dir) localStorage.setItem(LAST_DIR_KEY, dir);
+    } catch {
+      /* stockage indisponible */
+    }
+  }
+
+  // ---- Premier lancement (R-049)
+  /** Poste vierge au chargement (lu avant la première sauvegarde automatique). */
+  readonly firstRun = shouldTour(typeof localStorage === 'undefined' ? undefined : localStorage);
+  /** Bulle affichée (rang dans `TOUR_STEPS`), `null` hors visite. */
+  tour = $state<number | null>(null);
+  startTour() {
+    this.tour = 0;
+  }
+  nextTour() {
+    if (this.tour == null) return;
+    const n = nextStep(this.tour);
+    if (n == null) this.endTour();
+    else this.tour = n;
+  }
+  /** Ferme la visite (dernière bulle passée, X ou Échap) : elle ne revient plus. */
+  endTour() {
+    this.tour = null;
+    markToured(typeof localStorage === 'undefined' ? undefined : localStorage);
+  }
 
   constructor() {
     this.engine.onReady = (version, example, blank) => {

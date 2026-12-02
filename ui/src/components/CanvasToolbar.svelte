@@ -96,7 +96,7 @@
     <button type="button" class="tool" disabled={!situation.photo} aria-label={t('situation.fit')} use:tip={`${t('situation.fit')} (F)`} onclick={() => situation.fitSeq++}><Maximize size={16} /></button>
   </div>
   {:else}
-  <div class="group" role="radiogroup" aria-label={t('canvas.tool')} use:roving={{ items: 'button.tool' }}>
+  <div class="group" role="radiogroup" aria-label={t('canvas.tool')} data-tour="tools" use:roving={{ items: 'button.tool' }}>
     {#each TOOLS as tl (tl.id)}
       {@const Icon = tl.icon}
       <button

@@ -10,6 +10,7 @@ Raccourcis de la famille (à reprendre tels quels quand la fonction existe) :
 | `Échap` | Fermer le menu / la fenêtre ; sinon revenir à l'outil Sélection ; sinon désélectionner |
 | `⌘Z` / `⇧⌘Z` (`Ctrl+Y`) | Annuler / rétablir |
 | `⌘O` / `⌘S` | Ouvrir / enregistrer le projet |
+| `⌘E` | Réexporter le dernier format (sans export précédent, ou format indisponible : ouvrir le menu Exporter) |
 | `V` `H` | Outil Sélection / Main |
 | Lettre initiale | Autres outils (FabVents : `P` point, `L` ligne, `C` courbe, `R` règle, `I` image) |
 | `1` – `9` | Onglets de l'espace de travail, dans l'ordre affiché (stable : un onglet sans objet reste à sa place ; sa touche dit pourquoi) |
@@ -22,7 +23,7 @@ Raccourcis de la famille (à reprendre tels quels quand la fonction existe) :
 
 Règles :
 
-- Les raccourcis d'une touche sont ignorés quand le focus est dans un champ (`INPUT`, `TEXTAREA`, `SELECT`, `contenteditable`) et quand une fenêtre est ouverte.
+- Les raccourcis d'une touche sont ignorés quand le focus est dans un champ (`INPUT`, `TEXTAREA`, `SELECT`, `contenteditable`) et quand une fenêtre est ouverte ; `⌘E` aussi (dans un champ, la saisie passe avant).
 - `⌘` sur macOS, `Ctrl` ailleurs (`e.metaKey || e.ctrlKey`) ; l'aide affiche `⌘`.
 - Chaque raccourci figure dans l'infobulle de son bouton (« Cadrer (F) ») et dans le tableau de l'aide.
 - Tous les contrôles sont atteignables à la tabulation ; focus visible : contour 2 px `--accent`, décalage 1 px (`:focus-visible`), jamais supprimé.
@@ -77,7 +78,9 @@ Toujours dans un `try { … } catch {}` : le stockage peut être indisponible (n
 ## Fichiers
 
 - **Ouvrir** : `⌘O`, menu Fichier, ou **glisser-déposer n'importe où** dans la fenêtre (voile pointillé bleu). Le type est reconnu par le contenu, pas seulement par l'extension ; un fichier étranger utilisable (SVG ou DXF quelconque, image) est importé dans le bon rôle plutôt que refusé.
-- **Exporter** : menu de l'action principale, une ligne par format avec une description d'une ligne (« DXF R12, calques de découpe intérieure et extérieure, en mm »). Le nom du fichier vient du nom du projet (minuscules, tirets).
+- **Exporter** : menu de l'action principale, une ligne par format avec une description d'une ligne (« DXF R12, calques de découpe intérieure et extérieure, en mm »). Le nom du fichier vient du nom du projet (minuscules, tirets). Le menu Exporter ne contient que des formats de fabrication ou de présentation : le fichier de projet s'enregistre par Fichier → Enregistrer (`⌘S`).
+- **Contrôle avant export** (FabVents R-047) : la première ligne du menu Exporter rappelle l'état de la pièce. Des avertissements : icône `TriangleAlert`, résumé du plus grave pour la pièce (ce qui tombe ou perce à la découpe avant ce qui risque de casser ; « 20 îlots tomberont à la découpe »), nombre d'avertissements et lien « Voir les messages » qui ferme le menu, ouvre, fait défiler, met en évidence un instant et focalise la section des messages ; **l'export reste possible** (un avertissement n'est pas une erreur). Aucun avertissement : « ✓ Prêt à découper » discret (`--fs-sm` muted, coche `--success`). Une erreur : les formats sont désactivés et la ligne cite la première erreur sur fond `--danger-tint`. Les informations ne comptent pas.
+- **Réexport rapide** : `⌘E` refait le dernier export (format mémorisé par poste) : sur le bureau dans le même dossier, sans fenêtre (fenêtre d'enregistrement si le dossier n'est plus accessible) ; dans le navigateur, un nouveau téléchargement ; le toast donne le fichier. Le menu marque la ligne du dernier format de son raccourci (`⌘E` à droite, `aria-keyshortcuts`) ; l'infobulle du bouton Exporter le rappelle. Ouvert par `⌘E`, le menu met le focus sur le premier format exportable.
 - Le projet est embarquable dans l'export quand c'est possible (FabVents : projet dans les métadonnées du SVG, rouvrable).
 - Format de projet `{ format: "<app>.project", version: n, … }`, lisible par les versions suivantes.
 - Une erreur de lecture donne un message clair en toast, par code stable (« forme.json : ce n’est pas un projet FabVents. », « … : projet créé par une version plus récente de FabVents. »), jamais une exception brute.
@@ -93,8 +96,9 @@ Toujours dans un `try { … } catch {}` : le stockage peut être indisponible (n
 
 ## Premier lancement et aide
 
-- Poste neuf : un assistant court (FabSpeed : langue et thème, mot de passe, machine, premier calcul commenté sur les vraies valeurs) ; revisitable depuis l'aide. Une application plus simple peut se contenter d'un **projet exemple** chargé au premier lancement.
-- Aide (`?`) : quatre étapes numérotées du flux de travail, un lexique des termes métier, la légende des étiquettes, le tableau des raccourcis. Une page, pas un manuel.
+- Poste neuf : un assistant court (FabSpeed : langue et thème, mot de passe, machine, premier calcul commenté sur les vraies valeurs) ; revisitable depuis l'aide. Une application plus simple peut se contenter d'un **projet exemple** chargé au premier lancement, accompagné de **bulles de premier lancement** (FabVents R-049 : trois bulles — Fichier → Galerie, outils du canevas, Exporter ; voir [composants.md](composants.md#bulle-de-premier-lancement)).
+- « Poste neuf » = aucun document mémorisé (`<app>.project.v<n>` absent) et visite jamais fermée (`<app>.tour.v1`). Un poste qui a déjà un document ne voit jamais les bulles (les captures automatisées chargent un projet et ne les voient pas) ; stockage indisponible : pas de bulles (leur fermeture ne pourrait pas être retenue).
+- Aide (`?`) : les étapes numérotées du flux de travail (un titre en gras et une ou deux phrases chacune), un lexique des termes métier, la légende des étiquettes, le tableau **complet** des raccourcis par groupe (outils et canevas, fichier et application, clavier et champs ; colonne des touches de même largeur dans tous les groupes), « Revoir la visite guidée » et un lien vers la documentation (le README du dépôt tant qu'il n'y a pas de documentation utilisateur). Une page qui défile, pas un manuel.
 - Les infobulles sont la documentation principale : chaque libellé technique a son ⓘ.
 
 ## Retours visuels

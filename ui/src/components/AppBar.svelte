@@ -2,17 +2,24 @@
   // Barre d'application : identité, projet (nom et menu Fichier), unités,
   // langue, thème, aide, et l'action principale : exporter. Le sélecteur
   // Plan / En situation change l'espace de travail (aperçu sur photo, R-032).
-  import { ChevronDown, CircleHelp, Download, FilePlus, FolderOpen, Monitor, Moon, Save, Sparkles, Sun, FileImage, FileCode, FileBraces, FileText, Fan, ImageDown, PenLine, Box, Grid2x2, Bookmark, DraftingCompass, LayoutGrid, Image as ImageIcon } from '@lucide/svelte';
+  // Menu Exporter (R-047) : ligne de contrôle en tête (avertissements et
+  // « Voir les messages », ou « Prêt à découper »), une ligne par format,
+  // le dernier format exporté marqué ⌘E (réexport rapide, voir App.svelte).
+  import { ChevronDown, CircleHelp, Download, FilePlus, FolderOpen, Monitor, Moon, Save, Sparkles, Sun, FileImage, FileCode, FileText, Fan, ImageDown, PenLine, Box, Grid2x2, Bookmark, DraftingCompass, LayoutGrid, Image as ImageIcon, TriangleAlert, CircleX, CircleCheck } from '@lucide/svelte';
+  import { tick } from 'svelte';
   import Popover from './Popover.svelte';
   import { theme, THEMES } from '../lib/theme.svelte';
   import { store } from '../lib/store.svelte';
   import { tip } from '../lib/tip';
   import { roving } from '../lib/roving';
   import { i18n, LOCALES, t } from '../lib/i18n.svelte';
-  import { exportAs, exportPng, openRecent, pickFile } from '../lib/files';
+  import { exportAs, openRecent, pickFile } from '../lib/files';
+  import { exportFacts, runExport } from '../lib/export-run';
+  import { exportCheck, formatEnabled, formatShown, type ExportFormat } from '../lib/export-check';
+  import { issueText } from '../lib/issues';
+  import type { Issue } from '../lib/types';
   import { fileName, isDesktop, recentFiles } from '../lib/desktop';
   import { FAN_SIZES } from '../lib/types';
-  import { situation } from '../lib/situation.svelte';
   import { gallery } from '../lib/gallery.svelte';
 
   // Texte en cours de saisie : l'encart suit sa longueur (voir `.sizer`).
@@ -20,13 +27,42 @@
   const shown = $derived(draft ?? store.p.name);
 
   let recent = $state<string[]>([]);
-  const blocked = $derived(!!store.frame?.report.issues.some((i) => i.severity === 'error'));
-  // Codes du moteur qui empêchent l'export STEP (voir `solid.rs`).
-  const STEP_BLOCKING = ['draft.collapse', 'draft.pierce', 'tiles.draft', 'features.outside'];
-  const stepBlocked = $derived(blocked || !!store.frame?.report.issues.some((i) => STEP_BLOCKING.includes(i.code)));
-  /** Des traits gravés à exporter (calques visibles). */
-  const engraved = $derived((store.frame?.report.engraving?.metrics.strokes ?? 0) > 0);
-  const tiles = $derived((store.p.fabrication.tiles ?? [1, 1])[0] * (store.p.fabrication.tiles ?? [1, 1])[1]);
+  const facts = $derived(exportFacts());
+  const check = $derived(exportCheck(store.frame?.report.issues ?? []));
+
+  /** Lignes du menu Exporter, dans l'ordre. */
+  const ROWS: { f: ExportFormat; icon: typeof Box; tip?: boolean }[] = [
+    { f: 'svg', icon: FileImage },
+    { f: 'dxf', icon: FileCode },
+    { f: 'engrave-svg', icon: PenLine, tip: true },
+    { f: 'engrave-dxf', icon: PenLine, tip: true },
+    { f: 'step', icon: Box },
+    { f: 'step-zip', icon: Grid2x2 },
+    { f: 'png', icon: ImageDown },
+    { f: 'situation-png', icon: ImageIcon },
+  ];
+  const rowName = (f: ExportFormat) =>
+    ({ svg: t('export.svg'), dxf: t('export.dxf'), 'engrave-svg': t('export.engraveSvg'), 'engrave-dxf': t('export.engraveDxf'), step: t('export.step'), 'step-zip': t('export.stepZip'), png: t('export.png'), 'situation-png': t('situation.exportMenu') })[f];
+  const rowDesc = (f: ExportFormat) =>
+    ({ svg: t('export.svgHint'), dxf: t('export.dxfHint'), 'engrave-svg': t('export.engraveSvgHint'), 'engrave-dxf': t('export.engraveDxfHint'), step: t('export.stepHint'), 'step-zip': t('export.stepZipHint', { n: facts.tiles }), png: t('export.pngHint'), 'situation-png': t('situation.exportMenuHint') })[f];
+
+  /** Résumé du message le plus grave, court pour les plus fréquents. */
+  function summary(i: Issue): string {
+    const n = i.count ?? 0;
+    if (i.code === 'holes.islands') return t(n === 1 ? 'export.check.islandOne' : 'export.check.islands', { count: n });
+    if (i.code === 'bridge.thin') return t(n === 1 ? 'export.check.thinOne' : 'export.check.thin', { count: n });
+    return issueText(i);
+  }
+
+  /** Ouvre et met en évidence la section Messages de l'inspecteur. */
+  function seeMessages(close: () => void) {
+    close();
+    // En situation, l'inspecteur revient d'abord (monté au tour suivant).
+    if (store.workspace === 'situation') {
+      store.workspace = 'plan';
+      void tick().then(() => store.revealSection('issues'));
+    } else store.revealSection('issues');
+  }
 </script>
 
 <header class="bar" data-zone="appbar">
@@ -43,6 +79,7 @@
           class="fbtn"
           class:open
           type="button"
+          data-tour="file"
           onclick={async () => {
             if (!open) void gallery.load(store.engine);
             if (isDesktop && !open) recent = await recentFiles();
@@ -128,60 +165,69 @@
     <button class="btn quiet icon" type="button" use:tip={`${t('app.help')} (?)`} aria-label={t('app.help')} onclick={() => (store.help = true)}>
       <CircleHelp size={16} />
     </button>
-    <Popover label={t('export.menu')} width={300}>
+    <Popover label={t('export.menu')} width={300} openSeq={store.exportMenuSeq}>
       {#snippet trigger({ open, toggle })}
-        <button class="btn primary" class:open type="button" onclick={toggle} aria-haspopup="menu" aria-expanded={open}>
+        <button
+          class="btn primary"
+          class:open
+          type="button"
+          data-tour="export"
+          use:tip={store.lastExport ? t('export.buttonHint', { format: rowName(store.lastExport) }) : undefined}
+          onclick={toggle}
+          aria-haspopup="menu"
+          aria-expanded={open}>
           <Download size={14} />
           {t('export.button')}
           <ChevronDown size={13} />
         </button>
       {/snippet}
       {#snippet content({ close })}
-        {#if blocked}<p class="note warn">{t('export.blocked')}</p>{/if}
-        <button class="row" type="button" disabled={blocked} onclick={() => { close(); void exportAs('svg'); }}>
-          <FileImage size={14} />
-          <span class="txt"><span class="rname">{t('export.svg')}</span><span class="desc">{t('export.svgHint')}</span></span>
-        </button>
-        <button class="row" type="button" disabled={blocked} onclick={() => { close(); void exportAs('dxf'); }}>
-          <FileCode size={14} />
-          <span class="txt"><span class="rname">{t('export.dxf')}</span><span class="desc">{t('export.dxfHint')}</span></span>
-        </button>
-        {#if engraved}
-          <button class="row" type="button" disabled={blocked} use:tip={t('export.engraveHint')} onclick={() => { close(); void exportAs('engrave-svg'); }}>
-            <PenLine size={14} />
-            <span class="txt"><span class="rname">{t('export.engraveSvg')}</span><span class="desc">{t('export.engraveSvgHint')}</span></span>
-          </button>
-          <button class="row" type="button" disabled={blocked} use:tip={t('export.engraveHint')} onclick={() => { close(); void exportAs('engrave-dxf'); }}>
-            <PenLine size={14} />
-            <span class="txt"><span class="rname">{t('export.engraveDxf')}</span><span class="desc">{t('export.engraveDxfHint')}</span></span>
-          </button>
-        {/if}
-        {#if stepBlocked && !blocked}<p class="note warn">{t('export.stepBlocked')}</p>{/if}
-        <button class="row" type="button" disabled={stepBlocked} onclick={() => { close(); void exportAs('step'); }}>
-          <Box size={14} />
-          <span class="txt"><span class="rname">{t('export.step')}</span><span class="desc">{t('export.stepHint')}</span></span>
-        </button>
-        {#if tiles > 1}
-          <button class="row" type="button" disabled={stepBlocked} onclick={() => { close(); void exportAs('step-zip'); }}>
-            <Grid2x2 size={14} />
-            <span class="txt"><span class="rname">{t('export.stepZip')}</span><span class="desc">{t('export.stepZipHint', { n: tiles })}</span></span>
-          </button>
-        {/if}
-        <button class="row" type="button" disabled={blocked || !store.frame} onclick={() => { close(); exportPng(); }}>
-          <ImageDown size={14} />
-          <span class="txt"><span class="rname">{t('export.png')}</span><span class="desc">{t('export.pngHint')}</span></span>
-        </button>
-        {#if situation.photo}
-          <button class="row" type="button" disabled={!situation.placed || !store.frame || situation.busy} onclick={() => { close(); void situation.exportPng(); }}>
-            <ImageIcon size={14} />
-            <span class="txt"><span class="rname">{t('situation.exportMenu')}</span><span class="desc">{t('situation.exportMenuHint')}</span></span>
-          </button>
+        <!-- Contrôle avant export (R-047) : les avertissements n'empêchent
+             pas l'export, ils sont rappelés ; une erreur le bloque. -->
+        {#if check.state === 'ready'}
+          <p class="check ready" data-check="ready"><CircleCheck size={13} />{t('export.check.ready')}</p>
+        {:else}
+          <div class="check {check.state}" data-check={check.state} data-count={check.count}>
+            {#if check.state === 'errors'}<CircleX size={14} />{:else}<TriangleAlert size={14} />{/if}
+            <div class="ctext">
+              <span class="csum">{summary(check.top)}</span>
+              <span class="cmeta">
+                {#if check.state === 'errors'}
+                  {check.count === 1 ? t('export.check.errorOne') : t('export.check.errors', { n: check.count })}
+                {:else}
+                  {check.count === 1 ? t('export.check.warningOne') : t('export.check.warnings', { n: check.count })}
+                {/if}
+                · <button class="link" type="button" onclick={() => seeMessages(close)}>{t('export.check.see')}</button>
+              </span>
+            </div>
+          </div>
         {/if}
         <div class="divider"></div>
-        <button class="row" type="button" onclick={() => { close(); void exportAs('project'); }}>
-          <FileBraces size={14} />
-          <span class="txt"><span class="rname">{t('export.project')}</span><span class="desc">{t('export.projectHint')}</span></span>
-        </button>
+        {#each ROWS as r (r.f)}
+          {#if formatShown(r.f, facts)}
+            {@const Icon = r.icon}
+            {@const last = store.lastExport === r.f}
+            {#if r.f === 'step' && facts.stepBlocked && !facts.blocked}<p class="note warn">{t('export.stepBlocked')}</p>{/if}
+            <!-- `data-autofocus` : ⌘E qui ouvre le menu met le focus sur le
+                 premier format exportable. -->
+            <button
+              class="row"
+              type="button"
+              data-autofocus
+              disabled={!formatEnabled(r.f, facts)}
+              aria-keyshortcuts={last ? 'Meta+E Control+E' : undefined}
+              use:tip={r.tip ? t('export.engraveHint') : undefined}
+              onclick={() => {
+                close();
+                runExport(r.f);
+              }}
+            >
+              <Icon size={14} />
+              <span class="txt"><span class="rname">{rowName(r.f)}</span><span class="desc">{rowDesc(r.f)}</span></span>
+              {#if last}<span class="kbd last" use:tip={t('export.lastHint')}>⌘E</span><span class="sr-only">{t('export.lastHint')}</span>{/if}
+            </button>
+          {/if}
+        {/each}
       {/snippet}
     </Popover>
   </div>
@@ -441,6 +487,83 @@
 
   .note.warn {
     color: var(--warning);
+  }
+
+  /* Ligne de contrôle en tête du menu Exporter (R-047). */
+  .check {
+    display: grid;
+    grid-template-columns: 14px 1fr;
+    gap: var(--s2);
+    align-items: start;
+    margin: 0;
+    padding: 6px var(--s2);
+    font-size: var(--fs-sm);
+  }
+
+  .check > :global(svg) {
+    margin-top: 1px;
+  }
+
+  .check.warnings > :global(svg) {
+    color: var(--warning);
+  }
+
+  .check.errors {
+    background: var(--danger-tint);
+    border-radius: var(--radius);
+  }
+
+  .check.errors > :global(svg) {
+    color: var(--danger);
+  }
+
+  .check.errors .csum {
+    color: var(--danger-text);
+  }
+
+  .check.ready {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+  }
+
+  .check.ready > :global(svg) {
+    margin: 0;
+    color: var(--success);
+  }
+
+  .ctext {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .csum {
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+
+  .cmeta {
+    color: var(--text-muted);
+  }
+
+  .link {
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--accent-text);
+    font: inherit;
+  }
+
+  .link:hover {
+    text-decoration: underline;
+  }
+
+  .kbd.last {
+    flex: none;
+    align-self: center;
   }
 
   .right {

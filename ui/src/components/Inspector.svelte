@@ -1014,7 +1014,7 @@
   {/if}
 
   {#if issues.length}
-    <Section id="issues" title={t('issues.title')}>
+    <Section id="issues" title={t('issues.title')} reveal={store.revealId === 'issues' ? store.revealSeq : 0} flash>
       <ul class="issues">
         {#each issues as i, k (k)}
           <li class={i.severity}>

@@ -273,7 +273,7 @@ class Situation {
   }
 
   /** Image PNG à la résolution de la photo. */
-  async exportPng() {
+  async exportPng(quick = false) {
     const photo = this.photo;
     const corners = this.corners;
     const frame = store.frame;
@@ -317,8 +317,9 @@ class Situation {
       const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
       if (!blob) throw new Error('png');
       const name = `${baseName(store.p.name)}-en-situation.png`;
-      if ((await deliver(new Uint8Array(await blob.arrayBuffer()), name, 'image/png')) == null) return;
-      store.toast(t('situation.exported', { name, w: c.width, h: c.height }));
+      const path = await deliver(new Uint8Array(await blob.arrayBuffer()), name, 'image/png', { format: 'situation-png', quick });
+      if (path == null) return;
+      store.toast(t('situation.exported', { name: quick && path ? path : name, w: c.width, h: c.height }));
     } catch {
       store.toast(t('situation.exportFailed'));
     } finally {

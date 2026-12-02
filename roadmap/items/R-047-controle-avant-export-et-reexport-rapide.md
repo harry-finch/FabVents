@@ -2,7 +2,7 @@
 id: R-047
 titre: "Contrôle avant export et réexport rapide"
 resume: "Le menu Exporter rappelle les avertissements (îlots, nervures fines) et ⌘E réexporte le dernier format."
-statut: specifiee
+statut: en-cours
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02

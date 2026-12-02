@@ -82,9 +82,9 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Seuls les canaux actifs sont dépliés, une ligne « Agir aussi sur » ajoute un canal, et les contrôleurs peuvent être renommés.
 33. **[R-046 Sélecteurs illustrés et groupés](roadmap/items/R-046-selecteurs-illustres-et-groupes.md)** · En cours · jalon v1.5
    Dispositions et générateurs groupés par famille avec vignettes du moteur ; nom de la forme choisie affiché sous la grille.
-34. **[R-047 Contrôle avant export et réexport rapide](roadmap/items/R-047-controle-avant-export-et-reexport-rapide.md)** · Spécifiée · jalon v1.5
+34. **[R-047 Contrôle avant export et réexport rapide](roadmap/items/R-047-controle-avant-export-et-reexport-rapide.md)** · En cours · jalon v1.5
    Le menu Exporter rappelle les avertissements (îlots, nervures fines) et ⌘E réexporte le dernier format.
-35. **[R-049 Aide à jour et premier lancement guidé](roadmap/items/R-049-aide-a-jour-et-premier-lancement-guide.md)** · Spécifiée · jalon v1.5
+35. **[R-049 Aide à jour et premier lancement guidé](roadmap/items/R-049-aide-a-jour-et-premier-lancement-guide.md)** · En cours · jalon v1.5
    Aide réécrite pour les fonctions v1.1–v1.4 et trois bulles discrètes au premier lancement, rejouables depuis l'aide.
 36. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4
    Découper en fentes les familles guillochées qui ne se croisent pas (vagues, soleil, spirales), avec des ponts pour les rosettes fermées.

@@ -8,6 +8,9 @@
   // `reveal` : compteur ; chaque nouvelle valeur ouvre la section (et le
   // mémorise) et la fait défiler à l'écran dans son panneau (onglet Gravure
   // du canevas → section ⑥, R-044).
+  // `flash` : en plus, la section est mise en évidence un instant et son
+  // titre reçoit le focus (Messages, depuis « Voir les messages » du menu
+  // Exporter, R-047).
   import { ChevronRight } from '@lucide/svelte';
   import { tick, untrack, type Snippet } from 'svelte';
   import { revealScroll } from '../lib/tabs';
@@ -19,6 +22,7 @@
     open: initiallyOpen = true,
     collapsed = false,
     reveal = 0,
+    flash = false,
     actions,
     children,
   }: {
@@ -28,6 +32,7 @@
     open?: boolean;
     collapsed?: boolean;
     reveal?: number;
+    flash?: boolean;
     actions?: Snippet;
     children: Snippet;
   } = $props();
@@ -62,6 +67,8 @@
   // Ouverture demandée de l'extérieur : mémorisée même sans objet (la
   // section reste ouverte quand on y ajoute le premier élément).
   let el = $state<HTMLElement>();
+  let lit = $state(false);
+  let litTimer: ReturnType<typeof setTimeout> | undefined;
   let revealed = untrack(() => reveal);
   $effect(() => {
     const r = reveal;
@@ -70,7 +77,17 @@
     untrack(() => {
       open = true;
       remember(true);
-      tick().then(scrollIntoPanel);
+      tick().then(() => {
+        scrollIntoPanel();
+        if (!flash) return;
+        el?.querySelector<HTMLButtonElement>('.toggle')?.focus({ preventScroll: true });
+        lit = false;
+        clearTimeout(litTimer);
+        requestAnimationFrame(() => {
+          lit = true;
+          litTimer = setTimeout(() => (lit = false), 1600);
+        });
+      });
     });
   });
 
@@ -89,7 +106,7 @@
   }
 </script>
 
-<section class="section" class:open class:collapsed bind:this={el} data-section={id}>
+<section class="section" class:open class:collapsed class:lit bind:this={el} data-section={id}>
   <header>
     <!-- Vrai titre (niveau 2) pour les lecteurs d'écran, même apparence (R-042). -->
     <h2 class="heading">
@@ -109,6 +126,25 @@
 <style>
   .section {
     border-bottom: 1px solid var(--divider);
+  }
+
+  /* Mise en évidence passagère (`flash`) : fond de sélection et filet
+     d'accent, qui s'effacent ; sans animation si le mouvement est réduit. */
+  .section.lit {
+    background: var(--bg-selected);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .section {
+      transition:
+        background 600ms ease-out,
+        box-shadow 600ms ease-out;
+    }
+
+    .section.lit {
+      transition: none;
+    }
   }
 
   header {

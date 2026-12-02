@@ -2,7 +2,7 @@
 id: R-049
 titre: "Aide à jour et premier lancement guidé"
 resume: "Aide réécrite pour les fonctions v1.1–v1.4 et trois bulles discrètes au premier lancement, rejouables depuis l'aide."
-statut: specifiee
+statut: en-cours
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02
