@@ -2321,6 +2321,10 @@ pub enum EngraveMask {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Controller {
     pub id: u32,
+    /// Nom donné par l'utilisateur (« Centre ») ; absent : « Point 1 »…
+    /// Sans effet sur la géométrie (R-048).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub geometry: Geometry,
     /// Ligne ou courbe ouverte : n'agir que d'un côté.
     #[serde(default, skip_serializing_if = "is_default")]
@@ -2346,6 +2350,7 @@ impl Controller {
     pub fn new(id: u32, geometry: Geometry) -> Self {
         Self {
             id,
+            name: None,
             geometry,
             side: Side::Both,
             extend: false,
@@ -2746,6 +2751,21 @@ mod tests {
         assert!(!json.contains("scatter") && !json.contains("noise"));
         assert!(!json.contains("repeat") && !json.contains("alternate"));
         assert_eq!(json.replace(r#""version":6"#, r#""version":5"#), v5);
+    }
+
+    #[test]
+    fn controller_name_is_optional_and_kept() {
+        // Sans nom (v5 et projets v6 existants) : rien d'écrit, fichier identique.
+        let p = Project::example();
+        assert!(p.controllers[0].name.is_none());
+        assert!(p.to_json().contains(r#""controllers":[{"id":1,"geometry""#));
+        // Nommé (R-048) : relu tel quel après enregistrement.
+        let json = r#"{"format":"fabvents.project","version":6,"controllers":[{"id":3,"name":"Centre","geometry":{"type":"point","at":{"x":10,"y":20}},"size":{"reach":30,"target":6,"hard_edge":false}}]}"#;
+        let p = Project::from_json(json).unwrap();
+        assert_eq!(p.controllers[0].name.as_deref(), Some("Centre"));
+        let back = Project::from_json(&p.to_json()).unwrap();
+        assert_eq!(back, p);
+        assert!(p.to_json().contains(r#""id":3,"name":"Centre","geometry""#));
     }
 
     #[test]

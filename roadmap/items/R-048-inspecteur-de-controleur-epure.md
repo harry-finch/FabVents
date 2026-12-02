@@ -2,7 +2,7 @@
 id: R-048
 titre: "Inspecteur de contrôleur épuré"
 resume: "Seuls les canaux actifs sont dépliés, une ligne « Agir aussi sur » ajoute un canal, et les contrôleurs peuvent être renommés."
-statut: specifiee
+statut: en-cours
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02

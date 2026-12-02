@@ -135,7 +135,15 @@ Lignes de 26 px, padding 0 4 px, rayon 4 px : icône du type, nom (secondary →
 
 ## Mesures (`dl`)
 
-Grille `1fr auto`, gap 6 × 8 px : terme `--fs-sm` secondary, valeur à droite tabulaire ; la mesure clé en `--fs-lg` 600 ; une mesure hors tolérance en `--warning` (avec infobulle qui dit pourquoi).
+Grille `1fr auto`, gap 6 × 8 px : terme `--fs-sm` secondary, valeur à droite tabulaire ; la mesure clé en `--fs-lg` 600 ; une mesure hors tolérance en `--warning` (avec infobulle qui dit pourquoi). Une mesure qui n'a pas de sens pour le contexte est retirée ou remplacée par celle qui en a, jamais affichée « pour la forme » (FabVents R-045 : pas de « Taille » pour un labyrinthe, « Largeur fente » pour des tuiles de Truchet). L'action liée aux mesures (« Viser un taux ») est une icône de l'en-tête de la section, pour que le bloc fixé reste court.
+
+## Puces « Agir aussi sur »
+
+Pour ajouter en un clic un aspect que l'objet sélectionné n'a pas encore (FabVents R-048 : canaux d'un contrôleur) : une ligne libellé `--fs-sm` secondary, puis des puces `+ Nom` de 22 px (padding 0 8 × 0 6 px, rayon 11 px, fond `--bg-control`, bord `--border-control`, texte `--fs-sm` secondary ; survol : bord `--border-control-hover`, texte primary), écart `--s1`, retour à la ligne permis. Une puce sans objet pour le contexte reste à sa place, atténuée (`--text-disabled`, bord `--border`, sans fond), `aria-disabled`, sa raison en infobulle (la même que l'onglet correspondant). Chaque aspect actif a sa section, retirée par un `X` dans son en-tête (« Retirer de ce canal ») ; ajouter et retirer sont chacun une étape d'annulation, sans confirmation ; le focus va à la section ajoutée, ou à la puce revenue.
+
+## Nom d'un objet modifiable sur place
+
+Dans l'en-tête de l'inspecteur : icône du type + champ sans cadre au repos, 600 primary, le nom par défaut (« Point 1 ») en texte de substitution de même couleur ; cadre `--border-control` au survol, `--accent` et fond `--bg-control` au focus ; Entrée valide, Échap rend le nom enregistré ; vide = nom par défaut (rien d'écrit dans le fichier). Le nom remplace « Type n » dans les listes et sur le canevas.
 
 ## Cellule de résultat (FabSpeed)
 
@@ -163,7 +171,7 @@ Pendant un glisser de fichier au-dessus de la fenêtre : couche fixe plein écra
 
 ## Barre d'état
 
-Pastille 7 px (vert prêt, orange chargement, rouge hors service) + texte ; séparateurs 1 × 12 px `--border-strong` ; à gauche état, version, compteurs, durée du calcul ; à droite contexte (curseur, machine) ; un état transitoire important en `--warning` (« calcul au relâchement »).
+Pastille 7 px (vert prêt, orange chargement, rouge hors service) + texte ; séparateurs 1 × 12 px `--border-strong` ; à gauche état, version, compteurs, **la donnée clé du résultat** (FabVents : « 32,8 % · nervure 1,04 mm », en `--text-secondary`), durée du calcul ; à droite contexte (curseur, machine) ; un état transitoire important en `--warning` (« calcul au relâchement ») ; une donnée clé hors tolérance en `--warning` **avec** l'icône `TriangleAlert` 12 px (jamais la couleur seule), la raison en infobulle et en texte pour les lecteurs d'écran.
 
 ## Pictogrammes maison
 

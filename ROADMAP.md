@@ -76,14 +76,14 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Variations, forme cible, mode de pas et export STEP repliés avec un résumé quand ils sont actifs : le panneau tient en moins de 1 100 px.
 30. **[R-044 Onglets et sections sans collision](roadmap/items/R-044-onglets-et-sections-sans-collision.md)** · En cours · jalon v1.5
    Onglets du canevas renommés (Fixations, Morphing), stables d'une disposition à l'autre, et liés aux sections du panneau (Gravure).
-31. **[R-045 Mesures toujours visibles](roadmap/items/R-045-mesures-toujours-visibles.md)** · Spécifiée · jalon v1.5
+31. **[R-045 Mesures toujours visibles](roadmap/items/R-045-mesures-toujours-visibles.md)** · En cours · jalon v1.5
    Mesures fixées en bas de l'inspecteur, taux d'ouverture et nervure dans la barre d'état, mesures adaptées à la disposition.
-32. **[R-046 Sélecteurs illustrés et groupés](roadmap/items/R-046-selecteurs-illustres-et-groupes.md)** · Spécifiée · jalon v1.5
-   Dispositions et générateurs groupés par famille avec vignettes du moteur ; nom de la forme choisie affiché sous la grille.
-33. **[R-047 Contrôle avant export et réexport rapide](roadmap/items/R-047-controle-avant-export-et-reexport-rapide.md)** · Spécifiée · jalon v1.5
-   Le menu Exporter rappelle les avertissements (îlots, nervures fines) et ⌘E réexporte le dernier format.
-34. **[R-048 Inspecteur de contrôleur épuré](roadmap/items/R-048-inspecteur-de-controleur-epure.md)** · Spécifiée · jalon v1.5
+32. **[R-048 Inspecteur de contrôleur épuré](roadmap/items/R-048-inspecteur-de-controleur-epure.md)** · En cours · jalon v1.5
    Seuls les canaux actifs sont dépliés, une ligne « Agir aussi sur » ajoute un canal, et les contrôleurs peuvent être renommés.
+33. **[R-046 Sélecteurs illustrés et groupés](roadmap/items/R-046-selecteurs-illustres-et-groupes.md)** · Spécifiée · jalon v1.5
+   Dispositions et générateurs groupés par famille avec vignettes du moteur ; nom de la forme choisie affiché sous la grille.
+34. **[R-047 Contrôle avant export et réexport rapide](roadmap/items/R-047-controle-avant-export-et-reexport-rapide.md)** · Spécifiée · jalon v1.5
+   Le menu Exporter rappelle les avertissements (îlots, nervures fines) et ⌘E réexporte le dernier format.
 35. **[R-049 Aide à jour et premier lancement guidé](roadmap/items/R-049-aide-a-jour-et-premier-lancement-guide.md)** · Spécifiée · jalon v1.5
    Aide réécrite pour les fonctions v1.1–v1.4 et trois bulles discrètes au premier lancement, rejouables depuis l'aide.
 36. **[R-037 Rubans découpés le long des courbes guillochées](roadmap/items/R-037-rubans-decoupes-le-long-des-courbes-guillochees.md)** · Idée · jalon v1.4

@@ -1,7 +1,10 @@
 <script lang="ts">
   // Panneau droit : l'élément sélectionné (contrôleur ou tracé de chemin),
-  // ou le canal affiché ; puis les mesures du motif et les messages du moteur.
-  import { Copy, Trash2, TriangleAlert, CircleX, Info, Dices, Equal, Circle, Hexagon, Ellipse, Frame, Plus, Square, Target } from '@lucide/svelte';
+  // ou le canal affiché, qui défile ; en bas, fixés et repliables (R-045),
+  // les mesures du motif, celles de la gravure et les messages du moteur.
+  // Contrôleur (R-048) : nom modifiable, une section par canal où il agit
+  // (retirable depuis son en-tête), « Agir aussi sur » pour les autres.
+  import { Copy, Trash2, TriangleAlert, CircleX, Info, Dices, Equal, Circle, Hexagon, Ellipse, Frame, Plus, Square, Target, X } from '@lucide/svelte';
   import Section from './Section.svelte';
   import Popover from './Popover.svelte';
   import NumField from './NumField.svelte';
@@ -18,6 +21,8 @@
   import { tick } from 'svelte';
   import { isClosed, isField, isOpenPath } from '../lib/geometry';
   import { ENGRAVE_HELP_KEY, engraveHelp } from '../lib/panel-rules';
+  import { sizeRow } from '../lib/metrics';
+  import { activeChannels, addableChannels, controllerName } from '../lib/controller';
   import { baseAngle, baseAngleField, baseSize, baseSizeField, baseSpacing, baseSpacingField, sizeIsPercent, pitchLink, pitchLinked, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
 
   const key = $derived(store.selection);
@@ -31,7 +36,7 @@
   const em = $derived(report?.engraving?.metrics ?? null);
   const issues = $derived(report?.issues ?? []);
   const thin = $derived(m != null && m.bridge_min != null && m.bridge_min < store.p.fabrication.min_bridge);
-  const channels = $derived(store.tabs.filter((x): x is Channel => x !== 'path' && x !== 'plate' && x !== 'engrave'));
+  const sizeLine = $derived(sizeRow(store.p.layout.mode));
   const editKey = $derived(key ? (key.kind === 'path' ? `p${key.index}` : `${key.kind[0]}${key.id}`) : '');
   /** Champ du moteur de la géométrie sélectionnée (messages, champs soulignés). */
   const geomField = $derived(
@@ -75,16 +80,6 @@
       const i = c[ch];
       if (i) fn(i);
     }, `${ch}.${field}`);
-  }
-
-  function toggleChannel(ch: Channel, on: boolean) {
-    editCtrl((c) => {
-      if (on) {
-        c[ch] = store.defaultInfluence(ch);
-        if (isField(c.geometry)) c[ch]!.reach = 1;
-      } else delete c[ch];
-    }, `${ch}.toggle`);
-    if (!on && ch === store.channel) store.select(null);
   }
 
   const baseOf = (ch: Channel) =>
@@ -135,12 +130,31 @@
     else if (a.cleared) say('polite', t('a11y.issuesCleared'));
   });
 
+  // Canal ajouté par « Agir aussi sur » : sa section s'ouvre, défile à
+  // l'écran et prend le focus ; canal retiré : le focus va à sa puce revenue
+  // (le bouton cliqué disparaît dans les deux cas).
+  let revealed = $state<{ ch: Channel | null; n: number }>({ ch: null, n: 0 });
+  async function addChannel(id: number, ch: Channel) {
+    store.setControllerChannel(id, ch, true);
+    await tick();
+    revealed = { ch, n: revealed.n + 1 };
+    await tick();
+    (document.querySelector(`[data-section="controller.${ch}"] .toggle`) as HTMLElement | null)?.focus({ preventScroll: true });
+  }
+  async function removeChannel(id: number, ch: Channel) {
+    store.setControllerChannel(id, ch, false);
+    await tick();
+    (document.querySelector(`[data-chip="${ch}"]`) as HTMLElement | null)?.focus();
+  }
+
   const fillets = $derived(geom?.type === 'curve' ? (geom.fillets ?? []) : []);
   const allFillet = $derived(fillets.length && fillets.every((r) => r === fillets[0]) ? fillets[0] : 0);
   const node = $derived(geom?.type === 'curve' && store.node != null && store.node < geom.points.length ? store.node : null);
 </script>
 
 <aside class="panel" aria-label={t('panel.inspector')} data-zone="inspector">
+  <!-- Élément sélectionné ou canal affiché : défile au-dessus des mesures. -->
+  <div class="scroll" data-inspector-scroll>
   {#if key && geom}
     {@const g = geom}
     {@const root = key.kind === 'path' && store.p.layout.mode === 'veins'}
@@ -151,6 +165,31 @@
         {@const del = key.kind === 'engrave' ? t('engrave.removeMask') : t('ctrl.delete')}
         <button class="btn quiet icon" type="button" aria-label={del} use:tip={`${del} (⌫)`} onclick={() => store.removeSelected()}><Trash2 size={14} /></button>
       {/snippet}
+      {#if ctrl}
+        {@const id = ctrl.id}
+        <label class="kind cname-row" use:tip={t('ctrl.nameHint')}>
+          <GeometryIcon type={g.type} />
+          <input
+            class="cname"
+            type="text"
+            data-ctrl-name
+            aria-label={t('ctrl.name')}
+            placeholder={controllerName({ id }, t(`ctrl.types.${g.type}`))}
+            value={ctrl.name ?? ''}
+            onchange={(e) => store.renameController(id, (e.currentTarget as HTMLInputElement).value)}
+            onkeydown={(e) => {
+              const el = e.currentTarget as HTMLInputElement;
+              if (e.key === 'Enter') el.blur();
+              else if (e.key === 'Escape') {
+                // Rendre le nom enregistré, sans quitter la sélection.
+                e.stopPropagation();
+                el.value = ctrl?.name ?? '';
+                el.blur();
+              }
+            }}
+          />
+        </label>
+      {:else}
       <div class="kind">
         <GeometryIcon type={g.type} />
         <span
@@ -165,6 +204,7 @@
                 : `${t(`ctrl.types.${g.type}`)} ${key.id}`}</span
         >
       </div>
+      {/if}
 
       {#if g.type === 'point'}
         <NumField label="X" value={g.at.x} onchange={(v) => setGeom((x) => (x.type === 'point' ? { ...x, at: { ...x.at, x: v } } : x), 'x')} />
@@ -368,20 +408,51 @@
           {t('ctrl.fill')}
         </label>
       {/if}
+      {#if ctrl}
+        {@const id = ctrl.id}
+        {@const chips = addableChannels(ctrl, (ch) => store.tabOff(ch))}
+        {#if chips.length}
+          <!-- Canaux où le contrôleur n'agit pas encore (R-048) : un clic
+               l'y ajoute ; un canal sans objet reste atténué, la raison en
+               infobulle (même règle que les onglets). -->
+          <div class="also" role="group" aria-label={t('ctrl.alsoActOn')} data-also>
+            <span class="also-label" use:tip={t('ctrl.alsoActOnHint')}>{t('ctrl.alsoActOn')}</span>
+            {#each chips as c (c.ch)}
+              {@const name = t(`channels.${c.ch}`)}
+              <button
+                type="button"
+                class="chip"
+                class:off={!!c.off}
+                data-chip={c.ch}
+                aria-disabled={c.off ? 'true' : undefined}
+                aria-label={t('ctrl.addChannel', { channel: name })}
+                use:tip={c.off ? `${t('ctrl.addChannel', { channel: name })}\n${store.tabOffText(c.ch)}` : t('ctrl.addChannel', { channel: name })}
+                onclick={() => {
+                  if (!c.off) void addChannel(id, c.ch);
+                }}><Plus size={12} />{name}</button
+              >
+            {/each}
+          </div>
+        {/if}
+      {/if}
     </Section>
 
     {#if ctrl}
-      {#each channels as ch (ch)}
+      {#each activeChannels(ctrl) as ch (ch)}
         {@const inf = ctrl[ch]}
         {@const image = isField(ctrl.geometry)}
         {@const noise = ctrl.geometry.type === 'noise'}
-        <Section id={`controller.${ch}`} title={t(`channels.${ch}`)}>
+        {@const off = store.tabOff(ch) ? store.tabOffText(ch) : null}
+        {@const id = ctrl.id}
+        <Section id={`controller.${ch}`} title={t(`channels.${ch}`)} reveal={revealed.ch === ch ? revealed.n : 0}>
           {#snippet actions()}
-            <label class="check small" use:tip={t('ctrl.actsOnHint')}>
-              <input type="checkbox" checked={!!inf} onchange={(e) => toggleChannel(ch, (e.currentTarget as HTMLInputElement).checked)} />
-              {t('ctrl.actsOn')}
-            </label>
+            {@const label = t('ctrl.removeChannel', { channel: t(`channels.${ch}`) })}
+            <button class="btn quiet icon" type="button" data-remove-channel={ch} aria-label={label} use:tip={label} onclick={() => void removeChannel(id, ch)}><X size={14} /></button>
           {/snippet}
+          {#if off}
+            <!-- Canal sans objet pour la disposition : réglages gardés, sans effet. -->
+            <p class="muted">{off}</p>
+          {/if}
           {#if ch === 'spacing' && pitchLinked(store.p.layout)}
             <p class="muted">{t('channels.spacingLinkedTab')}</p>
           {/if}
@@ -419,7 +490,14 @@
                   { id: 'luma', label: t('ctrl.image.luma'), hint: t('ctrl.image.lumaHint') },
                   { id: 'edges', label: t('ctrl.image.edges'), hint: t('ctrl.image.edgesHint') },
                 ]}
-                onchange={(v: 'luma' | 'edges') => editInf(ch, (i) => (i.edges = v === 'edges' ? { width: 2 } : undefined), 'edges')}
+                onchange={(v: 'luma' | 'edges') =>
+                  editInf(
+                    ch,
+                    (i) => {
+                      i.edges = v === 'edges' ? { width: 2 } : undefined;
+                    },
+                    'edges',
+                  )}
               />
               {#if inf.edges}
                 <NumField
@@ -686,8 +764,6 @@
                 </Field>
               {/if}
             {/if}
-          {:else}
-            <p class="muted">{t('ctrl.inactive')}</p>
           {/if}
         </Section>
       {/each}
@@ -806,7 +882,7 @@
             <li>
               <button type="button" class="row" onclick={() => store.select(it.key)}>
                 <GeometryIcon type={it.geometry.type} size={13} />
-                <span class="rname">{t(`ctrl.types.${it.geometry.type}`)} {it.key.kind === 'ctrl' ? it.key.id : ''}</span>
+                <span class="rname">{it.key.kind === 'ctrl' ? controllerName({ id: it.key.id, name: it.name }, t(`ctrl.types.${it.geometry.type}`)) : t(`ctrl.types.${it.geometry.type}`)}</span>
                 <span class="rval tabular">{ch === 'angle' ? `${num(inf.target, 0)}°` : ch === 'morph' ? pct(inf.target * 100) : ch === 'size' && sizeIsPercent(store.p.layout) ? pct(inf.target) : fmtLen(inf.target, store.units)}</span>
               </button>
             </li>
@@ -817,8 +893,69 @@
       {/if}
     </Section>
   {/if}
+  </div>
 
+  <!-- Mesures, gravure et messages fixés en bas (R-045) : toujours visibles,
+       repliables ; ils défilent à leur tour s'ils dépassent la moitié du panneau. -->
+  <div class="pinned" data-inspector-pinned>
   <Section id="metrics" title={t('metrics.title')}>
+    {#snippet actions()}
+      <!-- Solveur dans l'en-tête (R-045) : les mesures fixées restent courtes,
+           et il reste accessible section repliée. -->
+      {#if m}
+          <Popover label={t('solve.title')} width={280}>
+            {#snippet trigger({ open, toggle })}
+              <button class="btn quiet icon solve" class:open type="button" aria-label={t('solve.open')} use:tip={`${t('solve.open')}\n${t('solve.hint')}`} onclick={toggle}><Target size={14} /></button>
+            {/snippet}
+            {#snippet content({ close })}
+              {@const link = pitchLink(store.p.layout)?.mode ?? 'free'}
+              <div class="solver">
+                {#if store.p.perforate === false}
+                  <!-- Plaque sans perforation (R-038) : solveur désactivé, rien à régler. -->
+                  <p class="muted">{t('solve.offNote')}</p>
+                {:else}
+                  <NumField label={t('solve.target')} kind="percent" decimals={1} min={0.001} max={0.99} value={solveTarget} onchange={(v) => (solveTarget = v)} />
+                  {#if link === 'proportional'}
+                    <!-- Pas proportionnel : le taux ne dépend pas de la taille. -->
+                    <p class="muted">{t('solve.proportionalNote')}</p>
+                  {:else if store.p.layout.mode === 'turing'}
+                    <!-- Labyrinthe : le solveur corrige le taux visé, l'échelle ne règle pas le taux. -->
+                    <p class="muted">{t('solve.turingNote')}</p>
+                  {:else if store.p.layout.mode === 'veins'}
+                    <!-- Nervures : pas de solveur (chaque essai refait la croissance). -->
+                    <p class="muted">{t('solve.veinsNote')}</p>
+                  {:else}
+                    <p class="sub">{t('solve.vary')}</p>
+                    <Segmented
+                      label={t('solve.vary')}
+                      value={solveParam}
+                      options={[
+                        { id: 'size', label: t('solve.size'), hint: t('solve.sizeHint') },
+                        link === 'gap'
+                          ? { id: 'spacing', label: t('solve.gap'), hint: t('solve.gapHint') }
+                          : { id: 'spacing', label: t('solve.spacing'), hint: t('solve.spacingHint') },
+                      ]}
+                      onchange={(v: 'size' | 'spacing') => (solveParam = v)}
+                    />
+                  {/if}
+                  <p class="muted">{t('solve.note')}</p>
+                {/if}
+                <button
+                  class="btn primary"
+                  type="button"
+                  disabled={solving || store.p.layout.mode === 'veins' || store.p.perforate === false}
+                  onclick={async () => {
+                    solving = true;
+                    await store.solveOpenRatio(solveTarget * 100, link === 'proportional' ? 'spacing' : store.p.layout.mode === 'turing' ? 'size' : solveParam);
+                    solving = false;
+                    close();
+                  }}>{t('solve.run')}</button
+                >
+              </div>
+            {/snippet}
+          </Popover>
+      {/if}
+    {/snippet}
     {#if m}
       <dl class="metrics">
         <dt>{t('metrics.holes')}</dt>
@@ -827,12 +964,17 @@
         <dd class="tabular strong" use:tip={t('metrics.openRatioHint')}>{pct(m.open_ratio, 1)}</dd>
         <dt>{t('metrics.openArea')}</dt>
         <dd class="tabular">{fmtArea(m.open_area, store.units)}</dd>
-        <dt>{t('metrics.size')}</dt>
-        <dd class="tabular">
-          {#if m.size_min != null && m.size_max != null}
-            {m.size_max - m.size_min < 0.005 ? fmtLen(m.size_min, store.units) : `${fmtLen(m.size_min, store.units)} – ${fmtLen(m.size_max, store.units)}`}
-          {:else}—{/if}
-        </dd>
+        {#if sizeLine}
+          <!-- Pas de « Taille » pour les cellules, labyrinthes, nervures et
+               rubans (diamètre d'un disque de même aire, sans intérêt) ;
+               largeur des fentes de Truchet. -->
+          <dt use:tip={sizeLine === 'slot' ? t('metrics.slotHint') : undefined} data-metric={sizeLine}>{sizeLine === 'slot' ? t('metrics.slot') : t('metrics.size')}</dt>
+          <dd class="tabular">
+            {#if m.size_min != null && m.size_max != null}
+              {m.size_max - m.size_min < 0.005 ? fmtLen(m.size_min, store.units) : `${fmtLen(m.size_min, store.units)} – ${fmtLen(m.size_max, store.units)}`}
+            {:else}—{/if}
+          </dd>
+        {/if}
         {#if m.islands > 0}
           <dt>{t('metrics.islands')}</dt>
           <dd class="tabular warn">{num(m.islands, 0)}</dd>
@@ -850,57 +992,6 @@
           <dd class="tabular">{num(report.stats.removed_cull, 0)}</dd>
         {/if}
       </dl>
-      <Popover label={t('solve.title')} width={280}>
-        {#snippet trigger({ open, toggle })}
-          <button class="btn solve" class:open type="button" use:tip={t('solve.hint')} onclick={toggle}><Target size={14} /> {t('solve.open')}</button>
-        {/snippet}
-        {#snippet content({ close })}
-          {@const link = pitchLink(store.p.layout)?.mode ?? 'free'}
-          <div class="solver">
-            {#if store.p.perforate === false}
-              <!-- Plaque sans perforation (R-038) : solveur désactivé, rien à régler. -->
-              <p class="muted">{t('solve.offNote')}</p>
-            {:else}
-              <NumField label={t('solve.target')} kind="percent" decimals={1} min={0.001} max={0.99} value={solveTarget} onchange={(v) => (solveTarget = v)} />
-              {#if link === 'proportional'}
-                <!-- Pas proportionnel : le taux ne dépend pas de la taille. -->
-                <p class="muted">{t('solve.proportionalNote')}</p>
-              {:else if store.p.layout.mode === 'turing'}
-                <!-- Labyrinthe : le solveur corrige le taux visé, l'échelle ne règle pas le taux. -->
-                <p class="muted">{t('solve.turingNote')}</p>
-              {:else if store.p.layout.mode === 'veins'}
-                <!-- Nervures : pas de solveur (chaque essai refait la croissance). -->
-                <p class="muted">{t('solve.veinsNote')}</p>
-              {:else}
-                <p class="sub">{t('solve.vary')}</p>
-                <Segmented
-                  label={t('solve.vary')}
-                  value={solveParam}
-                  options={[
-                    { id: 'size', label: t('solve.size'), hint: t('solve.sizeHint') },
-                    link === 'gap'
-                      ? { id: 'spacing', label: t('solve.gap'), hint: t('solve.gapHint') }
-                      : { id: 'spacing', label: t('solve.spacing'), hint: t('solve.spacingHint') },
-                  ]}
-                  onchange={(v: 'size' | 'spacing') => (solveParam = v)}
-                />
-              {/if}
-              <p class="muted">{t('solve.note')}</p>
-            {/if}
-            <button
-              class="btn primary"
-              type="button"
-              disabled={solving || store.p.layout.mode === 'veins' || store.p.perforate === false}
-              onclick={async () => {
-                solving = true;
-                await store.solveOpenRatio(solveTarget * 100, link === 'proportional' ? 'spacing' : store.p.layout.mode === 'turing' ? 'size' : solveParam);
-                solving = false;
-                close();
-              }}>{t('solve.run')}</button
-            >
-          </div>
-        {/snippet}
-      </Popover>
     {:else}
       <p class="muted">{t('status.loading')}</p>
     {/if}
@@ -937,14 +1028,110 @@
   <!-- Régions annoncées (toujours présentes, pour que leurs changements soient lus). -->
   <div class="sr-only" role="status" aria-live="polite" data-live="polite">{livePolite}</div>
   <div class="sr-only" role="alert" aria-live="assertive" data-live="assertive">{liveAssertive}</div>
+  </div>
 </aside>
 
 <style>
   .panel {
+    display: flex;
+    flex-direction: column;
     background: var(--bg-panel);
     border-left: 1px solid var(--border);
-    overflow-y: auto;
     min-height: 0;
+  }
+
+  .scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* Fixé en bas : un trait plus marqué le sépare de ce qui défile ; la
+     dernière section n'a pas de trait sous elle. */
+  .pinned {
+    flex: none;
+    max-height: 50%;
+    overflow-y: auto;
+    border-top: 1px solid var(--border);
+  }
+
+  .pinned > :global(.section:last-of-type) {
+    border-bottom: 0;
+  }
+
+  .cname-row {
+    cursor: text;
+  }
+
+  /* Nom du contrôleur modifiable sur place : sans cadre au repos, comme un
+     titre ; cadre au survol, accent au focus. */
+  .cname {
+    flex: 1;
+    min-width: 0;
+    height: 24px;
+    margin-left: -3px;
+    padding: 0 3px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: 600;
+  }
+
+  .cname:hover {
+    border-color: var(--border-control);
+  }
+
+  .cname:focus {
+    border-color: var(--accent);
+    background: var(--bg-control);
+    outline: none;
+  }
+
+  .cname::placeholder {
+    color: var(--text-primary);
+    opacity: 1;
+  }
+
+  .also {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1);
+    padding-top: var(--s1);
+  }
+
+  .also-label {
+    margin-right: 2px;
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+  }
+
+  /* Puce « + Canal » : ajoute le canal en un clic. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 22px;
+    padding: 0 8px 0 6px;
+    background: var(--bg-control);
+    border: 1px solid var(--border-control);
+    border-radius: 11px;
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+  }
+
+  .chip:hover {
+    border-color: var(--border-control-hover);
+    color: var(--text-primary);
+  }
+
+  .chip.off {
+    background: transparent;
+    border-color: var(--border);
+    color: var(--text-disabled);
+    cursor: default;
   }
 
   .kind {
@@ -963,10 +1150,6 @@
     color: var(--text-secondary);
     font-size: var(--fs-sm);
     cursor: pointer;
-  }
-
-  .check.small {
-    font-size: var(--fs-xs);
   }
 
   .grow-right {
@@ -1089,13 +1272,9 @@
     color: var(--warning);
   }
 
-  .solve {
-    align-self: flex-start;
-    margin-top: var(--s1);
-  }
-
   .solve.open {
-    border-color: var(--accent);
+    background: var(--bg-selected);
+    color: var(--accent-text);
   }
 
   .solver {

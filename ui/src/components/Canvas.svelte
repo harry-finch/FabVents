@@ -679,6 +679,10 @@
       ctx.stroke();
     }
 
+    // Contrôleur nommé (R-048) : son nom, discret, près de sa première
+    // poignée ; sélectionné, il précède la valeur cible dans l'étiquette.
+    const anchor = toScreen(g.type === 'noise' ? { x: 0, y: scene.extent.y } : (handles(g)[0]?.pos ?? { x: 0, y: 0 }));
+    if (it.name && (!sel || !inf)) nameTag(ctx, it.name, anchor.x + 10, anchor.y - 22);
     if (!sel || !inf) return;
     // Poignée de portée et valeur cible.
     const ra = inf.repeat?.everywhere ? null : reachAnchor(g, inf.reach);
@@ -691,9 +695,16 @@
       ctx.strokeRect(r.x - 4, r.y - 4, 8, 8);
     }
     // Bruit (sans poignée) : étiquette au coin haut gauche de la plaque.
-    const anchor = toScreen(g.type === 'noise' ? { x: 0, y: scene.extent.y } : (handles(g)[0]?.pos ?? { x: 0, y: 0 }));
-    const label = scene.tab === 'angle' ? `${numTrim(inf.target, 1)}°` : scene.tab === 'morph' ? pct(inf.target * 100) : fmtLen(inf.target, scene.units, 2);
-    tag(ctx, label, anchor.x + 10, anchor.y - 22);
+    const value = scene.tab === 'angle' ? `${numTrim(inf.target, 1)}°` : scene.tab === 'morph' ? pct(inf.target * 100) : fmtLen(inf.target, scene.units, 2);
+    tag(ctx, it.name ? `${it.name} · ${value}` : value, anchor.x + 10, anchor.y - 22);
+  }
+
+  /** Nom d'un contrôleur non sélectionné : même étiquette, plus discrète. */
+  function nameTag(ctx: CanvasRenderingContext2D, label: string, x: number, y: number) {
+    ctx.save();
+    ctx.globalAlpha = 0.8;
+    tag(ctx, label, x, y);
+    ctx.restore();
   }
 
   function tag(ctx: CanvasRenderingContext2D, label: string, x: number, y: number) {

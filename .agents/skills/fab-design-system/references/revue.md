@@ -26,6 +26,8 @@
 | Dégradés, images d'ambiance, animations décoratives | Rien : le travail de l'utilisateur est l'image |
 | Illustration libre (image de banque, personnage, pictogramme agrandi), ou figure hors de ses emplacements | Figure au trait de `fab-illustration-system`, neutre, là où il n'y a pas encore de travail à montrer |
 | Paramètres tous visibles en même temps | Inspecteur contextuel, sections, « ▸ Avancé » |
+| Section par option possible, « N'agit pas ici » + case « Actif » répétés | Une section par aspect actif (retirable dans son en-tête), puces « Agir aussi sur » pour les autres |
+| Mesures poussées hors de l'écran par un long inspecteur | Mesures et messages fixés en bas de l'inspecteur, donnée clé dans la barre d'état |
 | Noir pur / blanc pur | Échelle de surfaces et de textes |
 | Stockage local sans `try/catch` | Toujours protégé, l'application marche sans |
 | Raccourci d'une lettre actif pendant la saisie dans un champ | Ignorer les raccourcis quand le focus est dans un champ |

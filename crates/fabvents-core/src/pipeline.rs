@@ -303,6 +303,17 @@ impl Pipeline {
     }
 
     pub fn compute(&mut self, p: &Project) -> Frame<'_> {
+        // Le nom d'un contrôleur (R-048) n'agit pas sur la géométrie : retiré
+        // avant les clés de cache, renommer ne recalcule rien.
+        let unnamed;
+        let p = if p.controllers.iter().any(|c| c.name.is_some()) {
+            let mut q = p.clone();
+            q.controllers.iter_mut().for_each(|c| c.name = None);
+            unnamed = q;
+            &unnamed
+        } else {
+            p
+        };
         self.last_runs = [false; 5];
         self.simulated = false;
         self.engraved_run = false;
@@ -1657,6 +1668,18 @@ mod tests {
         p.fabrication.min_bridge = 2.0;
         pl.compute(&p);
         assert_eq!(pl.last_runs, [false, false, true, true, false]);
+    }
+
+    #[test]
+    fn renaming_a_controller_changes_nothing() {
+        // Le nom (R-048) ne touche ni la géométrie ni les étages en cache.
+        let mut p = Project::example();
+        let mut pl = Pipeline::new();
+        let before = pl.compute(&p).fingerprint();
+        p.controllers[0].name = Some("Centre".into());
+        let after = pl.compute(&p).fingerprint();
+        assert_eq!(pl.last_runs, [false; 5]);
+        assert_eq!(before, after);
     }
 
     #[test]

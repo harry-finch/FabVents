@@ -57,3 +57,9 @@ Le format passe en version 2, sans migration (champs nouveaux optionnels). La r�
 ## Validation
 
 Tests `field` (côté, prolongement, remplissage, symétrie et paliers, image, disparition reproductible et proportionnelle ; répétition : crêtes et creux au millième, créneau à deux valeurs et transitions franches, portée comme enveloppe, côté et prolongement, créneau sur l'angle, crêtes de l'aperçu), `pipeline` (disparition dans un motif ; empreintes de la 1.0 inchangées), `validate` (géométries et options invalides, période nulle ou négative, répétition d'un bruit) ; essais dans le navigateur. R-027 : `field` (niveaux et gamma, seuil à deux valeurs, contours d'un disque : maximum sur le cercle, nul au centre et au loin, épaisseur, inversion et seuil des contours), `pipeline::reference_set` (empreintes des images avant R-027, réglages écrits au neutre, seuil 128 : deux tailles sur la plaque, contours sur le canal Forme), `validate` (domaines, niveaux inversés, réglages ignorés sur un bruit), `project` (lecture d'un v5, champs omis au neutre, aller-retour), `fabvents-wasm` (aperçu de l'image traitée).
+
+### Nom du contrôleur (v1.5, R-048)
+
+- **Sur le contrôleur** : `name`, texte facultatif donné par l'utilisateur (« Centre ») ; absent, l'interface affiche « Type n » (« Point 1 »). Champ omis quand il est absent : un projet sans nom s'écrit comme avant, au caractère près (format inchangé, version 6). L'interface normalise la saisie (espaces de bord et répétés retirés ; vide = absent) ; le moteur n'en contrôle pas le contenu.
+- **Sans effet sur le calcul** : `Pipeline::compute` retire les noms avant de former ses clés de cache ; renommer ne recalcule aucun étage et la géométrie reste identique au micron (empreintes figées inchangées).
+- La gravure n'est pas un canal du contrôleur : un calque suit les canaux des contrôleurs (`follow`, ADR-0023) ; l'inspecteur le dit dans la section du canal suivi plutôt que d'offrir un canal « Gravure ».

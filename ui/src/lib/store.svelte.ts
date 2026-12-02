@@ -57,6 +57,7 @@ import {
 } from './types';
 import type { UnitSystem } from './format';
 import { availableTabs, countKey, TAB_SECTION, tabOff, type TabFacts, type TabOff } from './tabs';
+import { activeChannels, controllerName as nameOf, normalizeName, tabAfterRemoval } from './controller';
 import { fmtLen, num, pct } from './format';
 
 const PROJECT_KEY = 'fabvents.project.v1';
@@ -114,6 +115,8 @@ export interface Item {
   influence: Influence | null;
   /** Tracé fermé dont l'intérieur reçoit la cible. */
   fill: boolean;
+  /** Nom donné au contrôleur (R-048). */
+  name?: string;
 }
 
 const keyNum = (k: ItemKey) => (k.kind === 'path' ? k.index : k.id);
@@ -317,6 +320,18 @@ class Store {
     this.project = JSON.parse(json);
     if (this.selection && !this.itemExists(this.selection)) this.select(null);
     this.#checkTab();
+    this.#followSelection();
+  }
+
+  /** Contrôleur sélectionné qui n'agit plus sur le canal affiché (annuler
+   *  l'ajout d'un canal, R-048) : l'onglet passe à un canal où il agit
+   *  encore, sinon la sélection est quittée. */
+  #followSelection() {
+    const c = this.selectedController;
+    if (!c || !this.channel || c[this.channel]) return;
+    const next = activeChannels(c).find((ch) => this.tabOff(ch) == null);
+    if (next) this.tab = next;
+    else this.select(null);
   }
 
   undo() {
@@ -507,7 +522,7 @@ class Store {
     }
     return this.p.controllers
       .filter((c) => c[ch])
-      .map((c) => ({ key: { kind: 'ctrl', id: c.id }, geometry: c.geometry, influence: c[ch]!, fill: !!c.fill }));
+      .map((c) => ({ key: { kind: 'ctrl', id: c.id }, geometry: c.geometry, influence: c[ch]!, fill: !!c.fill, name: c.name }));
   }
 
   itemExists(k: ItemKey): boolean {
@@ -715,7 +730,10 @@ class Store {
     let id = 0;
     this.edit((p) => {
       id = p.controllers.reduce((m, c) => Math.max(m, c.id), 0) + 1;
-      p.controllers.push({ ...JSON.parse(JSON.stringify(src)), id, geometry: moved });
+      // La copie reprend son nom par défaut (deux « Centre » se confondraient).
+      const copy: Controller = { ...JSON.parse(JSON.stringify(src)), id, geometry: moved };
+      delete copy.name;
+      p.controllers.push(copy);
     });
     this.select({ kind: 'ctrl', id });
   }
@@ -1200,6 +1218,47 @@ class Store {
     if (ch === 'morph') return { reach, target: 1, hard_edge: false };
     if (ch === 'spacing') return { reach, target: Math.round((baseSpacing(p.layout) ?? 8) * 5) / 10, hard_edge: false };
     return { reach, target: baseAngle(p) + 45, hard_edge: false };
+  }
+
+  /** Le contrôleur `id` agit (ou cesse d'agir) sur le canal `ch` (R-048) :
+   *  une étape d'annulation chacun. Retirer le canal affiché fait passer à
+   *  l'onglet d'un autre canal où il agit encore, la sélection gardée (sinon
+   *  elle est quittée) ; un message dit comment annuler. */
+  setControllerChannel(id: number, ch: Channel, on: boolean) {
+    const c = this.project?.controllers.find((x) => x.id === id);
+    if (!c || !!c[ch] === on) return;
+    this.edit((p) => {
+      const x = p.controllers.find((y) => y.id === id);
+      if (!x) return;
+      if (on) {
+        x[ch] = this.defaultInfluence(ch);
+        if (isField(x.geometry)) x[ch]!.reach = 1;
+        if (x.geometry.type === 'noise' && ch === 'angle') x[ch]!.symmetric = true;
+      } else delete x[ch];
+    });
+    if (on) return;
+    if (this.isSelected({ kind: 'ctrl', id })) {
+      const next = tabAfterRemoval(this.tab, ch, c, (k) => this.tabOff(k));
+      if (next == null) this.select(null);
+      else if (next !== this.tab) this.setTab(next as Tab);
+    }
+    this.toast(t('ctrl.channelRemoved', { channel: t(`channels.${ch}`) }));
+  }
+
+  /** Renomme le contrôleur `id` (vide : nom par défaut ; R-048). */
+  renameController(id: number, text: string) {
+    const name = normalizeName(text);
+    this.edit((p) => {
+      const c = p.controllers.find((x) => x.id === id);
+      if (!c) return;
+      if (name) c.name = name;
+      else delete c.name;
+    }, `c${id}.name`);
+  }
+
+  /** Nom affiché d'un contrôleur : son nom, sinon « Point 1 »… */
+  controllerName(c: Controller): string {
+    return nameOf(c, t(`ctrl.types.${c.geometry.type}`));
   }
 
   /** Unifier : donne à tous les contrôleurs du canal la portée ou la cible indiquée. */

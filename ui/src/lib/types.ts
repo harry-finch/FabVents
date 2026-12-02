@@ -701,6 +701,8 @@ export type Side = 'both' | 'left' | 'right';
 
 export interface Controller {
   id: number;
+  /** Nom donné par l'utilisateur (R-048) ; absent : « Point 1 »… */
+  name?: string;
   geometry: CtrlGeometry;
   side?: Side;
   extend?: boolean;

@@ -43,7 +43,7 @@ Grille CSS de la fenêtre : `grid-template-rows: auto 1fr auto; height: 100vh`. 
 - Un panneau = une pile de **sections repliables** (`Section`), séparées par un trait `--divider`. Éviter les grandes cartes décoratives ; un encart compact peut identifier une source ou une décision.
 - Défilement vertical du panneau entier (`overflow-y: auto`), jamais de défilement horizontal : un contenu qui déborde est un défaut.
 - Panneau gauche : **ce que l'on fabrique**, dans l'ordre de travail, sections numérotées (① Plaque ② Disposition ③ Forme ④ Bords ⑤ Fabrication ; FabSpeed : machine, matière, fraise, opération).
-- Panneau droit : **ce qui est sélectionné, puis ce que l'on obtient** : l'élément ou le canal en tête, puis Mesures, puis Messages. (FabSpeed : l'assistant et les messages.)
+- Panneau droit : **ce qui est sélectionné, puis ce que l'on obtient** : l'élément ou le canal en tête, puis Mesures, puis Messages. (FabSpeed : l'assistant et les messages.) Quand l'inspecteur d'un élément peut être long (FabVents R-045 : contrôleur Image), **ce que l'on obtient est fixé en bas** : l'élément défile seul au-dessus ; Mesures et Messages restent des sections repliables, séparées par un trait `--border`, la moitié du panneau au plus (au-delà, ils défilent à leur tour). La donnée clé est aussi dans la barre d'état.
 
 ## Section
 
