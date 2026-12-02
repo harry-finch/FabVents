@@ -23,6 +23,7 @@
   import { tip } from '../lib/tip';
   import { roving } from '../lib/roving';
   import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type TruchetTile, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type FlowLayout, type Vec2, type GridPattern, type MeshCell, type PathSourceType, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
+  import { peeked, type Peek } from '../lib/pickers';
 
   const p = $derived(store.p);
   const l = $derived(p.layout);
@@ -360,6 +361,19 @@
   const SHAPES: ShapeType[] = ['circle', 'rectangle', 'polygon', 'star', 'slot', 'ellipse', 'diamond', 'cross', 'chevron', 'leaf', 'bridged_ring', 'custom'];
   /** Formes possibles comme cible du canal Morphing (l'anneau à ponts a plusieurs pièces). */
   const TARGETS = SHAPES.filter((s) => s !== 'bridged_ring');
+  // Nom écrit sous les grilles de formes (R-046) : la forme choisie, ou
+  // celle survolée / focalisée.
+  let shapePeek = $state<Peek<ShapeType>>({ hover: null, focus: null });
+  let targetPeek = $state<Peek<ShapeType | 'none'>>({ hover: null, focus: null });
+  function peekOn<T extends string>(peek: Peek<T>, v: T) {
+    return {
+      onpointerenter: () => (peek.hover = v),
+      onpointerleave: () => (peek.hover = null),
+      onfocus: () => (peek.focus = v),
+      onblur: () => (peek.focus = null),
+    };
+  }
+  const shapeName = (s: ShapeType | 'none') => (s === 'none' ? t('shape.noTarget') : t(`shape.types.${s}`));
   const DEFAULT_KIND: Record<ShapeType, ShapeKind> = {
     circle: { type: 'circle' },
     rectangle: { type: 'rectangle', aspect: 0.6, corner: 0.5 },
@@ -1092,11 +1106,12 @@
             aria-checked={kind.type === s}
             aria-label={t(`shape.types.${s}`)}
             class:on={kind.type === s}
-            use:tip={t(`shape.types.${s}`)}
+            {...peekOn(shapePeek, s)}
             onclick={() => setShape(s)}><ShapeGlyph type={s} /></button
           >
         {/each}
       </div>
+      <p class="shape-name" aria-hidden="true">{shapeName(peeked(shapePeek, kind.type))}</p>
       <NumField label={sizeLabel} hint={t('shape.sizeHint')} field="shape.size" min={0} value={p.shape.size} onchange={(v) => store.edit((q) => (q.shape.size = v), 'shape.size')} />
       {#if kind.type === 'custom'}
         <button class="btn import" type="button" use:tip={t('workshop.openHint')} onclick={() => (store.workshop = 'kind')}><PenTool size={14} /> {t('workshop.open')}</button>
@@ -1164,7 +1179,7 @@
           <p class="note">{t('shape.ringNoMorph')}</p>
         {/if}
         <div class="shapes" role="radiogroup" aria-label={t('shape.target')} use:roving>
-          <button type="button" role="radio" aria-checked={morphType === 'none'} aria-label={t('shape.noTarget')} class:on={morphType === 'none'} use:tip={t('shape.noTarget')} onclick={() => setMorph('none')}><Ban size={16} /></button>
+          <button type="button" role="radio" aria-checked={morphType === 'none'} aria-label={t('shape.noTarget')} class:on={morphType === 'none'} {...peekOn(targetPeek, 'none')} onclick={() => setMorph('none')}><Ban size={16} /></button>
           {#each TARGETS as s (s)}
             <button
               type="button"
@@ -1173,11 +1188,12 @@
               aria-label={t(`shape.types.${s}`)}
               class:on={morphType === s}
               disabled={kind.type === 'bridged_ring' && morphType !== s}
-              use:tip={t(`shape.types.${s}`)}
+              {...peekOn(targetPeek, s)}
               onclick={() => setMorph(s)}><ShapeGlyph type={s} /></button
             >
           {/each}
         </div>
+        <p class="shape-name" aria-hidden="true">{shapeName(peeked(targetPeek, morphType))}</p>
         {#if morphType === 'custom'}
           <button class="btn import" type="button" onclick={() => (store.workshop = 'morph')}><PenTool size={14} /> {t('shape.editTarget')}</button>
         {/if}
@@ -1378,6 +1394,14 @@
     background: var(--segment-track);
     border: 1px solid var(--border-control);
     border-radius: var(--radius);
+  }
+
+  .shape-name {
+    margin: -4px 0 0;
+    min-height: 1.45em;
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+    line-height: 1.45;
   }
 
   .shapes button {

@@ -80,7 +80,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Mesures fixées en bas de l'inspecteur, taux d'ouverture et nervure dans la barre d'état, mesures adaptées à la disposition.
 32. **[R-048 Inspecteur de contrôleur épuré](roadmap/items/R-048-inspecteur-de-controleur-epure.md)** · En cours · jalon v1.5
    Seuls les canaux actifs sont dépliés, une ligne « Agir aussi sur » ajoute un canal, et les contrôleurs peuvent être renommés.
-33. **[R-046 Sélecteurs illustrés et groupés](roadmap/items/R-046-selecteurs-illustres-et-groupes.md)** · Spécifiée · jalon v1.5
+33. **[R-046 Sélecteurs illustrés et groupés](roadmap/items/R-046-selecteurs-illustres-et-groupes.md)** · En cours · jalon v1.5
    Dispositions et générateurs groupés par famille avec vignettes du moteur ; nom de la forme choisie affiché sous la grille.
 34. **[R-047 Contrôle avant export et réexport rapide](roadmap/items/R-047-controle-avant-export-et-reexport-rapide.md)** · Spécifiée · jalon v1.5
    Le menu Exporter rappelle les avertissements (îlots, nervures fines) et ⌘E réexporte le dernier format.

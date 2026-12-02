@@ -2,7 +2,7 @@
 id: R-046
 titre: "Sélecteurs illustrés et groupés"
 resume: "Dispositions et générateurs groupés par famille avec vignettes du moteur ; nom de la forme choisie affiché sous la grille."
-statut: specifiee
+statut: en-cours
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02

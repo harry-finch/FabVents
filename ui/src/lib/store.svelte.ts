@@ -13,6 +13,7 @@
 // tracé) dans l'onglet Gravure.
 
 import { gallery } from './gallery.svelte';
+import { thumbs } from './thumbs.svelte';
 import { EngineClient } from './engine';
 import { t } from './i18n.svelte';
 import { rasterFromFile } from './image';
@@ -226,8 +227,9 @@ class Store {
       this.#example = example;
       this.#blank = blank;
       void this.#restore();
-      // Vignettes de la galerie calculées d'avance, après le premier dessin.
-      setTimeout(() => void gallery.load(this.engine), 1500);
+      // Vignettes des sélecteurs (R-046) et de la galerie calculées
+      // d'avance, après le premier dessin.
+      setTimeout(() => void thumbs.loadAll(this.engine).then(() => gallery.load(this.engine)), 1000);
     };
     this.engine.onFailed = () => (this.engineState = 'failed');
     this.engine.onFrame = (f) => {

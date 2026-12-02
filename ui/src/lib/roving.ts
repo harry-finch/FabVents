@@ -5,16 +5,20 @@
 //   `aria-selected` ou `aria-pressed` vrai), sinon le premier ;
 // - les flèches déplacent le focus (voir `nextIndex`), sans choisir ;
 // - Entrée ou Espace choisit (clic natif du bouton).
-// Les colonnes d'une grille CSS sont lues sur le conteneur ; `cols` les impose.
+// Les colonnes d'une grille CSS sont lues sur le conteneur ; `cols` les impose ;
+// `spatial` suit la place des éléments à l'écran (groupes de tailles
+// différentes, sélecteur illustré, R-046).
 
 import type { Action } from 'svelte/action';
-import { nextIndex } from './keyboard';
+import { nextIndex, spatialIndex } from './keyboard';
 
 export type RovingOptions = {
   /** Sélecteur des éléments (défaut : les boutons enfants directs). */
   items?: string;
   /** Colonnes (défaut : celles de la grille CSS du conteneur, sinon une rangée). */
   cols?: number;
+  /** ↑ ↓ vers l'élément le plus proche à l'écran (voir `spatialIndex`). */
+  spatial?: boolean;
 };
 
 const CURRENT = '[aria-checked="true"], [aria-selected="true"], [aria-pressed="true"]';
@@ -49,7 +53,17 @@ export const roving: Action<HTMLElement, RovingOptions | undefined> = (node, opt
     const items = list();
     const i = items.findIndex((el) => el === e.target || el.contains(e.target as Node));
     if (i < 0) return;
-    const j = nextIndex(e.key, i, items.length, cols(items.length), (k) => off(items[k]));
+    const j = opts.spatial
+      ? spatialIndex(
+          e.key,
+          i,
+          items.map((el) => {
+            const r = el.getBoundingClientRect();
+            return { x: r.left, y: r.top, w: r.width, h: r.height };
+          }),
+          (k) => off(items[k]),
+        )
+      : nextIndex(e.key, i, items.length, cols(items.length), (k) => off(items[k]));
     if (j == null) return;
     e.preventDefault();
     if (j !== i) items[j].focus();

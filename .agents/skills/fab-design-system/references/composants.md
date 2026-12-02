@@ -82,7 +82,7 @@ Voir [mise-en-page.md](mise-en-page.md). Numéro d'étape : cercle de 16 px, chi
 
 ## `Popover` — menus et sélecteurs
 
-- Panneau fixe (n'est pas rogné par un panneau qui défile), fond `--bg-elevated`, rayon 6 px, `--shadow-pop`, padding 4 px, largeur fixée (260–320 px), hauteur ≤ 520 px.
+- Panneau fixe (n'est pas rogné par un panneau qui défile), fond `--bg-elevated`, rayon 6 px, `--shadow-pop`, padding 4 px, largeur fixée (260–320 px), hauteur ≤ 520 px (sauf le sélecteur illustré, ci-dessous).
 - S'ouvre sous le déclencheur, au-dessus s'il manque de place ; se ferme au clic extérieur, à Échap (focus rendu au déclencheur), au défilement d'un autre élément, au redimensionnement.
 - Déclencheur : bouton avec chevron `ChevronDown` 13 px ; ouvert = fond `--bg-hover` (bouton de barre) ou bord `--accent` (sélecteur dans un panneau).
 - **Ligne de menu** : `display: flex; gap: 8px; padding: 6px 8px; rayon 4 px`, icône 14 px secondary, nom primary 500, à droite raccourci (`--fs-xs` muted) ; survol `--bg-hover` ; désactivée à opacité 0,45.
@@ -90,6 +90,20 @@ Voir [mise-en-page.md](mise-en-page.md). Numéro d'étape : cercle de 16 px, chi
 - Séparateur : 1 px `--divider`, marge 4 px. Sous-titre de groupe : `--fs-xs` 600 majuscules 0,04em `--text-section`, marge `8px 8px 4px`.
 - Pastilles d'action rapide (gabarits 40 / 60 / 80…) : 24 px, fond `--bg-control`, bord `--border`, survol bord `--accent`, icône 12 px.
 - Note en pied de menu : `--fs-xs` muted (« Ou déposez un fichier dans la fenêtre ») ; avertissement en tête : même taille en `--warning` (« Corrigez les erreurs avant d'exporter »).
+
+### Sélecteur illustré (FabVents R-046)
+
+Pour choisir parmi **plus d'une dizaine d'options qui se reconnaissent mieux à l'image qu'au nom** (dispositions, générateurs de gravure) : `Popover` en mode `side`, déclencheur `.input` inchangé (pictogramme 15 px, nom, chevron).
+
+- Panneau ouvert **à côté** du déclencheur (à droite, sinon à gauche, écart 8 px), **600 px** de large, aussi haut que la fenêtre moins 8 px de chaque côté, remonté pour ne jamais en dépasser le bas, défilement interne au-delà. C'est la seule exception aux 320 × 520 px d'un `Popover`.
+- Options **groupées par famille** (sous-titre de groupe comme ci-dessus, 5 groupes au plus), **cartes sur deux colonnes** (écart 2 px) : vignette **64 × 48 px** (fond `--canvas-bg`, bord `--border`, rayon 4 px ; plaque `--plate-fill` en pair-impair, ou traits `--engrave-stroke` de 0,9 px), nom 500 primary, **une description courte** (`--fs-sm` muted, ≤ 52 caractères, deux lignes au plus), padding `5px 6px`. Survol `--bg-hover` ; option courante : fond `--bg-selected`, bord de vignette `--accent`, coche 14 px `--accent-text` en haut à droite. Vignette en calcul : rectangle `--neutral-tint` à la même taille (rien ne bouge à l'arrivée).
+- Vignettes **calculées par le moteur** (pas d'image figée), dans le worker, d'avance après le lancement et au plus tard à l'ouverture, gardées pour la session ; moins d'une seconde à froid.
+- Clavier : `role="listbox"`, groupes `role="group"`, cartes `role="option"` + `aria-selected` ; `use:roving` avec `spatial` (↑ ↓ vers la carte la plus proche à l'écran) ; à l'ouverture le focus va à l'option courante ; Entrée / Espace choisit et rend le focus au déclencheur ; Échap ferme.
+- Mesure : à 1100 × 800, le sélecteur de 16 dispositions tient en un écran (680 px).
+
+### Nom sous une grille de pictogrammes
+
+Une grille de pictogrammes dont certains se ressemblent (formes) porte **sous elle** une ligne `--fs-sm` secondary, marge haute −4 px, qui écrit le nom de l'option choisie (« Feuille ») ; au survol ou au focus d'une tuile, son nom la remplace. Pas d'infobulle sur les tuiles : la ligne la remplace sans masquer la grille. Les tuiles gardent leur `aria-label` ; la ligne est `aria-hidden`.
 
 ## Menu contextuel (clic droit sur le canevas)
 

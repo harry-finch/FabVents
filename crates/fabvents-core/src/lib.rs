@@ -42,6 +42,7 @@ pub mod shape;
 pub mod solid;
 pub mod solve;
 pub mod templates;
+pub mod thumbs;
 pub mod trig;
 pub mod truchet;
 pub mod turing;

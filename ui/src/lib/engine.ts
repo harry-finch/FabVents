@@ -135,6 +135,17 @@ export class EngineClient {
     return this.#call({ kind: 'gallery-thumbnail', motif });
   }
 
+  /** Vignette d'une disposition (JSON `{ width, height, path }`, R-046). */
+  layoutThumbnail(mode: string): Promise<string> {
+    return this.#call({ kind: 'layout-thumbnail', mode });
+  }
+
+  /** Vignette d'un générateur de gravure : traits sur un petit cadran
+   *  (JSON `{ width, height, path }`, chemin à tracer, R-046). */
+  engraveThumbnail(generator: string): Promise<string> {
+    return this.#call({ kind: 'engrave-thumbnail', generator });
+  }
+
   /** Générateur de gravure pour le calque `layer`, adapté à son masque
    *  (JSON du générateur) : préréglage, tirage au hasard (graine), ou
    *  générateur à ses réglages de départ ; `center` : centre du masque

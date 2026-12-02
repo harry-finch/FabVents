@@ -515,7 +515,31 @@ pub fn gallery_apply(project_json: &str, id: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub fn gallery_thumbnail(id: &str) -> Result<String, JsError> {
     let t = fabvents_core::gallery::thumbnail(motif(id)?);
-    Ok(json!({ "width": t.width, "height": t.height, "path": t.path }).to_string())
+    Ok(thumbnail_json(&t))
+}
+
+fn thumbnail_json(t: &fabvents_core::gallery::Thumbnail) -> String {
+    json!({ "width": t.width, "height": t.height, "path": t.path }).to_string()
+}
+
+/// Vignette d'une disposition (R-046) : son projet de démonstration sur la
+/// plaque des vignettes, `{"width", "height", "path"}` comme
+/// [`gallery_thumbnail`]. Erreur `layout.unknown_mode`.
+#[wasm_bindgen]
+pub fn layout_thumbnail(mode: &str) -> Result<String, JsError> {
+    fabvents_core::thumbs::layout_thumbnail(mode)
+        .map(|t| thumbnail_json(&t))
+        .ok_or_else(|| JsError::new("layout.unknown_mode"))
+}
+
+/// Vignette d'un générateur de gravure (R-046) : ses traits sur un petit
+/// cadran, `{"width", "height", "path"}`, chemin à dessiner en trait (Y
+/// vers le bas). Erreur `engraving.unknown_generator`.
+#[wasm_bindgen]
+pub fn engrave_thumbnail(kind: &str) -> Result<String, JsError> {
+    fabvents_core::thumbs::engrave_thumbnail(kind)
+        .map(|t| thumbnail_json(&t))
+        .ok_or_else(|| JsError::new("engraving.unknown_generator"))
 }
 
 /// Préréglages de gravure, dans l'ordre d'affichage : JSON
@@ -711,6 +735,22 @@ mod tests {
             serde_json::from_str(&gallery_thumbnail("honeycomb").unwrap()).unwrap();
         assert_eq!(t["width"], 120.0);
         assert!(t["path"].as_str().unwrap().starts_with('M'));
+    }
+
+    #[test]
+    fn selector_thumbnails_are_exposed() {
+        for mode in fabvents_core::thumbs::LAYOUT_MODES {
+            let t: serde_json::Value =
+                serde_json::from_str(&layout_thumbnail(mode).unwrap()).unwrap();
+            assert_eq!(t["width"], 120.0, "{mode}");
+            assert!(t["path"].as_str().unwrap().starts_with('M'), "{mode}");
+        }
+        for kind in fabvents_core::thumbs::GENERATOR_TYPES {
+            let t: serde_json::Value =
+                serde_json::from_str(&engrave_thumbnail(kind).unwrap()).unwrap();
+            assert_eq!(t["width"], 64.0, "{kind}");
+            assert!(t["path"].as_str().unwrap().starts_with('M'), "{kind}");
+        }
     }
 
     #[test]
