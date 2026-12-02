@@ -199,7 +199,7 @@ export interface MeshLayout {
   pitch: number;
   /** Nervure (mm), base du canal Taille. */
   rib: number;
-  /** Congé (mm) ; le canal Forme le mène jusqu'au cercle inscrit. */
+  /** Congé (mm) ; le canal Morphing le mène jusqu'au cercle inscrit. */
   fillet: number;
   angle: number;
   /** Angle aigu du losange (degrés, 30 à 90). */
@@ -394,7 +394,7 @@ export interface VeinsLayout {
 export type TruchetTile = 'arcs' | 'diagonals';
 
 /** Tuiles de Truchet : deux quarts de cercle (ou une diagonale) par tuile
- *  carrée, orientés au hasard ou par le canal Forme ; chaque fente s'arrête
+ *  carrée, orientés au hasard ou par le canal Morphing ; chaque fente s'arrête
  *  à pont / 2 du bord de sa tuile, sans îlot (ADR-0017). */
 export interface TruchetLayout {
   mode: 'truchet';
@@ -405,7 +405,7 @@ export interface TruchetLayout {
   width: number;
   /** Pont entre les fentes de deux tuiles voisines (mm). */
   bridge: number;
-  /** Part des tuiles dans l'orientation B (0 à 1), sans effet si le canal Forme est piloté. */
+  /** Part des tuiles dans l'orientation B (0 à 1), sans effet si le canal Morphing est piloté. */
   proportion: number;
   seed: number;
   angle: number;
@@ -590,7 +590,7 @@ export interface Shape {
   kind: ShapeKind;
   size: number;
   rotation: number;
-  /** Cible du canal Forme (morphing). */
+  /** Cible du canal Morphing (morphing). */
   morph?: ShapeKind | null;
   /** Dispersion trou par trou ; absente = aucune. */
   scatter?: Scatter;
@@ -869,7 +869,7 @@ export interface EngraveLayer {
   /** Canaux des contrôleurs que suivent les traits (R-035) ; absent : aucun.
    *  Un canal faux est absent du fichier. */
   follow?: EngraveFollow;
-  /** Second générateur du mélange (canal Forme), même nature de traits. */
+  /** Second générateur du mélange (canal Morphing), même nature de traits. */
   blend?: EngraveGenerator;
 }
 

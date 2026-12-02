@@ -22,7 +22,8 @@
   import { exportAs, isImageFile, openFile, pickFile, pickImage } from './lib/files';
   import { translate } from './lib/geometry';
   import { cycleZone, focusZone, trackZoneFocus } from './lib/zones';
-  import type { Tab, Tool } from './lib/types';
+  import type { Tool } from './lib/types';
+  import { tabForKey } from './lib/tabs';
 
   // Recalcul à chaque changement du projet (le moteur garde en cache les
   // étages inchangés ; un seul calcul en cours, le plus récent gagne).
@@ -58,7 +59,6 @@
   });
 
   const TOOL_KEYS: Record<string, Tool> = { v: 'select', h: 'hand', p: 'point', l: 'line', c: 'curve', r: 'ruler' };
-  const TAB_KEYS: Record<string, Tab> = { '1': 'size', '2': 'spacing', '3': 'angle', '4': 'path', '5': 'plate', '6': 'morph', '7': 'engrave' };
 
   function typing(e: KeyboardEvent) {
     const el = e.target as HTMLElement | null;
@@ -123,8 +123,9 @@
       store.addNoise();
     } else if (k === 'f') {
       store.fit();
-    } else if (TAB_KEYS[k] && store.tabs.includes(TAB_KEYS[k])) {
-      store.setTab(TAB_KEYS[k]);
+    } else if (tabForKey(k)) {
+      // Onglet sans objet : pas choisi, un message dit pourquoi (R-044).
+      store.chooseTab(tabForKey(k)!);
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && store.selection && store.tool !== 'curve') {
       e.preventDefault();
       store.removeSelected();

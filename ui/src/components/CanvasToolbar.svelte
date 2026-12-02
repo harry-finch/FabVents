@@ -10,17 +10,25 @@
   // d'outils » ; 3. les onglets deviennent un menu à l'onglet actif.
   // Raccourcis inchangés.
   //
+  // Onglets (R-044) : toujours les sept, dans l'ordre des raccourcis 1 à 7 ;
+  // un onglet sans objet pour la disposition reste à sa place, atténué et
+  // non activable (`aria-disabled`), son infobulle dit pourquoi. Un point
+  // discret signale un onglet qui a des éléments ; leur nombre et le
+  // raccourci sont dans l'infobulle (un chiffre à côté du nom se lisait
+  // comme le numéro de l'onglet).
+  //
   // En situation (aperçu sur photo, R-032) : changer de photo, replacer la
   // plaque, annuler / rétablir (le motif reste réglable à gauche), cadrer.
   import { Check, ChevronDown, Ellipsis, Hand, Maximize, MousePointer2, Redo2, Slash, Undo2, ZoomIn, ZoomOut, Crosshair, Spline, Image, Ruler, WavesHorizontal, ImagePlus, RotateCcw } from '@lucide/svelte';
   import Popover from './Popover.svelte';
   import { store } from '../lib/store.svelte';
-  import { t } from '../lib/i18n.svelte';
+  import { labelled, t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
   import { roving } from '../lib/roving';
   import { pct } from '../lib/format';
   import { pickImage } from '../lib/files';
   import { pitchLinked, type Tab, type Tool } from '../lib/types';
+  import { TAB_KEYS, TAB_ORDER, tabTipText } from '../lib/tabs';
   import { situation } from '../lib/situation.svelte';
 
   const TOOLS: { id: Tool; icon: typeof Hand; key: string }[] = [
@@ -31,21 +39,23 @@
     { id: 'curve', icon: Spline, key: 'C' },
   ];
 
-  const count = (tab: Tab) => {
-    const p = store.project;
-    if (!p) return 0;
-    if (tab === 'path') return p.layout.mode === 'path' ? p.layout.paths.length : p.layout.mode === 'veins' ? (p.layout.points?.length ?? 0) : 0;
-    if (tab === 'plate') return p.features?.length ?? 0;
-    if (tab === 'engrave') return p.engraving?.layers.length ?? 0;
-    return p.controllers.filter((c) => c[tab]).length;
-  };
   // Zoom : 100 % = taille réelle à l'écran (96 px par pouce CSS).
   const zoomPct = $derived((store.view.scale / (96 / 25.4)) * 100);
-  const KEYS: Record<Tab, string> = { size: '1', spacing: '2', angle: '3', path: '4', plate: '5', morph: '6', engrave: '7' };
-  /** Onglet des éléments de la disposition : tracés du Chemin, racines des Nervures. */
-  const tabName = (tab: Tab) => (tab === 'path' && store.p.layout.mode === 'veins' ? 'roots' : tab);
-  const tabTip = (tab: Tab) =>
-    `${tab === 'spacing' && pitchLinked(store.p.layout) ? t('channels.spacingLinkedTab') : t(`channels.hint.${tabName(tab)}`)} (${KEYS[tab]})`;
+  const name = (tab: Tab) => t(`channels.${store.tabName(tab)}`);
+  const off = (tab: Tab) => store.tabOff(tab) != null;
+  /** Canal gardé pour ses contrôleurs mais sans effet (Espacement quand le pas suit la taille). */
+  const idle = (tab: Tab) => tab === 'spacing' && pitchLinked(store.p.layout);
+  /** Infobulle : nom (raccourci), effet ou raison, nombre d'éléments. */
+  const tabTip = (tab: Tab) => {
+    const n = store.tabCount(tab);
+    const body = store.tabOffText(tab) ?? (idle(tab) ? t('channels.spacingLinkedTab') : t(`channels.hint.${store.tabName(tab)}`));
+    return tabTipText(name(tab), TAB_KEYS[tab], body, n ? store.countText(tab, n) : null);
+  };
+  /** Nom lu par un lecteur d'écran : nom, nombre d'éléments, raison. */
+  const tabLabel = (tab: Tab) => {
+    const n = store.tabCount(tab);
+    return [name(tab), n ? store.countText(tab, n) : null, store.tabOffText(tab)].filter(Boolean).join(', ');
+  };
 
   // Place mesurée : largeur de la barre, largeur naturelle des onglets
   // (copie invisible), du menu d'onglets. Le reste suit les dimensions du
@@ -162,18 +172,21 @@
 
   {#if level < 3}
   <div class="channels" role="tablist" aria-label={t('canvas.channel')} use:roving>
-    {#each store.tabs as tab (tab)}
+    {#each TAB_ORDER as tab (tab)}
       <button
         type="button"
         role="tab"
+        data-tab={tab}
         aria-selected={store.tab === tab}
+        aria-disabled={off(tab) || undefined}
+        aria-label={tabLabel(tab)}
         class:on={store.tab === tab}
-        class:inactive={tab === 'spacing' && pitchLinked(store.p.layout)}
+        class:inactive={idle(tab) || off(tab)}
         use:tip={tabTip(tab)}
-        onclick={() => store.setTab(tab)}
+        onclick={() => !off(tab) && store.setTab(tab)}
       >
-        {t(`channels.${tabName(tab)}`)}
-        {#if count(tab)}<span class="count tabular">{count(tab)}</span>{/if}
+        {name(tab)}
+        {#if store.tabCount(tab)}<span class="dot" aria-hidden="true"></span>{/if}
       </button>
     {/each}
   </div>
@@ -184,36 +197,39 @@
         <button
           type="button"
           class="on"
-          class:inactive={store.tab === 'spacing' && pitchLinked(store.p.layout)}
+          class:inactive={idle(store.tab)}
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label={`${t('canvas.channel')} : ${t(`channels.${tabName(store.tab)}`)}`}
+          aria-label={labelled(t('canvas.channel'), tabLabel(store.tab))}
           use:tip={tabTip(store.tab)}
           onclick={toggle}
         >
-          <span class="pname">{t(`channels.${tabName(store.tab)}`)}</span>
-          {#if count(store.tab)}<span class="count tabular">{count(store.tab)}</span>{/if}
+          <span class="pname">{name(store.tab)}</span>
+          {#if store.tabCount(store.tab)}<span class="dot tdot" aria-hidden="true"></span>{/if}
           <ChevronDown size={13} />
         </button>
       {/snippet}
       {#snippet content({ close })}
         <div role="menu" aria-label={t('canvas.channel')}>
-          {#each store.tabs as tab (tab)}
+          {#each TAB_ORDER as tab (tab)}
             <button
               type="button"
               role="menuitemradio"
               aria-checked={store.tab === tab}
+              aria-disabled={off(tab) || undefined}
+              aria-label={tabLabel(tab)}
               class="mrow"
               class:selected={store.tab === tab}
-              class:inactive={tab === 'spacing' && pitchLinked(store.p.layout)}
+              class:inactive={idle(tab) || off(tab)}
+              use:tip={tabTip(tab)}
               onclick={() => {
+                if (off(tab)) return;
                 close();
                 store.setTab(tab);
               }}
             >
-              <span class="mname">{t(`channels.${tabName(tab)}`)}</span>
-              {#if count(tab)}<span class="count tabular">{count(tab)}</span>{/if}
-              <kbd>{KEYS[tab]}</kbd>
+              <span class="mname">{name(tab)}{#if store.tabCount(tab)}<span class="dot" aria-hidden="true"></span>{/if}</span>
+              <kbd>{TAB_KEYS[tab]}</kbd>
               <span class="mcheck">{#if store.tab === tab}<Check size={14} />{/if}</span>
             </button>
           {/each}
@@ -224,10 +240,10 @@
   {/if}
   <!-- Largeur naturelle des onglets, pour choisir le palier. -->
   <div class="channels measure" aria-hidden="true" inert bind:offsetWidth={tabsW}>
-    {#each store.tabs as tab (tab)}
+    {#each TAB_ORDER as tab (tab)}
       <button type="button" tabindex="-1">
-        {t(`channels.${tabName(tab)}`)}
-        {#if count(tab)}<span class="count tabular">{count(tab)}</span>{/if}
+        {name(tab)}
+        {#if store.tabCount(tab)}<span class="dot"></span>{/if}
       </button>
     {/each}
   </div>
@@ -307,11 +323,12 @@
     flex: 1;
   }
 
-  /* Onglets compacts, actif souligné. */
+  /* Onglets compacts, actif souligné. Écart de 10 px : les sept onglets
+     tiennent à 1440 px sans passer en menu (R-044). */
   .channels {
     display: flex;
     align-items: stretch;
-    gap: var(--s3);
+    gap: 10px;
     height: 100%;
     padding-left: var(--s1);
   }
@@ -340,9 +357,18 @@
   }
 
   /* Canal sans effet (Espacement quand le pas suit la taille) : gardé
-     pour ses contrôleurs, atténué. */
+     pour ses contrôleurs, atténué. Onglet sans objet pour la disposition
+     (`aria-disabled`) : même teinte, à sa place, pas de survol. */
   .channels button.inactive,
   .channels button.inactive.on {
+    color: var(--text-disabled);
+  }
+
+  .channels button[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .channels button[aria-disabled='true']:hover {
     color: var(--text-disabled);
   }
 
@@ -399,6 +425,15 @@
     color: var(--text-disabled);
   }
 
+  .mrow[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .mrow[aria-disabled='true']:hover {
+    background: none;
+    color: var(--text-disabled);
+  }
+
   .mrow:disabled {
     opacity: 0.35;
     cursor: default;
@@ -428,14 +463,42 @@
     font-family: inherit;
   }
 
-  .count {
-    min-width: 16px;
-    padding: 0 4px;
-    border-radius: 8px;
-    background: var(--neutral-tint);
-    color: var(--text-secondary);
-    font-size: var(--fs-xs);
-    text-align: center;
+  /* Onglet qui a des éléments : point de 5 px en exposant, dans l'écart
+     qui suit le nom (la largeur de l'onglet ne change pas quand on pose le
+     premier élément) ; le nombre est dans l'infobulle. */
+  .channels button {
+    position: relative;
+  }
+
+  .dot {
+    position: absolute;
+    top: 9px;
+    right: -5px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.75;
+    pointer-events: none;
+  }
+
+  /* Menu d'onglets et son déclencheur : le point suit le nom. */
+  .mrow .dot,
+  .tdot {
+    position: static;
+    flex: none;
+  }
+
+  .mrow .dot {
+    display: inline-block;
+    margin-left: 6px;
+    vertical-align: super;
+  }
+
+  .tdot {
+    align-self: flex-start;
+    margin-top: 11px;
+    margin-left: -3px;
   }
 
   .zoom {

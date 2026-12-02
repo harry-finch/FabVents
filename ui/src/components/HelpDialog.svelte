@@ -41,6 +41,7 @@
     <ol class="steps">
       <li>{t('help.steps.pattern')}</li>
       <li>{t('help.steps.controllers')}</li>
+      <li>{t('help.steps.tabs')}</li>
       <li>{t('help.steps.check')}</li>
       <li>{t('help.steps.export')}</li>
       <li>{t('help.steps.situation')}</li>

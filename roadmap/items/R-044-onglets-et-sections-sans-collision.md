@@ -2,7 +2,7 @@
 id: R-044
 titre: "Onglets et sections sans collision"
 resume: "Onglets du canevas renommés (Fixations, Morphing), stables d'une disposition à l'autre, et liés aux sections du panneau (Gravure)."
-statut: specifiee
+statut: en-cours
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02
@@ -38,3 +38,9 @@ Supprimer la confusion entre les sections du panneau Motif (① à ⑥) et les o
 ## Vérifications de l'utilisateur
 
 - Ajouter un trou de fixation et un calque de gravure en partant de zéro, et dire si le chemin est évident.
+
+## Notes de développement
+
+- L'onglet Fixations n'ouvre pas la section ① Plaque (les fixations se règlent dans l'inspecteur) : le lien va dans l'autre sens, par une ligne « Fixations » dans la section Plaque qui mène à l'onglet.
+- Les 7 onglets toujours visibles prennent la place des outils Image, Bruit et Règle, qui passent dans le menu « … » de la barre à 1440 px.
+- Noms anglais : « Mounting » et « Morphing ».

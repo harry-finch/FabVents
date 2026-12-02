@@ -97,7 +97,7 @@ test('zone, dispersion, avancé : résumés seulement hors des valeurs neutres',
   assert.equal(frText(advancedSummary({ offset_x: 0, offset_y: 2, row_twist: 5 })), 'décalage, torsion');
 });
 
-test('forme cible : montrée si le canal Forme est piloté ou une cible choisie', () => {
+test('forme cible : montrée si le canal Morphing est piloté ou une cible choisie', () => {
   assert.equal(showTargets(null, false), false);
   assert.equal(showTargets('none', false), false);
   assert.equal(showTargets('none', true), true);

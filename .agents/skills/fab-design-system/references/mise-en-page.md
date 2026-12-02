@@ -73,7 +73,7 @@ Un panneau montre d'abord ce qui sert à chaque motif ; le reste se replie, sans
 - Résumé court, en minuscules, les morceaux séparés par une virgule, dans l'ordre du repli ; il nomme ce qui est actif, pas toutes les valeurs.
 - Un réglage dont la valeur change le sens des champs voisins (pas lié : les champs deviennent un facteur ou un écart) **s'ouvre d'office** quand il n'est pas neutre (`force`) ; on peut le refermer, son résumé reste.
 - L'état de chaque repli est mémorisé par poste (`<app>.disclosure.<id>`), comme les sections ; fermé par défaut.
-- Une grille de choix qui ne sert qu'après une autre action (forme cible d'un canal encore sans contrôleur) laisse la place à **une ligne qui mène à cette action** (« Morphing — Onglet Forme ») ; elle reparaît dès que l'action est faite ou qu'une valeur est choisie.
+- Une grille de choix qui ne sert qu'après une autre action (forme cible d'un canal encore sans contrôleur) laisse la place à **une ligne qui mène à cette action** (« Morphing — Poser un contrôleur », qui ouvre l'onglet Morphing avec l'outil Point) ; elle reparaît dès que l'action est faite ou qu'une valeur est choisie.
 - Une section sans objet (rien à régler : plaque sans perforation, gravure sans calque) est repliée d'office (`collapsed`), titre atténué ; son action d'ajout reste dans l'en-tête.
 - Une case qui active toute une section peut se placer dans l'en-tête de la section (actions à droite) : elle reste visible section repliée.
 - Les logiques de résumé et de visibilité vont dans un module pur testé (FabVents : `ui/src/lib/disclosure.ts`) ; un test vérifie qu'aucun champ n'a disparu en repliant.

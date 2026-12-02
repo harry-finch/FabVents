@@ -9,7 +9,7 @@
 //
 // Le canevas édite des « éléments » : les contrôleurs du canal affiché, les
 // tracés de la disposition Chemin dans l'onglet Chemin, les éléments de
-// plaque dans l'onglet Plaque, les masques des calques de gravure (cadran,
+// plaque dans l'onglet Fixations, les masques des calques de gravure (cadran,
 // tracé) dans l'onglet Gravure.
 
 import { gallery } from './gallery.svelte';
@@ -56,6 +56,7 @@ import {
   shapesHoles,
 } from './types';
 import type { UnitSystem } from './format';
+import { availableTabs, countKey, TAB_SECTION, tabOff, type TabFacts, type TabOff } from './tabs';
 import { fmtLen, num, pct } from './format';
 
 const PROJECT_KEY = 'fabvents.project.v1';
@@ -381,37 +382,99 @@ class Store {
 
   // ---- Onglets
 
-  /** Onglets du canevas : Taille, Espacement (si la disposition le suit),
-   *  Angle, Chemin (disposition Chemin) ou Racines (Nervures à racines
-   *  posées), Plaque (fixations, zones réservées). */
-  get tabs(): Tab[] {
-    if (!this.project) return ['size', 'angle'];
+  /** Ce que la disposition permet, pour les onglets (R-044). */
+  get tabFacts(): TabFacts {
     const l = this.p.layout;
-    // Canal Forme : pour une forme de perforation (pas pour une forme posée
-    // par la disposition), même sans forme cible encore choisie (le panneau
-    // y renvoie pour poser un premier contrôleur, puis montre les cibles ;
-    // R-043) — sauf l'anneau à ponts, qui ne se déforme pas ; pour le congé
-    // du maillage ou l'orientation des tuiles de Truchet. Canal Angle : sans
-    // effet sur les cellules du maillage.
-    const shape = this.p.shape;
-    const morph = l.mode === 'mesh' || l.mode === 'truchet' || (!shapesHoles(l) && (!!shape.morph || shape.kind.type !== 'bridged_ring'));
-    const out: Tab[] = CHANNELS.filter(
-      (c) => (c !== 'spacing' || baseSpacing(l) != null) && (c !== 'morph' || morph) && (c !== 'angle' || followsAngle(l)),
-    );
-    // Onglet Chemin : tracés dessinés seulement (une source guillochée se
-    // règle dans le panneau).
-    if ((l.mode === 'path' && pathDrawn(l)) || (l.mode === 'veins' && l.roots === 'points')) out.push('path');
-    out.push('plate', 'engrave');
-    return out;
+    return {
+      mode: l.mode,
+      spacing: baseSpacing(l) != null,
+      angle: followsAngle(l),
+      shapesHoles: shapesHoles(l),
+      // L'anneau à ponts ne se déforme pas ; une cible déjà choisie garde
+      // l'onglet pour qu'on puisse la retirer.
+      ring: this.p.shape.kind.type === 'bridged_ring' && !this.p.shape.morph,
+      pathDrawn: l.mode === 'path' && pathDrawn(l),
+      rootsPlaced: l.mode === 'veins' && l.roots === 'points',
+    };
   }
 
-  /** Canal affiché (null dans les onglets Chemin, Plaque et Gravure). */
+  /** Onglets du canevas disponibles pour la disposition, dans l'ordre
+   *  affiché (celui des raccourcis 1 à 7) : Taille, Espacement (si la
+   *  disposition le suit), Angle (s'il agit), Chemin (tracés dessinés) ou
+   *  Racines (Nervures à racines posées), Fixations (trous de fixation,
+   *  zones réservées), Morphing (pour une forme de perforation, sauf
+   *  l'anneau à ponts ; congé du maillage, orientation des tuiles de
+   *  Truchet ; R-043 : même sans cible encore choisie), Gravure. Les autres
+   *  restent affichés, atténués (`tabOff`). */
+  get tabs(): Tab[] {
+    if (!this.project) return ['size', 'angle'];
+    return availableTabs(this.tabFacts);
+  }
+
+  /** Raison pour laquelle un onglet est sans objet (null : disponible). */
+  tabOff(tab: Tab): TabOff | null {
+    return this.project ? tabOff(tab, this.tabFacts) : null;
+  }
+
+  /** Nombre d'éléments d'un onglet (contrôleurs du canal, tracés, racines,
+   *  fixations, calques de gravure). */
+  tabCount(tab: Tab): number {
+    const p = this.project;
+    if (!p) return 0;
+    if (tab === 'path') return p.layout.mode === 'path' ? p.layout.paths.length : p.layout.mode === 'veins' ? (p.layout.points?.length ?? 0) : 0;
+    if (tab === 'plate') return p.features?.length ?? 0;
+    if (tab === 'engrave') return p.engraving?.layers.length ?? 0;
+    return p.controllers.filter((c) => c[tab]).length;
+  }
+
+  /** « 3 contrôleurs », « 1 trou ou zone réservée »… */
+  countText(tab: Tab, n = this.tabCount(tab)): string {
+    const k = countKey(tab, this.project?.layout.mode ?? '');
+    return n === 1 ? t(`channels.count.${k}.one`) : t(`channels.count.${k}.other`, { n });
+  }
+
+  /** Raison d'un onglet sans objet, en clair (null : disponible). */
+  tabOffText(tab: Tab): string | null {
+    const off = this.tabOff(tab);
+    return off ? t(`channels.off.${off}`, { layout: t(`layout.modes.${this.p.layout.mode}`) }) : null;
+  }
+
+  /** Choisit un onglet ; un onglet sans objet n'est pas choisi, un message
+   *  dit pourquoi (raccourci 1 à 7). */
+  chooseTab(tab: Tab): boolean {
+    const why = this.tabOffText(tab);
+    if (why) {
+      this.toast(t('channels.offToast', { name: t(`channels.${this.tabName(tab)}`), reason: why }));
+      return false;
+    }
+    this.setTab(tab);
+    return true;
+  }
+
+  /** Nom de l'onglet des éléments de la disposition : Racines pour les
+   *  Nervures, sinon Chemin. */
+  tabName(tab: Tab): Tab | 'roots' {
+    return tab === 'path' && this.project?.layout.mode === 'veins' ? 'roots' : tab;
+  }
+
+  /** Section du panneau à ouvrir et faire défiler (`revealSeq` change à
+   *  chaque demande) : choisir l'onglet Gravure montre la section ⑥. */
+  revealId = $state<string | null>(null);
+  revealSeq = $state(0);
+  revealSection(id: string) {
+    this.revealId = id;
+    this.revealSeq++;
+  }
+
+  /** Canal affiché (null dans les onglets Chemin, Fixations et Gravure). */
   get channel(): Channel | null {
     return this.tab === 'path' || this.tab === 'plate' || this.tab === 'engrave' ? null : this.tab;
   }
 
   setTab(tab: Tab) {
     this.tab = tab;
+    const section = TAB_SECTION[tab];
+    if (section) this.revealSection(section);
     if (this.selection && !this.items.some((i) => sameKey(i.key, this.selection))) this.select(null);
   }
 
@@ -521,7 +584,7 @@ class Store {
   }
 
   /** Ajoute un contrôleur sur le canal affiché, un tracé dans l'onglet
-   *  Chemin, ou un élément dans l'onglet Plaque (point : trou de fixation ;
+   *  Chemin, ou un élément dans l'onglet Fixations (point : trou de fixation ;
    *  tracé fermé : zone réservée). */
   addItem(geometry: CtrlGeometry) {
     const ch = this.channel;
@@ -1319,7 +1382,7 @@ class Store {
     }
   }
 
-  /** Le tracé fermé sélectionné (onglet Plaque) devient le contour de la plaque. */
+  /** Le tracé fermé sélectionné (onglet Fixations) devient le contour de la plaque. */
   useAsOutline() {
     const f = this.selectedFeature;
     if (!f || f.shape.type !== 'curve') return;

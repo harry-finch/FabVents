@@ -12,7 +12,7 @@ Raccourcis de la famille (à reprendre tels quels quand la fonction existe) :
 | `⌘O` / `⌘S` | Ouvrir / enregistrer le projet |
 | `V` `H` | Outil Sélection / Main |
 | Lettre initiale | Autres outils (FabVents : `P` point, `L` ligne, `C` courbe, `R` règle, `I` image) |
-| `1` – `9` | Onglets de l'espace de travail, dans l'ordre affiché |
+| `1` – `9` | Onglets de l'espace de travail, dans l'ordre affiché (stable : un onglet sans objet reste à sa place ; sa touche dit pourquoi) |
 | `F` | Cadrer le travail |
 | `Espace` maintenu | Déplacer la vue |
 | `⌫` / `Suppr` | Supprimer la sélection |

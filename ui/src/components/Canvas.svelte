@@ -376,7 +376,7 @@
       ctx.setLineDash([]);
     }
 
-    // Zones réservées (hors onglet Plaque, où elles sont éditables).
+    // Zones réservées (hors onglet Fixations, où elles sont éditables).
     if (scene.tab !== 'plate') {
       for (const ft of scene.features) {
         if (ft.cut) continue;

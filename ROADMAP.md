@@ -74,7 +74,7 @@ La source fonctionnelle est l'inventaire de [docs/FEATURES.md](docs/FEATURES.md)
    Une tabulation par groupe et les flèches dedans, F6 entre les zones, zone principale et titres déclarés, messages du moteur annoncés.
 29. **[R-043 Panneau Motif plus court (divulgation progressive)](roadmap/items/R-043-panneau-motif-plus-court-divulgation-progressive.md)** · En cours · jalon v1.5
    Variations, forme cible, mode de pas et export STEP repliés avec un résumé quand ils sont actifs : le panneau tient en moins de 1 100 px.
-30. **[R-044 Onglets et sections sans collision](roadmap/items/R-044-onglets-et-sections-sans-collision.md)** · Spécifiée · jalon v1.5
+30. **[R-044 Onglets et sections sans collision](roadmap/items/R-044-onglets-et-sections-sans-collision.md)** · En cours · jalon v1.5
    Onglets du canevas renommés (Fixations, Morphing), stables d'une disposition à l'autre, et liés aux sections du panneau (Gravure).
 31. **[R-045 Mesures toujours visibles](roadmap/items/R-045-mesures-toujours-visibles.md)** · Spécifiée · jalon v1.5
    Mesures fixées en bas de l'inspecteur, taux d'ouverture et nervure dans la barre d'état, mesures adaptées à la disposition.

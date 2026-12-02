@@ -10,6 +10,8 @@
 | Bouton principal multiple | Un seul `btn primary` par contexte |
 | Segment actif en bleu | Segment en relief (`--bg-elevated` + liseré intérieur) |
 | Onglet actif en aplat | Texte primary + soulignement 2 px accent |
+| Onglets qui apparaissent / disparaissent selon le contexte, compteur chiffré à côté du nom | Onglets fixes, sans objet atténués avec leur raison en infobulle ; point discret, nombre dans l'infobulle |
+| Onglet qui porte le nom d'une section du panneau sans la piloter | Autre nom (Fixations, Morphing), ou onglet qui ouvre la section et section qui mène à l'onglet |
 | Bandeau d'avertissement pour une adaptation normale | Remarque `info` repliée avec compteur |
 | Couleur seule pour un état | Icône + texte |
 | Valeur bridée en silence | Message du moteur à code stable, champ souligné |

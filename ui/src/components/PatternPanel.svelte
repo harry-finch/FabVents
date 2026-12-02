@@ -12,7 +12,7 @@
   import GeneratorPicker from './GeneratorPicker.svelte';
   import GeneratorFields from './GeneratorFields.svelte';
   import EngravePresets from './EngravePresets.svelte';
-  import { Dices, PenTool, Spline, Upload, Ban, Triangle, Crosshair, Image, Shapes } from '@lucide/svelte';
+  import { Dices, PenTool, Spline, Upload, Ban, Triangle, Crosshair, Image, Shapes, CircleDot, ScanEye } from '@lucide/svelte';
   import { pickImage, pickOutline } from '../lib/files';
   import { advancedSummary, joinSummary, pitchModeNeutral, pitchModeSummary, scatterSummary, showTargets, stepSummary, variationsSummary, zoneSummary, type SummaryPart } from '../lib/disclosure';
   import { numTrim } from '../lib/format';
@@ -238,14 +238,20 @@
     store.tool = 'curve';
   }
 
-  /** Truchet : le canal Forme est-il piloté (il impose alors l'orientation) ? */
+  /** Truchet : le canal Morphing est-il piloté (il impose alors l'orientation) ? */
   const morphDriven = $derived(p.controllers.some((c) => c.morph));
-  /** Morphing : onglet Forme du canevas, outil Point pour poser un contrôleur. */
+  /** Fixations : nombre d'éléments ; sans élément, onglet Fixations et outil Point. */
+  const featureCount = $derived(p.features?.length ?? 0);
+  function addFeature() {
+    store.setTab('plate');
+    store.tool = 'point';
+  }
+  /** Morphing : onglet Morphing du canevas, outil Point pour poser un contrôleur. */
   function startMorph() {
     store.setTab('morph');
     store.tool = 'point';
   }
-  /** Truchet : orienter les tuiles par une image (onglet Forme, import). */
+  /** Truchet : orienter les tuiles par une image (onglet Morphing, import). */
   function orientByImage() {
     store.setTab('morph');
     pickImage();
@@ -352,7 +358,7 @@
   }
 
   const SHAPES: ShapeType[] = ['circle', 'rectangle', 'polygon', 'star', 'slot', 'ellipse', 'diamond', 'cross', 'chevron', 'leaf', 'bridged_ring', 'custom'];
-  /** Formes possibles comme cible du canal Forme (l'anneau à ponts a plusieurs pièces). */
+  /** Formes possibles comme cible du canal Morphing (l'anneau à ponts a plusieurs pièces). */
   const TARGETS = SHAPES.filter((s) => s !== 'bridged_ring');
   const DEFAULT_KIND: Record<ShapeType, ShapeKind> = {
     circle: { type: 'circle' },
@@ -490,6 +496,15 @@
     </label>
     <NumField label={t('plate.margin')} hint={t('plate.marginHint')} field="plate.margin" min={0} value={p.plate.margin} onchange={(v) => store.edit((q) => (q.plate.margin = v), 'plate.margin')} />
     <NumField label={t('plate.thickness')} hint={t('plate.thicknessHint')} field="plate.thickness" min={0} value={p.plate.thickness} onchange={(v) => store.edit((q) => (q.plate.thickness = v), 'plate.thickness')} />
+    <!-- Les fixations se posent sur le canevas et se règlent dans
+         l'inspecteur : la section y mène (R-044). -->
+    <Field label={t('plate.features')} hint={t('plate.featuresHint')}>
+      {#if featureCount}
+        <button class="btn quiet" type="button" use:tip={t('plate.featuresSeeHint', { count: store.countText('plate', featureCount) })} onclick={() => store.setTab('plate')}><ScanEye size={14} /> {t('plate.featuresSee')}</button>
+      {:else}
+        <button class="btn quiet" type="button" use:tip={t('plate.featuresAddHint')} onclick={addFeature}><CircleDot size={14} /> {t('plate.featuresAdd')}</button>
+      {/if}
+    </Field>
     <Disclosure id="plate.zone" label={t('zone.title')} hint={t('zone.hint')} summary={sum(zoneSummary(zone))}>
       <Segmented
         label={t('zone.title')}
@@ -1141,8 +1156,8 @@
       {#if kind.type !== 'circle'}
         <NumField label={t('shape.rotation')} kind="angle" field="shape.rotation" value={p.shape.rotation} onchange={(v) => store.edit((q) => (q.shape.rotation = v), 'shape.rotation')} />
       {/if}
-      <!-- Forme cible : seulement quand le canal Forme est piloté ou qu'une
-           cible est choisie ; sinon une ligne renvoie à l'onglet Forme (R-043). -->
+      <!-- Forme cible : seulement quand le canal Morphing est piloté ou qu'une
+           cible est choisie ; sinon une ligne renvoie à l'onglet Morphing (R-043). -->
       {#if showTargets(morphType, morphDriven)}
         <p class="sub" use:tip={t('shape.targetHint')}>{t('shape.target')}</p>
         {#if kind.type === 'bridged_ring'}

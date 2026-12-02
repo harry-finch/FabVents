@@ -8,7 +8,7 @@
   // canevas (7). Chaque valeur modifie le projet en une étape d'annulation.
   // R-035 : « Suivre les contrôleurs » canal par canal (amplitude, écart,
   // phase, mélange avec un second générateur de même nature).
-  import { ArrowDown, ArrowUp, Copy, Dices, Eye, EyeOff, Plus, Trash2 } from '@lucide/svelte';
+  import { ArrowDown, ArrowUp, Copy, Dices, Eye, EyeOff, Plus, ScanEye, Trash2 } from '@lucide/svelte';
   import Section from './Section.svelte';
   import NumField from './NumField.svelte';
   import Segmented from './Segmented.svelte';
@@ -106,7 +106,9 @@
 
 <!-- Sans calque, la section est sans objet : repliée d'office (R-043), le
      bouton + de l'en-tête ajoute le premier calque et la rouvre. -->
-<Section id="engraving" title={t('engrave.title')} step={6} collapsed={!layers.length}>
+<!-- L'onglet Gravure du canevas ouvre la section et la fait défiler à
+     l'écran (`reveal`) ; « Voir sur le canevas » mène à l'onglet (R-044). -->
+<Section id="engraving" title={t('engrave.title')} step={6} collapsed={!layers.length} reveal={store.revealId === 'engraving' ? store.revealSeq : 0}>
   {#snippet actions()}
     <button class="btn quiet icon" type="button" aria-label={t('engrave.add')} use:tip={t('engrave.addHint')} onclick={() => store.addEngraveLayer()}><Plus size={14} /></button>
   {/snippet}
@@ -135,6 +137,7 @@
       <button class="btn quiet icon" type="button" disabled={index <= 0} aria-label={t('engrave.up')} use:tip={t('engrave.upHint')} onclick={() => store.moveEngraveLayer(layer.id, -1)}><ArrowUp size={14} /></button>
       <button class="btn quiet icon" type="button" disabled={index >= layers.length - 1} aria-label={t('engrave.down')} use:tip={t('engrave.downHint')} onclick={() => store.moveEngraveLayer(layer.id, 1)}><ArrowDown size={14} /></button>
       <span class="grow"></span>
+      <button class="btn quiet see" type="button" use:tip={t('engrave.seeOnCanvasHint')} onclick={() => { store.setTab('engrave'); choose(layer); }}><ScanEye size={14} /> {t('engrave.seeOnCanvas')}</button>
       <button class="btn quiet icon" type="button" aria-label={t('engrave.duplicate')} use:tip={t('engrave.duplicate')} onclick={() => store.duplicateEngraveLayer(layer.id)}><Copy size={14} /></button>
       <button class="btn quiet icon" type="button" aria-label={t('engrave.remove')} use:tip={t('engrave.remove')} onclick={() => store.removeEngraveLayer(layer.id)}><Trash2 size={14} /></button>
     </div>
@@ -232,9 +235,6 @@
       </Disclosure>
     {:else if layer.mask.type === 'curve'}
       <p class="note">{t('engrave.curveNote', { n: layer.mask.points.length })}</p>
-    {/if}
-    {#if layer.mask.type !== 'zone' && store.tab !== 'engrave'}
-      <button class="btn quiet edit" type="button" use:tip={t('engrave.editMaskHint')} onclick={() => { store.setTab('engrave'); choose(layer); }}>{t('engrave.editMask')}</button>
     {/if}
 
     <NumField label={t('engrave.guard')} hint={t('engrave.guardHint')} field={f('guard')} min={0} value={layer.guard} onchange={(v) => setLayer('guard', v)} />
@@ -374,8 +374,7 @@
     line-height: 1.45;
   }
 
-  .add,
-  .edit {
+  .add {
     align-self: flex-start;
   }
 

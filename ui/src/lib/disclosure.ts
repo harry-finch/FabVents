@@ -93,7 +93,7 @@ export function advancedSummary(l: { offset_x?: number; offset_y?: number; row_t
 
 /** Forme cible : la grille des formes cibles n'est montrée que si le canal
  *  Forme est piloté par un contrôleur ou si une cible est déjà choisie ;
- *  sinon une ligne « Morphing » renvoie à l'onglet Forme du canevas. */
+ *  sinon une ligne « Morphing » renvoie à l'onglet Morphing du canevas. */
 export const showTargets = (target: string | null | undefined, driven: boolean) => driven || (target != null && target !== 'none');
 
 /** Résumé affiché : morceaux traduits, séparés par une virgule. */

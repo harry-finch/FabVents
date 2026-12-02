@@ -5,8 +5,12 @@
   // `collapsed` : section sans objet (Forme et Bords d'une plaque sans
   // perforation, Gravure sans calque) ; repliée d'office, rouvrable sans
   // que ce soit mémorisé, puis rendue à son état mémorisé quand `collapsed` redevient faux.
+  // `reveal` : compteur ; chaque nouvelle valeur ouvre la section (et le
+  // mémorise) et la fait défiler à l'écran dans son panneau (onglet Gravure
+  // du canevas → section ⑥, R-044).
   import { ChevronRight } from '@lucide/svelte';
-  import type { Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
+  import { revealScroll } from '../lib/tabs';
 
   let {
     id,
@@ -14,6 +18,7 @@
     step,
     open: initiallyOpen = true,
     collapsed = false,
+    reveal = 0,
     actions,
     children,
   }: {
@@ -22,6 +27,7 @@
     step?: number;
     open?: boolean;
     collapsed?: boolean;
+    reveal?: number;
     actions?: Snippet;
     children: Snippet;
   } = $props();
@@ -40,18 +46,50 @@
     open = collapsed ? false : initial();
   });
 
-  function toggle() {
-    open = !open;
-    if (collapsed) return;
+  function remember(v: boolean) {
     try {
-      localStorage.setItem(key(), open ? '1' : '0');
+      localStorage.setItem(key(), v ? '1' : '0');
     } catch {
       /* ignoré */
     }
   }
+
+  function toggle() {
+    open = !open;
+    if (!collapsed) remember(open);
+  }
+
+  // Ouverture demandée de l'extérieur : mémorisée même sans objet (la
+  // section reste ouverte quand on y ajoute le premier élément).
+  let el = $state<HTMLElement>();
+  let revealed = untrack(() => reveal);
+  $effect(() => {
+    const r = reveal;
+    if (!r || r === revealed) return;
+    revealed = r;
+    untrack(() => {
+      open = true;
+      remember(true);
+      tick().then(scrollIntoPanel);
+    });
+  });
+
+  /** Fait défiler le premier ancêtre défilant pour montrer la section. */
+  function scrollIntoPanel() {
+    if (!el) return;
+    let box = el.parentElement;
+    while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    if (!box) return;
+    const view = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const top = revealScroll(box.scrollTop, box.clientHeight, r.top - view.top, r.height);
+    if (top == null) return;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.scrollTo({ top, behavior: still ? 'auto' : 'smooth' });
+  }
 </script>
 
-<section class="section" class:open class:collapsed>
+<section class="section" class:open class:collapsed bind:this={el} data-section={id}>
   <header>
     <!-- Vrai titre (niveau 2) pour les lecteurs d'écran, même apparence (R-042). -->
     <h2 class="heading">
