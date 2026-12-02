@@ -8,4 +8,4 @@ par: agent
 fait:
 ---
 
-Fichier : dist-desktop/FabVents_1.4-dev_2026-12-01_aarch64.dmg (Apple Silicon, non signé, version affichée 1.0.0). Ouvrir le .dmg, glisser FabVents dans Applications ; au premier lancement : clic droit → Ouvrir. Puis suivre les actions de vérification des éléments R-015 à R-036 dans FabBoard. Répondre : « s'installe et se lance », ou décrire le problème.
+Fichier : dist-desktop/FabVents_1.4-dev_2026-12-02_aarch64.dmg (avec R-038) (Apple Silicon, non signé, version affichée 1.0.0). Ouvrir le .dmg, glisser FabVents dans Applications ; au premier lancement : clic droit → Ouvrir. Puis suivre les actions de vérification des éléments R-015 à R-036 dans FabBoard. Répondre : « s'installe et se lance », ou décrire le problème.
