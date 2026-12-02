@@ -7,6 +7,7 @@
   import { theme, THEMES } from '../lib/theme.svelte';
   import { store } from '../lib/store.svelte';
   import { tip } from '../lib/tip';
+  import { roving } from '../lib/roving';
   import { i18n, LOCALES, t } from '../lib/i18n.svelte';
   import { exportAs, exportPng, openRecent, pickFile } from '../lib/files';
   import { fileName, isDesktop, recentFiles } from '../lib/desktop';
@@ -28,10 +29,10 @@
   const tiles = $derived((store.p.fabrication.tiles ?? [1, 1])[0] * (store.p.fabrication.tiles ?? [1, 1])[1]);
 </script>
 
-<header class="bar">
+<header class="bar" data-zone="appbar">
   <div class="brand">
     <img class="logo" src="/fabvents-logo.svg" alt="" width="24" height="24" />
-    <span class="name">FabVents</span>
+    <h1 class="name">FabVents</h1>
     <span class="tag">{t('app.tagline')}</span>
   </div>
 
@@ -103,22 +104,22 @@
   </div>
 
   <div class="right">
-    <div class="units view" role="radiogroup" aria-label={t('situation.workspace')}>
+    <div class="units view" role="radiogroup" aria-label={t('situation.workspace')} use:roving>
       <button type="button" role="radio" aria-checked={store.workspace === 'plan'} class:on={store.workspace === 'plan'} use:tip={t('situation.planHint')} onclick={() => (store.workspace = 'plan')}><DraftingCompass size={13} /><span class="vlabel">{t('situation.plan')}</span></button>
       <button type="button" role="radio" aria-checked={store.workspace === 'situation'} class:on={store.workspace === 'situation'} use:tip={t('situation.modeHint')} onclick={() => (store.workspace = 'situation')}><ImageIcon size={13} /><span class="vlabel">{t('situation.mode')}</span></button>
     </div>
     <span class="vsep"></span>
-    <div class="units" role="radiogroup" aria-label={t('app.units')}>
+    <div class="units" role="radiogroup" aria-label={t('app.units')} use:roving>
       {#each [['mm', 'mm'], ['in', t('app.inches')]] as [id, label] (id)}
         <button type="button" role="radio" aria-checked={store.units === id} class:on={store.units === id} onclick={() => (store.units = id as 'mm' | 'in')}>{label}</button>
       {/each}
     </div>
-    <div class="units" role="radiogroup" aria-label={t('app.language')}>
+    <div class="units" role="radiogroup" aria-label={t('app.language')} use:roving>
       {#each LOCALES as l (l.id)}
         <button type="button" role="radio" aria-checked={i18n.locale === l.id} aria-label={l.label} class:on={i18n.locale === l.id} onclick={() => i18n.set(l.id)}>{l.id.toUpperCase()}</button>
       {/each}
     </div>
-    <div class="units theme" role="radiogroup" aria-label={t('app.theme')}>
+    <div class="units theme" role="radiogroup" aria-label={t('app.theme')} use:roving>
       {#each THEMES as th (th)}
         {@const Icon = { system: Monitor, light: Sun, dark: Moon }[th]}
         <button type="button" role="radio" aria-checked={theme.choice === th} aria-label={t(`app.themes.${th}`)} class:on={theme.choice === th} use:tip={t(`app.themes.${th}`)} onclick={() => theme.set(th)}><Icon size={12} /></button>
@@ -220,6 +221,8 @@
   }
 
   .name {
+    margin: 0;
+    line-height: inherit;
     font-weight: 700;
     font-size: var(--fs-lg);
     letter-spacing: -0.01em;

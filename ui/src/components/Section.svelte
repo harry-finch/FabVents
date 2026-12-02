@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Section repliable d'un panneau : titre discret en petites capitales,
+  // Section repliable d'un panneau : titre discret en petites capitales
+  // (un `h2` pour les lecteurs d'écran),
   // numéro d'étape optionnel, actions à droite. L'état ouvert est mémorisé.
   // `collapsed` : section sans objet (Forme et Bords d'une plaque sans
   // perforation) ; repliée d'office, rouvrable sans que ce soit mémorisé,
@@ -52,11 +53,14 @@
 
 <section class="section" class:open class:collapsed>
   <header>
-    <button class="toggle" type="button" aria-expanded={open} onclick={toggle}>
-      <ChevronRight size={14} class="chev" />
-      {#if step}<span class="step">{step}</span>{/if}
-      <span class="title">{title}</span>
-    </button>
+    <!-- Vrai titre (niveau 2) pour les lecteurs d'écran, même apparence (R-042). -->
+    <h2 class="heading">
+      <button class="toggle" type="button" aria-expanded={open} onclick={toggle}>
+        <ChevronRight size={14} class="chev" />
+        {#if step}<span class="step">{step}</span>{/if}
+        <span class="title">{title}</span>
+      </button>
+    </h2>
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
   </header>
   {#if open}
@@ -76,8 +80,16 @@
     padding-right: var(--s2);
   }
 
-  .toggle {
+  .heading {
     flex: 1;
+    min-width: 0;
+    height: 100%;
+    margin: 0;
+    font: inherit;
+  }
+
+  .toggle {
+    width: 100%;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -91,6 +103,12 @@
 
   .toggle:hover {
     color: var(--text-primary);
+  }
+
+  /* Le titre touche les bords du panneau (défilant) : contour intérieur,
+     sinon rogné. */
+  .toggle:focus-visible {
+    outline-offset: -2px;
   }
 
   .toggle :global(.chev) {

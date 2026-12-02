@@ -14,6 +14,15 @@ const en: Shape<typeof fr> = {
     themes: { system: 'System theme', light: 'Light theme', dark: 'Dark theme' },
     help: 'Help',
   },
+  input: {
+    unreadable: '“{text}” is not a number: value unchanged.',
+    count: '{value} is not accepted: whole number, zero or more, expected.',
+    range: '{value} is not accepted: between {min} and {max}.',
+  },
+  a11y: {
+    skipToCanvas: 'Skip to canvas',
+    issuesCleared: 'No more engine messages.',
+  },
   file: {
     recent: 'Recent files',
     menu: 'File',
@@ -1202,9 +1211,12 @@ const en: Shape<typeof fr> = {
     title: 'Messages',
     value: {
       must_be_positive: '{field}: the value must be greater than 0.',
+      must_be_positive_value: '{field}: {value} is not accepted; the value must be greater than 0.',
       must_be_non_negative: '{field}: the value cannot be negative.',
+      must_be_non_negative_value: '{field}: {value} is not accepted; the value cannot be negative.',
       must_be_finite: '{field}: invalid value.',
       out_of_range: '{field}: value out of range.',
+      out_of_range_value: '{field}: {value} is not accepted; value out of range.',
     },
     controller: {
       curve_too_short: '{field}: not enough nodes ({count}).',
@@ -1226,7 +1238,9 @@ const en: Shape<typeof fr> = {
       layer_too_short: '{field}: at least three nodes ({count}).',
       corner_limited: '{field} limited to {value}, the largest the shape allows.',
       sides_out_of_range: '{field}: between 3 and 64.',
+      sides_out_of_range_value: '{field}: {value} is not accepted; between 3 and 64.',
       ratio_out_of_range: '{field}: value out of range.',
+      ratio_out_of_range_value: '{field}: {value} is not accepted; value out of range.',
       morph_multipart: 'The bridged ring is made of several pieces: it can be neither the shape nor the target of the Shape channel. Pick “None” as the target shape.',
       bridges_too_wide: '{field}: the bridges eat the ring; at most {value} at this size.',
       bridge_thin: 'Ring bridges narrower than the minimum bridge ({value}): they may break.',
@@ -1501,12 +1515,16 @@ const en: Shape<typeof fr> = {
       zoom: 'Zoom at the cursor',
       pan: 'Pan the view',
       scrub: 'Scrub the value (Shift × 10, Alt ÷ 10)',
+      zones: 'Next / previous area: bar, pattern, tools, canvas, inspector',
+      canvasTab: 'In the canvas: next / previous item of the tab',
+      groups: 'In a group (shapes, segments, materials, layers): move; Enter or Space to choose',
     },
     wheel: 'Wheel',
     space: 'Space + drag',
     scrub: 'Drag a label',
     nodes: 'Double-click / Alt + click',
     context: 'Right-click',
+    groups: '← ↑ → ↓ then ⏎',
   },
 };
 

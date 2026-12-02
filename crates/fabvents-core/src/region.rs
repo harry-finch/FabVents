@@ -26,7 +26,10 @@ impl Region {
 
     /// Rectangle centré à coins arrondis (rayon borné à la demi-largeur).
     pub fn rounded_rect(center: Vec2, width: f64, height: f64, corner: f64) -> Self {
-        let r = corner.clamp(0.0, width.min(height) / 2.0);
+        // `min` puis `max` plutôt que `clamp` : jamais de panique sur des
+        // dimensions refusées par le contrôle (négatives), valeur identique
+        // sinon.
+        let r = corner.min(width.min(height) / 2.0).max(0.0);
         let (hx, hy) = (width / 2.0 - r, height / 2.0 - r);
         let mut core = vec![
             center + Vec2::new(-hx, -hy),

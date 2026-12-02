@@ -51,14 +51,14 @@ Grille `100px | 1fr | 30px` : libellé (secondary, `--fs-sm`, tronqué), champ a
 
 Comportements (tous obligatoires) :
 
-- saisie dans la langue (virgule en français, espaces ignorés), validée à la sortie ou sur Entrée ; Échap rétablit la valeur ; une saisie illisible rétablit la valeur sans message ;
+- saisie dans la langue (virgule en français, espaces ignorés, signe moins `−` accepté), validée à la sortie ou sur Entrée ; Échap rétablit la valeur ; un champ vidé rétablit la valeur ; une saisie illisible est refusée dans le champ avec un message (voir [interactions.md](interactions.md), « Saisie non bridée ») ;
 - la valeur entière est sélectionnée au focus ;
 - ↑ / ↓ : ± pas (Maj × 10, Alt ÷ 10) ;
 - **glisser horizontalement sur le libellé** (curseur `ew-resize`) : 1 pas tous les 4 px, une seule étape d'annulation (`onbegin` / `onend`) ;
 - ⓘ (icône `Info` 11 px, muted) à côté du libellé quand un `hint` existe ;
 - longueurs reçues et rendues en **mm**, affichées en mm ou en pouces selon `ui.units` ;
-- `min` / `max` bornent la saisie au domaine physique (une largeur ≥ 0) ; les limites métier sont signalées par le moteur, jamais bridées ici ;
-- `invalid` : le moteur signale une erreur sur ce champ (souligné rouge).
+- `min` / `max` bornent **les gestes** (flèches, défilement), jamais la saisie : une valeur tapée part telle quelle et le moteur la signale ; `strict` pour un réglage que le moteur ne voit pas (refus dans le champ, avec message) ;
+- `invalid` : le moteur signale une erreur sur ce champ (souligné rouge, `aria-invalid`, message en `aria-describedby`) ; le message du moteur cite la valeur telle que le champ l'affiche.
 
 Facultatif, **retour à la valeur proposée** (FabWeave, même geste que le ↺ de la cellule de résultat de FabSpeed) : quand la valeur diffère de la valeur proposée par le modèle ou le moteur (`modified`) et qu'`onreset` est fourni, un ↺ (`RotateCcw` 11 px, muted, survol primary) suit le libellé et ⓘ. Son infobulle et son `aria-label` (`resetHint`) donnent la valeur proposée (« Valeur du modèle : 60 mm ») ; il arrête `pointerdown` pour qu'un clic ne lance pas le défilement du libellé. Avec ⓘ et ↺ dans la colonne, le libellé tient en 14 caractères (voir [typographie.md](typographie.md)).
 
@@ -70,7 +70,7 @@ Bascules **indépendantes** (plusieurs peuvent être actives : « Suivre les con
 
 ## `Segmented` — choix exclusif
 
-Rail 28 px (`--segment-track`, bord `--border-control`, padding 1 px, gap 2 px) : segments de **24 px** de haut ; segments égaux (`flex: 1`), rayon 3 px, `--fs-sm` 500 secondary ; segment actif : fond `--bg-elevated`, texte primary, `box-shadow: inset 0 0 0 1px var(--border-strong)` (relief, **pas de bleu**). Rôles `radiogroup` / `radio`, ← → pour changer, une infobulle par option (`hint`).
+Rail 28 px (`--segment-track`, bord `--border-control`, padding 1 px, gap 2 px) : segments de **24 px** de haut ; segments égaux (`flex: 1`), rayon 3 px, `--fs-sm` 500 secondary ; segment actif : fond `--bg-elevated`, texte primary, `box-shadow: inset 0 0 0 1px var(--border-strong)` (relief, **pas de bleu**). Rôles `radiogroup` / `radio`, une seule tabulation pour le groupe, ← → (↑ ↓ aussi) déplacent le focus, Entrée ou Espace choisit (`use:roving`), une infobulle par option (`hint`).
 
 2 options → dans un `Field`. 3 options → sous-libellé + pleine largeur. 4 options aux libellés de mots (Aucune / Damier / Rangées / Colonnes) → sous-libellé + **grille 2 × 2** (`grid` : deux colonnes, segments de 24 px) : en ligne, ils se tronquent dans un panneau de 264 px ; 4 options très courtes (chiffres 1–4, ou Rectangle / Disque / Ellipse / Libre qui tiennent mesurés à 1100 px en français et en anglais) peuvent rester en ligne. 5 options ou plus, ou options qui ont besoin d'un pictogramme et d'une description → sélecteur `Popover`. Aucun segment tronqué à 1100 px, dans les deux langues.
 

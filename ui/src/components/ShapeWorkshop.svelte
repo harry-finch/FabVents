@@ -33,6 +33,8 @@
   let nodeIndex = $state<number | null>(null);
   const layer = $derived(shape?.layers[Math.min(layerIndex, (shape?.layers.length ?? 1) - 1)] ?? null);
   const node = $derived(layer && nodeIndex != null ? (layer.nodes[nodeIndex] ?? null) : null);
+  /** Champ du moteur du calque affiché (`shape.layers.0`, `shape.morph.layers.1`). */
+  const layerField = $derived(`${target === 'kind' ? 'shape' : 'shape.morph'}.layers.${Math.min(layerIndex, (shape?.layers.length ?? 1) - 1)}`);
 
   /** Modifie la forme éditée (étape d'annulation, fusionnée sur `key`). */
   function edit(fn: (c: CustomShape) => void, key = '') {
@@ -327,16 +329,16 @@
           </div>
         {:else if layer.symmetry?.type === 'radial'}
           {@const s = layer.symmetry}
-          <NumField label={t('workshop.copies')} kind="count" min={2} max={12} field="shape.layers.symmetry" value={s.count} onchange={(v) => editLayer((l) => l.symmetry?.type === 'radial' && (l.symmetry.count = Math.round(v)), 'count')} />
+          <NumField label={t('workshop.copies')} kind="count" min={2} max={12} field={`${layerField}.symmetry`} value={s.count} onchange={(v) => editLayer((l) => l.symmetry?.type === 'radial' && (l.symmetry.count = Math.round(v)), 'count')} />
         {/if}
-        <NumField label={t('workshop.response')} hint={t('workshop.responseHint')} kind="percent" min={0} max={2} value={layer.response} onchange={(v) => editLayer((l) => (l.response = v), 'response')} />
+        <NumField label={t('workshop.response')} hint={t('workshop.responseHint')} kind="percent" field={`${layerField}.response`} min={0} max={2} value={layer.response} onchange={(v) => editLayer((l) => (l.response = v), 'response')} />
 
         {#if node && nodeIndex != null}
           {@const i = nodeIndex}
           <p class="sub">{t('workshop.node', { n: i + 1 })}</p>
           <NumField label="X" value={mm(node.at.x)} onchange={(v) => editLayer((l) => (l.nodes[i].at.x = unit(v)), `x${i}`)} />
           <NumField label="Y" value={mm(node.at.y)} onchange={(v) => editLayer((l) => (l.nodes[i].at.y = unit(v)), `y${i}`)} />
-          <NumField label={t('workshop.fillet')} hint={t('workshop.filletHint')} min={0} value={mm(node.fillet ?? 0)} onchange={(v) => editLayer((l) => (l.nodes[i].fillet = unit(v)), `f${i}`)} />
+          <NumField label={t('workshop.fillet')} hint={t('workshop.filletHint')} field={`${layerField}.nodes.${i}.fillet`} min={0} value={mm(node.fillet ?? 0)} onchange={(v) => editLayer((l) => (l.nodes[i].fillet = unit(v)), `f${i}`)} />
           <label class="check" use:tip={t('workshop.curveHint')}>
             <input type="checkbox" checked={!!(node.handle_in || node.handle_out)} onchange={(e) => toggleCurve((e.currentTarget as HTMLInputElement).checked)} />
             {t('workshop.curve')}

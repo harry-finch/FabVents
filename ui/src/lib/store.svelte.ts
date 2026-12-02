@@ -1421,7 +1421,9 @@ class Store {
       p.plate.height = height;
     }, 'plate.size');
     const after = this.plateExtent();
-    if (before.x <= 0 || before.y <= 0) return;
+    // Taille refusée par le moteur (≤ 0, tapée telle quelle, R-041) : rien
+    // à mettre à l'échelle, ni à l'aller ni au retour.
+    if (!(before.x > 0 && before.y > 0 && after.x > 0 && after.y > 0)) return;
     const kx = after.x / before.x;
     const ky = after.y / before.y;
     const k = Math.sqrt(kx * ky);

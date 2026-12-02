@@ -313,13 +313,19 @@ impl Pipeline {
         issues.extend(engrave::validate(&p.engraving));
         if invalid {
             self.invalidate();
+            // Plaque refusée (dimension négative ou nulle, tapée telle
+            // quelle, R-041) : pas de surface.
+            let plate_bad = issues.iter().any(|i| {
+                i.severity == Severity::Error
+                    && i.field.as_deref().is_some_and(|f| f.starts_with("plate."))
+            });
             return Frame {
                 holes: &[],
                 complex: &[],
                 cuts: &[],
                 cut_contours: &[],
                 metrics: Metrics {
-                    plate_area: p.plate.area(),
+                    plate_area: if plate_bad { 0.0 } else { p.plate.area() },
                     ..Metrics::default()
                 },
                 stats: Stats::default(),
@@ -1553,6 +1559,74 @@ mod tests {
             },
             ..Project::default()
         }
+    }
+
+    /// Saisie non bridée (R-041) : chaque nombre du projet d'exemple et de
+    /// motifs de la galerie, mis à −20 (comme tapé dans un champ), donne au
+    /// plus des messages, jamais une panique.
+    #[test]
+    fn typed_negative_or_zero_values_never_panic() {
+        fn leaves(v: &serde_json::Value, path: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+            match v {
+                serde_json::Value::Number(_) => out.push(path.clone()),
+                serde_json::Value::Object(m) => {
+                    for (k, x) in m {
+                        // Image : pas des réglages tapés.
+                        if k == "raster" {
+                            continue;
+                        }
+                        path.push(k.clone());
+                        leaves(x, path, out);
+                        path.pop();
+                    }
+                }
+                serde_json::Value::Array(a) => {
+                    for (i, x) in a.iter().enumerate().take(3) {
+                        path.push(i.to_string());
+                        leaves(x, path, out);
+                        path.pop();
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Exemple et un motif de galerie sur trois (temps de test borné).
+        let mut projects = vec![Project::example()];
+        projects.extend(
+            crate::gallery::MOTIFS
+                .iter()
+                .step_by(3)
+                .map(|m| m.project()),
+        );
+        let mut tried = 0;
+        for base in &projects {
+            let json = serde_json::to_value(base).unwrap();
+            let mut paths = Vec::new();
+            leaves(&json, &mut Vec::new(), &mut paths);
+            for path in &paths {
+                if path[0] == "version" {
+                    continue;
+                }
+                for value in [-20.0] {
+                    let mut v = json.clone();
+                    let mut at = &mut v;
+                    for k in path {
+                        at = match at {
+                            serde_json::Value::Array(a) => &mut a[k.parse::<usize>().unwrap()],
+                            other => &mut other[k.as_str()],
+                        };
+                    }
+                    *at = serde_json::json!(value);
+                    // Entier non signé : refusé à la lecture, comme dans le champ.
+                    let Ok(p) = serde_json::from_value::<Project>(v) else {
+                        continue;
+                    };
+                    let _ = Pipeline::new().compute(&p).metrics;
+                    tried += 1;
+                }
+            }
+        }
+        assert!(tried > 100, "{tried}");
     }
 
     #[test]

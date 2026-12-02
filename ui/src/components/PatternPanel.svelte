@@ -19,6 +19,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
+  import { roving } from '../lib/roving';
   import { FREE_PITCH, NO_SCATTER, baseSpacing, isLinkable, pitchLink, shapesHoles, turingOriented, type TuringPreset, type TruchetTile, type VeinRoots, type PitchLink, type PitchMode, type AlternateMode, type GridWave, type RingPolygon, type SpiralKind, type SpiralSpacing, type WaveAxis, type EdgeMode, type FlowEnds, type FlowLayout, type Vec2, type GridPattern, type MeshCell, type PathSourceType, type Outline, type PolarCount, type PolarOrient, type Scatter, type ShapeKind, type ShapeType, type Zone } from '../lib/types';
 
   const p = $derived(store.p);
@@ -442,7 +443,7 @@
   {/if}
 {/snippet}
 
-<aside class="panel" aria-label={t('panel.pattern')}>
+<aside class="panel" aria-label={t('panel.pattern')} data-zone="pattern">
   <Section id="plate" title={t('plate.title')} step={1}>
     <Segmented
       label={t('plate.outline')}
@@ -857,6 +858,7 @@
             label={sl.name}
             hint={t('layout.sliderHint', { min: sl.min, max: sl.max, value: sl.default })}
             kind="plain"
+            field={`layout.params.${sl.name}`}
             min={sl.min}
             max={sl.max}
             decimals={2}
@@ -1042,7 +1044,7 @@
       {#if shapesHoles(l)}
         <p class="note">{t(l.mode === 'voronoi' ? 'shape.byVoronoi' : l.mode === 'mesh' ? 'shape.byMesh' : l.mode === 'turing' ? 'shape.byTuring' : l.mode === 'veins' ? 'shape.byVeins' : l.mode === 'truchet' ? 'shape.byTruchet' : 'shape.byFlow')}</p>
       {:else}
-      <div class="shapes" role="radiogroup" aria-label={t('shape.type')}>
+      <div class="shapes" role="radiogroup" aria-label={t('shape.type')} use:roving>
         {#each SHAPES as s (s)}
           <button
             type="button"
@@ -1118,7 +1120,7 @@
       {#if kind.type === 'bridged_ring'}
         <p class="note">{t('shape.ringNoMorph')}</p>
       {/if}
-      <div class="shapes" role="radiogroup" aria-label={t('shape.target')}>
+      <div class="shapes" role="radiogroup" aria-label={t('shape.target')} use:roving>
         <button type="button" role="radio" aria-checked={morphType === 'none'} aria-label={t('shape.noTarget')} class:on={morphType === 'none'} use:tip={t('shape.noTarget')} onclick={() => setMorph('none')}><Ban size={16} /></button>
         {#each TARGETS as s (s)}
           <button

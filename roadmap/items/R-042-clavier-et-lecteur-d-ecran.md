@@ -2,7 +2,7 @@
 id: R-042
 titre: "Clavier et lecteur d'écran"
 resume: "Une tabulation par groupe et les flèches dedans, F6 entre les zones, zone principale et titres déclarés, messages du moteur annoncés."
-statut: specifiee
+statut: en-cours
 jalon: v1.5
 cree: 2026-12-02
 maj: 2026-12-02

@@ -5,7 +5,9 @@
 //!
 //! Dans le script :
 //! - `WIDTH`, `HEIGHT` : dimensions de la plaque (mm) ; `CX`, `CY` : son centre ;
-//! - `slider("nom", min, max, défaut)` : déclare un curseur, rend sa valeur ;
+//! - `slider("nom", min, max, défaut)` : déclare un curseur, rend sa valeur
+//!   (une valeur du projet hors de `min`…`max` est une erreur
+//!   `value.out_of_range`, jamais bornée en silence) ;
 //! - `point(x, y)` ou `point(x, y, angle)` : pose un germe (angle en degrés) ;
 //! - `rand()` : nombre de [0, 1) tiré de la graine ;
 //! - fonctions mathématiques de Rhai (`sin`, `cos`, `sqrt`, `PI()`…).
@@ -32,7 +34,9 @@ pub struct Slider {
     pub min: f64,
     pub max: f64,
     pub default: f64,
-    /// Valeur utilisée (celle du projet, bornée, ou la valeur par défaut).
+    /// Valeur du projet telle quelle, ou la valeur par défaut. Hors de
+    /// `min`…`max`, elle est signalée (`value.out_of_range` sur
+    /// `layout.params.<nom>`) et le script reçoit la borne la plus proche.
     pub value: f64,
 }
 
@@ -41,6 +45,8 @@ pub struct Slider {
 pub struct ScriptRun {
     pub seeds: Vec<Seed>,
     pub sliders: Vec<Slider>,
+    /// Valeurs de curseurs hors bornes (erreurs).
+    pub issues: Vec<Issue>,
 }
 
 /// Exécute le script ; une erreur de syntaxe ou d'exécution devient un
@@ -108,7 +114,7 @@ pub fn run(l: &ScriptLayout, plate: &Plate) -> Result<ScriptRun, Issue> {
                 if !(min.is_finite() && max.is_finite() && min < max) {
                     return Err(format!("curseur « {name} » : minimum et maximum invalides").into());
                 }
-                let value = values.get(name).copied().unwrap_or(default).clamp(min, max);
+                let value = values.get(name).copied().unwrap_or(default);
                 let mut list = s.borrow_mut();
                 if !list.iter().any(|x| x.name == name) {
                     list.push(Slider {
@@ -119,7 +125,13 @@ pub fn run(l: &ScriptLayout, plate: &Plate) -> Result<ScriptRun, Issue> {
                         value,
                     });
                 }
-                Ok(value)
+                // Hors bornes : signalé après l'exécution (voir `run`) ; le
+                // script continue avec la borne la plus proche.
+                Ok(if value.is_finite() {
+                    value.clamp(min, max)
+                } else {
+                    default.clamp(min, max)
+                })
             },
         );
     }
@@ -165,7 +177,18 @@ pub fn run(l: &ScriptLayout, plate: &Plate) -> Result<ScriptRun, Issue> {
             .field("layout.source")
             .detail("point non fini (NaN ou infini)"));
     }
-    Ok(ScriptRun { seeds, sliders })
+    let issues = sliders
+        .iter()
+        .filter(|s| !(s.value.is_finite() && s.value >= s.min && s.value <= s.max))
+        .map(|s| {
+            Issue::error("value.out_of_range", format!("layout.params.{}", s.name)).value(s.value)
+        })
+        .collect();
+    Ok(ScriptRun {
+        seeds,
+        sliders,
+        issues,
+    })
 }
 
 /// Script de départ : vagues de perforations.
@@ -217,6 +240,26 @@ mod tests {
         params.insert("Pas".to_string(), 14.0);
         let r2 = run(&ScriptLayout { params, ..l }, &plate()).unwrap();
         assert!(r2.seeds.len() < r.seeds.len() / 2);
+    }
+
+    #[test]
+    fn out_of_range_slider_value_is_an_error_not_a_clamp() {
+        let mut params = BTreeMap::new();
+        params.insert("Pas".to_string(), -20.0);
+        params.insert("Amplitude".to_string(), 4.0);
+        let l = ScriptLayout {
+            source: EXAMPLE.into(),
+            params,
+            ..ScriptLayout::default()
+        };
+        let r = run(&l, &plate()).unwrap();
+        // La valeur du projet est rendue telle quelle et signalée.
+        assert_eq!(r.sliders[0].value, -20.0);
+        assert_eq!(r.issues.len(), 1, "{:?}", r.issues);
+        assert_eq!(r.issues[0].code, "value.out_of_range");
+        assert_eq!(r.issues[0].field.as_deref(), Some("layout.params.Pas"));
+        assert_eq!(r.issues[0].value, Some(-20.0));
+        assert_eq!(r.sliders[1].value, 4.0);
     }
 
     #[test]

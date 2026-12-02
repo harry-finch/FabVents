@@ -1,6 +1,9 @@
 <script lang="ts" generics="T extends string">
-  // Groupe de boutons exclusifs (radio), compact. Navigation au clavier par flèches.
+  // Groupe de boutons exclusifs (radio), compact. Une seule tabulation pour
+  // le groupe ; les flèches (↑ ↓ aussi, en grille) déplacent le focus,
+  // Entrée ou Espace choisit (R-042, `use:roving`).
   import { tip } from '../lib/tip';
+  import { roving } from '../lib/roving';
 
   let {
     options,
@@ -17,29 +20,17 @@
      *  nombre impair d'options, la dernière prend toute la rangée). */
     grid?: boolean;
   } = $props();
-
-  function key(e: KeyboardEvent, i: number) {
-    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (!d) return;
-    e.preventDefault();
-    const next = options[(i + d + options.length) % options.length];
-    onchange(next.id);
-    const group = (e.currentTarget as HTMLElement).parentElement;
-    (group?.children[(i + d + options.length) % options.length] as HTMLElement | undefined)?.focus();
-  }
 </script>
 
-<div class="seg" class:grid role="radiogroup" aria-label={label}>
-  {#each options as o, i (o.id)}
+<div class="seg" class:grid role="radiogroup" aria-label={label} use:roving>
+  {#each options as o (o.id)}
     <button
       type="button"
       role="radio"
       aria-checked={o.id === value}
-      tabindex={o.id === value ? 0 : -1}
       class:on={o.id === value}
       use:tip={o.hint}
-      onclick={() => onchange(o.id)}
-      onkeydown={(e) => key(e, i)}>{o.label}</button
+      onclick={() => onchange(o.id)}>{o.label}</button
     >
   {/each}
 </div>

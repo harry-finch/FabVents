@@ -216,6 +216,18 @@ pub fn validate(p: &Project) -> Vec<Issue> {
         if let Some(i) = &c.size {
             influence(i, &format!("{base}.size"), image, picture, &mut out);
             non_negative(i.target, &format!("{base}.size.target"), &mut out);
+            // Labyrinthe : la cible du canal Taille est un taux d'ouverture
+            // local (%), au plus 100 (R-041 : plus de borne propre au champ).
+            if p.perforate
+                && matches!(p.layout, Layout::Turing(_))
+                && i.target.is_finite()
+                && i.target > 100.0
+            {
+                out.push(
+                    Issue::error("value.out_of_range", format!("{base}.size.target"))
+                        .value(i.target),
+                );
+            }
             if let Some(cull) = &i.cull {
                 if !(cull.amount.is_finite() && (0.0..=1.0).contains(&cull.amount)) {
                     out.push(
@@ -383,7 +395,8 @@ fn pattern(p: &Project) -> Vec<Issue> {
         Layout::Script(l) => {
             if l.source.len() > MAX_SCRIPT {
                 out.push(
-                    Issue::error("value.out_of_range", "layout.source").value(MAX_SCRIPT as f64),
+                    Issue::error("value.out_of_range", "layout.source")
+                        .value(l.source.len() as f64),
                 );
             }
             for (k, v) in &l.params {
@@ -634,11 +647,8 @@ fn curve(c: &Curve, field: &str, out: &mut Vec<Issue>) {
     if !c.fillets.is_empty() && c.fillets.len() != c.points.len() {
         out.push(Issue::error("controller.fillets_invalid", field));
     }
-    if c.fillets.iter().any(|r| !(r.is_finite() && *r >= 0.0)) {
-        out.push(Issue::error(
-            "value.must_be_non_negative",
-            format!("{field}.fillets"),
-        ));
+    if let Some(&r) = c.fillets.iter().find(|r| !(r.is_finite() && **r >= 0.0)) {
+        out.push(Issue::error("value.must_be_non_negative", format!("{field}.fillets")).value(r));
     }
 }
 
@@ -919,6 +929,42 @@ mod tests {
     }
     use crate::issue::Severity;
     use crate::project::{Grid, Shape};
+
+    #[test]
+    fn labyrinth_size_target_is_an_open_ratio_up_to_100() {
+        let mut p: Project = serde_json::from_str(
+            r#"{"format":"fabvents.project","version":6,"plate":{"outline":"circle","width":80,"height":80,"margin":3},"layout":{"mode":"turing","preset":"labyrinth","scale":3,"open":45,"smoothing":0.5,"angle":0,"seed":7},"controllers":[{"id":4,"geometry":{"type":"point","at":{"x":40,"y":40}},"size":{"reach":30,"target":100}}]}"#,
+        )
+        .unwrap();
+        assert!(validate(&p).is_empty(), "{:?}", validate(&p));
+        p.controllers[0].size.as_mut().unwrap().target = 120.0;
+        let issues = validate(&p);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].code, "value.out_of_range");
+        assert_eq!(
+            issues[0].field.as_deref(),
+            Some("controllers.4.size.target")
+        );
+        assert_eq!(issues[0].value, Some(120.0));
+        // Une autre disposition : la cible est une longueur, sans maximum.
+        p.layout = Project::default().layout;
+        assert!(validate(&p).is_empty(), "{:?}", validate(&p));
+    }
+
+    #[test]
+    fn negative_fillet_reports_its_value() {
+        let mut p = Project::default();
+        p.controllers.push(serde_json::from_str(
+            r#"{"id":2,"geometry":{"type":"curve","points":[{"x":10,"y":10},{"x":50,"y":10},{"x":30,"y":40}],"closed":true,"fillets":[0,-3,0]},"size":{"reach":10,"target":3}}"#,
+        ).unwrap());
+        let issues = validate(&p);
+        assert!(
+            issues.iter().any(|i| i.code == "value.must_be_non_negative"
+                && i.field.as_deref() == Some("controllers.2.geometry.fillets")
+                && i.value == Some(-3.0)),
+            "{issues:?}"
+        );
+    }
 
     #[test]
     fn example_is_valid() {

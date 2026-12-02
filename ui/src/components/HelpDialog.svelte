@@ -24,6 +24,9 @@
     [t('help.wheel'), 'help.keys.zoom'],
     [t('help.space'), 'help.keys.pan'],
     [t('help.scrub'), 'help.keys.scrub'],
+    ['F6 / ⇧F6', 'help.keys.zones'],
+    ['Tab / ⇧Tab', 'help.keys.canvasTab'],
+    [t('help.groups'), 'help.keys.groups'],
   ];
   let dialog = $state<HTMLDialogElement>();
   $effect(() => dialog?.showModal());

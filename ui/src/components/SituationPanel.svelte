@@ -15,6 +15,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
+  import { roving } from '../lib/roving';
   import type { Background } from '../lib/situation-render';
 
   const photo = $derived(situation.photo);
@@ -24,17 +25,6 @@
     { id: 'color', swatch: look.color },
   ]);
   const canExport = $derived(!!photo && situation.placed && !!store.frame && !situation.busy);
-
-  function finishKey(e: KeyboardEvent, i: number) {
-    const d = { ArrowRight: 1, ArrowDown: 2, ArrowLeft: -1, ArrowUp: -2 }[e.key];
-    if (!d) return;
-    e.preventDefault();
-    const n = choices.length;
-    const j = (i + d + n) % n;
-    situation.setLook({ finish: choices[j].id });
-    const group = (e.currentTarget as HTMLElement).parentElement;
-    (group?.children[j] as HTMLElement | undefined)?.focus();
-  }
 </script>
 
 {#snippet colorInput(value: string, label: string, onchange: (v: string) => void)}
@@ -44,7 +34,7 @@
   </label>
 {/snippet}
 
-<aside class="panel" aria-label={t('situation.panel')}>
+<aside class="panel" aria-label={t('situation.panel')} data-zone="inspector">
   <Section id="situation.photo" title={t('situation.photo')}>
     {#if photo}
       <div class="file">
@@ -65,17 +55,15 @@
   </Section>
 
   <Section id="situation.material" title={t('situation.material')}>
-    <div class="swatches" role="radiogroup" aria-label={t('situation.material')}>
-      {#each choices as c, i (c.id)}
+    <div class="swatches" role="radiogroup" aria-label={t('situation.material')} use:roving>
+      {#each choices as c (c.id)}
         <button
           type="button"
           role="radio"
           class="swatch"
           class:on={look.finish === c.id}
           aria-checked={look.finish === c.id}
-          tabindex={look.finish === c.id ? 0 : -1}
           onclick={() => situation.setLook({ finish: c.id })}
-          onkeydown={(e) => finishKey(e, i)}
           use:tip={t(`situation.finishes.${c.id}`)}
         >
           <span class="chip" style:background={c.swatch}></span>
@@ -110,7 +98,7 @@
       <Field label={t('situation.light')} hint={t('situation.lightHint')}>
         {@render colorInput(look.lightColor, t('situation.light'), (v) => situation.setLook({ lightColor: v }))}
       </Field>
-      <NumField label={t('situation.intensity')} hint={t('situation.intensityHint')} kind="percent" decimals={0} step={5} min={0} max={1} value={look.intensity} onchange={(v) => situation.setLook({ intensity: v })} />
+      <NumField label={t('situation.intensity')} hint={t('situation.intensityHint')} kind="percent" decimals={0} step={5} min={0} max={1} strict value={look.intensity} onchange={(v) => situation.setLook({ intensity: v })} />
     {/if}
   </Section>
 

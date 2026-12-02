@@ -33,7 +33,7 @@ Svelte 5 (runes) + Vite + TypeScript, icônes `@lucide/svelte`, police Inter Var
 6. Ajouter les jetons du domaine (canevas, schémas) dans le bloc prévu de `app.css`, **dans les deux thèmes**.
 7. `npm run check` (0 erreur, 0 avertissement) et `npm run dev`, vérifier en thème sombre et clair.
 
-Le kit contient : `app.css` (jetons et styles de base, dont les jetons des illustrations), `lib/` (`app.ts`, `ui.svelte.ts` unités / aide / toasts, `theme.svelte.ts`, `i18n.svelte.ts` + `locales/`, `format.ts`, `tip.ts`) et `components/` (`AppBar`, `StatusBar`, `Section`, `Disclosure`, `Field`, `NumField`, `Segmented`, `Popover`, `Dialog`, `Alerts`, `Tag`, `TaskList`, `ContextCard`, `ProposalCard`, `RecordsTable`, `AssistantPanel`). Il compile tel quel (vérifié avec svelte-check et vite build).
+Le kit contient : `app.css` (jetons et styles de base, dont les jetons des illustrations), `lib/` (`app.ts`, `ui.svelte.ts` unités / aide / toasts, `theme.svelte.ts`, `i18n.svelte.ts` + `locales/`, `format.ts`, `tip.ts`, `roving.ts` + `keyboard.ts` groupes à une seule tabulation) et `components/` (`AppBar`, `StatusBar`, `Section`, `Disclosure`, `Field`, `NumField`, `Segmented`, `Popover`, `Dialog`, `Alerts`, `Tag`, `TaskList`, `ContextCard`, `ProposalCard`, `RecordsTable`, `AssistantPanel`). Il compile tel quel (vérifié avec svelte-check et vite build).
 
 ## Règles non négociables
 

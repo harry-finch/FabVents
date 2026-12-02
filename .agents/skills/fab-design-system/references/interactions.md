@@ -17,6 +17,8 @@ Raccourcis de la famille (à reprendre tels quels quand la fonction existe) :
 | `Espace` maintenu | Déplacer la vue |
 | `⌫` / `Suppr` | Supprimer la sélection |
 | `← ↑ → ↓` | Déplacer la sélection de 1 mm (Maj : 10 mm) |
+| `F6` / `⇧F6` | Zone suivante / précédente (barre d'application, panneau de gauche, barre d'outils, canevas, inspecteur) |
+| `Tab` / `⇧Tab` dans le canevas | Élément suivant / précédent de l'onglet affiché ; après le dernier, le focus sort |
 
 Règles :
 
@@ -24,11 +26,25 @@ Règles :
 - `⌘` sur macOS, `Ctrl` ailleurs (`e.metaKey || e.ctrlKey`) ; l'aide affiche `⌘`.
 - Chaque raccourci figure dans l'infobulle de son bouton (« Cadrer (F) ») et dans le tableau de l'aide.
 - Tous les contrôles sont atteignables à la tabulation ; focus visible : contour 2 px `--accent`, décalage 1 px (`:focus-visible`), jamais supprimé.
-- Groupes radio (segmentés, outils) : une seule tabulation pour le groupe, flèches pour changer.
+- **Groupes à une seule tabulation** (« roving tabindex ») : segmentés, grilles de pictogrammes (formes), nuanciers, listes d'éléments (calques), outils, onglets, sélecteurs de la barre d'application. Tab entre sur l'option choisie ; les flèches déplacent le focus (← → en boucle ; ↑ ↓ d'une rangée dans une grille, comme ← → sur une seule rangée ; Début / Fin), **sans choisir** ; Entrée ou Espace choisit. Une liste dont chaque ligne a une action secondaire (œil d'un calque) est une grille de deux colonnes : ↑ ↓ entre les lignes, ← → vers l'action. Action Svelte `use:roving` (FabVents : `ui/src/lib/roving.ts`, logique pure `nextIndex` testée).
+- **Zones** : chaque zone porte `data-zone` ; F6 / ⇧F6 les parcourt dans l'ordre de l'écran et revient au dernier élément focalisé de la zone. Sans zone focalisée (au chargement), F6 va à l'espace de travail (canevas), ⇧F6 à l'inspecteur : l'inspecteur est atteint en deux appuis au plus.
+- **Lien d'évitement** « Aller au canevas » : premier arrêt de tabulation, hors écran tant qu'il n'a pas le focus, puis en haut à gauche (fond `--bg-elevated`, bord `--border-strong`, ombre `--shadow-pop`).
+- **Repères** : l'espace de travail (barre d'outils et canevas) est le `main` ; panneaux en `aside` nommés (`aria-label`) ; titres de section en `h2` (le bouton qui replie est dans le titre, apparence inchangée) ; le nom de l'application en `h1`.
+- **Canevas** focalisable (`tabindex="0"`) : contour de focus intérieur (`outline-offset: -2px`), jamais au clic ; les flèches déplacent la sélection.
+- **Messages du moteur annoncés** : deux régions `aria-live` toujours présentes dans l'inspecteur (`polite` ; `assertive` / `role="alert"` pour une erreur qui empêche le calcul) ; seuls les messages nouveaux sont annoncés, pas ceux déjà là au chargement ; « Plus aucun message » quand tout est corrigé. Un champ en erreur porte `aria-invalid` et son message en `aria-describedby`.
+- Un contour de focus contre le bord d'un panneau défilant est intérieur (`outline-offset: -2px`), sinon il est rogné.
 
 ## Champs numériques
 
 Voir `NumField` dans [composants.md](composants.md) : langue, Entrée / Échap, flèches (Maj × 10, Alt ÷ 10), défilement par le libellé, sélection au focus. La même grammaire s'applique partout où l'on modifie un nombre (cellule de résultat, cote sur le canevas).
+
+**Saisie non bridée** (règle « rien n'est corrigé en silence ») :
+
+- Une valeur **tapée** part telle quelle vers le moteur, même hors des bornes du champ : taper −20 dans une largeur affiche −20, le moteur la refuse (code stable), le champ est souligné en rouge et le message cite la valeur tapée dans l'unité affichée (« Largeur de la plaque : −20 mm n'est pas accepté, la valeur doit être supérieure à 0. »). Jamais de retour silencieux au minimum.
+- Les **gestes de réglage** (flèches, molette, défilement du libellé) restent dans `min` / `max` : une flèche au-dessous du minimum s'arrête au minimum.
+- Refusé **dans le champ**, avec un message sous la valeur (`--danger-text`, `--fs-xs`, `role="alert"`) et sans rien changer au document : un texte qui n'est pas un nombre ; un entier que le moteur ne peut pas représenter (compte négatif) ; une valeur hors bornes d'un réglage que le moteur ne contrôle pas (option `strict`, ex. intensité d'un aperçu). La valeur suivante, une annulation ou Échap effacent le refus.
+- Champ entier : une saisie non entière est arrondie et l'arrondi est affiché dans le champ.
+- Une borne d'interface a toujours son équivalent dans le moteur (même domaine, code stable) ou n'est qu'une borne de geste (plage commode des flèches, la saisie va au-delà) ; on les recense quand on en ajoute.
 
 ## Annuler / rétablir
 

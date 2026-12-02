@@ -49,7 +49,7 @@ cd crates/fabvents-desktop && cargo tauri build
 5. **En situation** (en haut à droite) : importer la photo d'un mur, d'une façade ou d'un meuble (JPEG, PNG), y poser la plaque en perspective en glissant ses quatre coins, choisir la matière (couleur unie, bois clair ou foncé, acier, acrylique blanc ou noir) et ce qu'on voit à travers les perforations (la photo, une couleur, un rétroéclairage), puis exporter l'image à la résolution de la photo. Le motif suit les réglages en direct. La photo et le placement restent sur le poste (repris au lancement), hors du fichier de projet.
 6. **Exporter** : SVG (projet embarqué, rouvrable), DXF R12, gravure seule (SVG, DXF), STEP, STEP par dalle (ZIP), PNG, image en situation, projet `.fabvents.json`.
 
-Raccourcis : `?` dans l'application.
+Raccourcis : `?` dans l'application. Tout se règle au clavier : `F6` passe d'une zone à l'autre (barre, motif, outils, canevas, inspecteur), les flèches parcourent un groupe d'options (Entrée pour choisir), `Tab` dans le canevas passe d'un élément à l'autre. Une valeur tapée hors limites n'est jamais corrigée : le moteur la signale telle quelle.
 
 ### Gravure
 

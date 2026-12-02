@@ -315,7 +315,7 @@
   const errors = $derived(store.frame?.report.issues.filter((i) => i.severity === 'error') ?? []);
 </script>
 
-<div class="host" bind:this={host}>
+<div class="host" data-zone="canvas" bind:this={host}>
   <canvas
     bind:this={canvas}
     tabindex="-1"

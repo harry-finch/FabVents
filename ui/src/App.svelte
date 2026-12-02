@@ -21,6 +21,7 @@
   import { t } from './lib/i18n.svelte';
   import { exportAs, isImageFile, openFile, pickFile, pickImage } from './lib/files';
   import { translate } from './lib/geometry';
+  import { cycleZone, focusZone, trackZoneFocus } from './lib/zones';
   import type { Tab, Tool } from './lib/types';
 
   // Recalcul à chaque changement du projet (le moteur garde en cache les
@@ -73,6 +74,14 @@
 
   function keydown(e: KeyboardEvent) {
     if (!store.project || store.help || store.workshop || store.presetsOpen || store.galleryOpen) return;
+    // Zone suivante / précédente (R-042), même depuis un champ.
+    if (e.key === 'F6' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      cycleZone(e.shiftKey);
+      return;
+    }
+    // Touche déjà traitée par un groupe (flèches d'un segmenté) ou le canevas (Tab).
+    if (e.defaultPrevented) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
     if (mod && !typing(e)) {
@@ -155,16 +164,26 @@
 </script>
 
 <svelte:window onkeydown={keydown} onkeyup={keyup} onblur={() => (store.spacePan = false)} ondragover={dragover} ondrop={drop} />
+<svelte:document onfocusin={trackZoneFocus} />
 
 <div class="app">
   {#if store.project}
+    <!-- Lien d'évitement (R-042) : premier arrêt de tabulation, visible au focus. -->
+    <a
+      class="skip"
+      href="#workspace"
+      onclick={(e) => {
+        e.preventDefault();
+        focusZone('canvas');
+      }}>{t('a11y.skipToCanvas')}</a
+    >
     <AppBar />
     <div class="main">
       <PatternPanel />
-      <div class="center">
+      <main class="center" id="workspace">
         <CanvasToolbar />
         {#if store.workspace === 'situation'}<SituationView />{:else}<Canvas />{/if}
-      </div>
+      </main>
       {#if store.workspace === 'situation'}<SituationPanel />{:else}<Inspector />{/if}
     </div>
     <StatusBar />
@@ -222,6 +241,27 @@
     grid-template-rows: auto 1fr;
     min-width: 0;
     min-height: 0;
+  }
+
+  /* Hors de l'écran tant qu'il n'a pas le focus. */
+  .skip {
+    position: fixed;
+    top: var(--s2);
+    left: var(--s2);
+    z-index: 950;
+    padding: 6px 12px;
+    border-radius: var(--radius);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-size: var(--fs-sm);
+    box-shadow: var(--shadow-pop);
+    transform: translateY(calc(-100% - 2 * var(--s2)));
+  }
+
+  .skip:focus {
+    transform: none;
+    text-decoration: none;
   }
 
   .splash {

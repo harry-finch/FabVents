@@ -17,6 +17,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
+  import { roving } from '../lib/roving';
   import { pct } from '../lib/format';
   import { pickImage } from '../lib/files';
   import { pitchLinked, type Tab, type Tool } from '../lib/types';
@@ -69,7 +70,7 @@
 
 </script>
 
-<div class="bar" role="toolbar" aria-label={t('canvas.toolbar')} bind:clientWidth={barW}>
+<div class="bar" role="toolbar" aria-label={t('canvas.toolbar')} data-zone="toolbar" bind:clientWidth={barW}>
   {#if store.workspace === 'situation'}
   <div class="group">
     <button type="button" class="tool" aria-label={t('situation.choose')} disabled={situation.busy} use:tip={situation.photo ? t('situation.changeHint') : t('situation.choose')} onclick={() => situation.pick()}><ImagePlus size={16} /></button>
@@ -85,7 +86,7 @@
     <button type="button" class="tool" disabled={!situation.photo} aria-label={t('situation.fit')} use:tip={`${t('situation.fit')} (F)`} onclick={() => situation.fitSeq++}><Maximize size={16} /></button>
   </div>
   {:else}
-  <div class="group" role="radiogroup" aria-label={t('canvas.tool')}>
+  <div class="group" role="radiogroup" aria-label={t('canvas.tool')} use:roving={{ items: 'button.tool' }}>
     {#each TOOLS as tl (tl.id)}
       {@const Icon = tl.icon}
       <button
@@ -160,7 +161,7 @@
   <span class="sep"></span>
 
   {#if level < 3}
-  <div class="channels" role="tablist" aria-label={t('canvas.channel')}>
+  <div class="channels" role="tablist" aria-label={t('canvas.channel')} use:roving>
     {#each store.tabs as tab (tab)}
       <button
         type="button"

@@ -97,7 +97,10 @@
       text = fmt(shown(value));
       return;
     }
-    const m = clampModel(model(v));
+    // Saisie non bridée : la valeur tapée part telle quelle, le moteur la
+    // signale si elle sort de son domaine. `min` / `max` ne bornent que les
+    // gestes (flèches, défilement). Voir interactions.md, « Saisie non bridée ».
+    const m = kind === 'count' ? Math.round(model(v)) : model(v);
     if (m !== value) onchange(m);
     text = fmt(shown(m));
   }

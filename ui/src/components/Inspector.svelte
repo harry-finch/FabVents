@@ -14,6 +14,8 @@
   import { tip } from '../lib/tip';
   import { fmtArea, fmtDistance, fmtDuration, fmtLen, num, pct } from '../lib/format';
   import { issueText } from '../lib/issues';
+  import { announcement } from '../lib/keyboard';
+  import { tick } from 'svelte';
   import { isClosed, isField, isOpenPath } from '../lib/geometry';
   import { ENGRAVE_HELP_KEY, engraveHelp } from '../lib/panel-rules';
   import { baseAngle, baseAngleField, baseSize, baseSizeField, baseSpacing, baseSpacingField, sizeIsPercent, pitchLink, pitchLinked, type Channel, type Controller, type CtrlGeometry, type CullMode, type Feature, type Influence, type Side, type Wave } from '../lib/types';
@@ -31,6 +33,10 @@
   const thin = $derived(m != null && m.bridge_min != null && m.bridge_min < store.p.fabrication.min_bridge);
   const channels = $derived(store.tabs.filter((x): x is Channel => x !== 'path' && x !== 'plate' && x !== 'engrave'));
   const editKey = $derived(key ? (key.kind === 'path' ? `p${key.index}` : `${key.kind[0]}${key.id}`) : '');
+  /** Champ du moteur de la géométrie sélectionnée (messages, champs soulignés). */
+  const geomField = $derived(
+    !key ? '' : key.kind === 'ctrl' ? `controllers.${key.id}.geometry` : key.kind === 'feature' ? `features.${key.id}` : key.kind === 'engrave' ? `engraving.${key.id}.mask` : `layout.paths.${key.index}`,
+  );
   const feat = $derived(store.selectedFeature);
 
   function editFeature(fn: (f: Feature) => void, field: string) {
@@ -101,12 +107,40 @@
     }, `base.${ch}`);
   }
 
+  // Messages du moteur annoncés aux lecteurs d'écran (R-042) : seulement les
+  // nouveaux, une erreur bloquante en `assertive`, le reste en `polite`.
+  let announced: string[] | null = null;
+  let livePolite = $state('');
+  let liveAssertive = $state('');
+  function say(which: 'polite' | 'assertive', text: string) {
+    // Vidée puis remplie : un même texte revenu plus tard est annoncé de nouveau.
+    if (which === 'polite') livePolite = '';
+    else liveAssertive = '';
+    void tick().then(() => {
+      if (which === 'polite') livePolite = text;
+      else liveAssertive = text;
+    });
+  }
+  $effect(() => {
+    if (!report) return;
+    const list = issues.map((i) => ({ text: issueText(i), severity: i.severity, key: `${i.code}|${i.field ?? ''}|${i.value ?? ''}|${i.count ?? ''}|${i.detail ?? ''}` }));
+    const before = announced;
+    announced = list.map((m) => m.key);
+    // Premier calcul (chargement) : rien d'annoncé, ce n'est pas un changement.
+    if (before == null) return;
+    const a = announcement(before, list);
+    if (a.assertive) say('assertive', a.assertive);
+    else if (!list.some((m) => m.severity === 'error')) liveAssertive = '';
+    if (a.polite) say('polite', a.polite);
+    else if (a.cleared) say('polite', t('a11y.issuesCleared'));
+  });
+
   const fillets = $derived(geom?.type === 'curve' ? (geom.fillets ?? []) : []);
   const allFillet = $derived(fillets.length && fillets.every((r) => r === fillets[0]) ? fillets[0] : 0);
   const node = $derived(geom?.type === 'curve' && store.node != null && store.node < geom.points.length ? store.node : null);
 </script>
 
-<aside class="panel" aria-label={t('panel.inspector')}>
+<aside class="panel" aria-label={t('panel.inspector')} data-zone="inspector">
   {#if key && geom}
     {@const g = geom}
     {@const root = key.kind === 'path' && store.p.layout.mode === 'veins'}
@@ -159,6 +193,7 @@
         <NumField
           label={t('ctrl.filletAll')}
           hint={t('ctrl.filletHint')}
+          field={`${geomField}.fillets`}
           min={0}
           value={allFillet}
           onchange={(v) => setGeom((x) => (x.type === 'curve' ? { ...x, fillets: x.points.map(() => v) } : x), 'fillets')}
@@ -170,6 +205,7 @@
           <NumField label="Y" value={g.points[i].y} onchange={(v) => setGeom((x) => (x.type === 'curve' ? { ...x, points: x.points.map((p, k) => (k === i ? { ...p, y: v } : p)) } : x), `n${i}y`)} />
           <NumField
             label={t('ctrl.fillet')}
+            field={`${geomField}.fillets`}
             min={0}
             value={fillets[i] ?? 0}
             onchange={(v) =>
@@ -200,9 +236,9 @@
       {:else if g.type === 'rect'}
         <NumField label={t('ctrl.cx')} value={g.center.x} onchange={(v) => setGeom((x) => (x.type === 'rect' ? { ...x, center: { ...x.center, x: v } } : x), 'cx')} />
         <NumField label={t('ctrl.cy')} value={g.center.y} onchange={(v) => setGeom((x) => (x.type === 'rect' ? { ...x, center: { ...x.center, y: v } } : x), 'cy')} />
-        <NumField label={t('plate.width')} min={0} value={g.width} onchange={(v) => setGeom((x) => (x.type === 'rect' ? { ...x, width: v } : x), 'w')} />
-        <NumField label={t('plate.height')} min={0} value={g.height} onchange={(v) => setGeom((x) => (x.type === 'rect' ? { ...x, height: v } : x), 'h')} />
-        <NumField label={t('plate.corner')} min={0} value={g.corner} onchange={(v) => setGeom((x) => (x.type === 'rect' ? { ...x, corner: v } : x), 'r')} />
+        <NumField label={t('plate.width')} field={`${geomField}.width`} min={0} value={g.width} onchange={(v) => setGeom((x) => (x.type === 'rect' ? { ...x, width: v } : x), 'w')} />
+        <NumField label={t('plate.height')} field={`${geomField}.height`} min={0} value={g.height} onchange={(v) => setGeom((x) => (x.type === 'rect' ? { ...x, height: v } : x), 'h')} />
+        <NumField label={t('plate.corner')} field={`${geomField}.corner`} min={0} value={g.corner} onchange={(v) => setGeom((x) => (x.type === 'rect' ? { ...x, corner: v } : x), 'r')} />
       {:else if g.type === 'circle'}
         <NumField label={t('ctrl.cx')} value={g.center.x} onchange={(v) => setGeom((x) => (x.type === 'circle' ? { ...x, center: { ...x.center, x: v } } : x), 'cx')} />
         <NumField label={t('ctrl.cy')} value={g.center.y} onchange={(v) => setGeom((x) => (x.type === 'circle' ? { ...x, center: { ...x.center, y: v } } : x), 'cy')} />
@@ -210,26 +246,28 @@
       {:else if g.type === 'ellipse'}
         <NumField label={t('ctrl.cx')} value={g.center.x} onchange={(v) => setGeom((x) => (x.type === 'ellipse' ? { ...x, center: { ...x.center, x: v } } : x), 'cx')} />
         <NumField label={t('ctrl.cy')} value={g.center.y} onchange={(v) => setGeom((x) => (x.type === 'ellipse' ? { ...x, center: { ...x.center, y: v } } : x), 'cy')} />
-        <NumField label={t('ctrl.rx')} min={0} value={g.rx} onchange={(v) => setGeom((x) => (x.type === 'ellipse' ? { ...x, rx: v } : x), 'rx')} />
-        <NumField label={t('ctrl.ry')} min={0} value={g.ry} onchange={(v) => setGeom((x) => (x.type === 'ellipse' ? { ...x, ry: v } : x), 'ry')} />
+        <NumField label={t('ctrl.rx')} field={`${geomField}.rx`} min={0} value={g.rx} onchange={(v) => setGeom((x) => (x.type === 'ellipse' ? { ...x, rx: v } : x), 'rx')} />
+        <NumField label={t('ctrl.ry')} field={`${geomField}.ry`} min={0} value={g.ry} onchange={(v) => setGeom((x) => (x.type === 'ellipse' ? { ...x, ry: v } : x), 'ry')} />
         <NumField label={t('ctrl.angle')} kind="angle" value={g.angle} onchange={(v) => setGeom((x) => (x.type === 'ellipse' ? { ...x, angle: v } : x), 'a')} />
       {:else if g.type === 'polygon'}
         <NumField label={t('ctrl.cx')} value={g.center.x} onchange={(v) => setGeom((x) => (x.type === 'polygon' ? { ...x, center: { ...x.center, x: v } } : x), 'cx')} />
         <NumField label={t('ctrl.cy')} value={g.center.y} onchange={(v) => setGeom((x) => (x.type === 'polygon' ? { ...x, center: { ...x.center, y: v } } : x), 'cy')} />
-        <NumField label={t('ctrl.radius')} min={0} value={g.radius} onchange={(v) => setGeom((x) => (x.type === 'polygon' ? { ...x, radius: v } : x), 'r')} />
-        <NumField label={t('shape.sides')} kind="count" min={3} max={64} value={g.sides} onchange={(v) => setGeom((x) => (x.type === 'polygon' ? { ...x, sides: Math.round(v) } : x), 's')} />
+        <NumField label={t('ctrl.radius')} field={`${geomField}.radius`} min={0} value={g.radius} onchange={(v) => setGeom((x) => (x.type === 'polygon' ? { ...x, radius: v } : x), 'r')} />
+        <NumField label={t('shape.sides')} kind="count" field={`${geomField}.sides`} min={3} max={64} value={g.sides} onchange={(v) => setGeom((x) => (x.type === 'polygon' ? { ...x, sides: Math.round(v) } : x), 's')} />
         <NumField label={t('ctrl.angle')} kind="angle" value={g.angle} onchange={(v) => setGeom((x) => (x.type === 'polygon' ? { ...x, angle: v } : x), 'a')} />
       {:else if g.type === 'image'}
         <NumField label="X" value={g.at.x} onchange={(v) => setGeom((x) => (x.type === 'image' ? { ...x, at: { ...x.at, x: v } } : x), 'x')} />
         <NumField label="Y" value={g.at.y} onchange={(v) => setGeom((x) => (x.type === 'image' ? { ...x, at: { ...x.at, y: v } } : x), 'y')} />
         <NumField
           label={t('plate.width')}
+          field={`${geomField}.width`}
           min={0.1}
           value={g.width}
           onchange={(v) => setGeom((x) => (x.type === 'image' ? { ...x, width: v, height: (x.height * v) / x.width } : x), 'w')}
         />
         <NumField
           label={t('plate.height')}
+          field={`${geomField}.height`}
           min={0.1}
           value={g.height}
           onchange={(v) => setGeom((x) => (x.type === 'image' ? { ...x, height: v, width: (x.width * v) / x.height } : x), 'h')}
@@ -580,7 +618,7 @@
                 />
                 {t('ctrl.symmetric')}
               </label>
-              <NumField label={t('ctrl.step')} hint={t('ctrl.stepHint')} kind="angle" min={0} max={180} value={inf.step ?? 0} onchange={(v) => editInf(ch, (i) => (i.step = v || undefined), 'step')} />
+              <NumField label={t('ctrl.step')} hint={t('ctrl.stepHint')} kind="angle" field={`controllers.${ctrl.id}.angle.step`} min={0} max={180} value={inf.step ?? 0} onchange={(v) => editInf(ch, (i) => (i.step = v || undefined), 'step')} />
             {/if}
             {#if ch === 'size'}
               <label class="check" use:tip={t('ctrl.cullHint')}>
@@ -896,6 +934,9 @@
       </ul>
     </Section>
   {/if}
+  <!-- Régions annoncées (toujours présentes, pour que leurs changements soient lus). -->
+  <div class="sr-only" role="status" aria-live="polite" data-live="polite">{livePolite}</div>
+  <div class="sr-only" role="alert" aria-live="assertive" data-live="assertive">{liveAssertive}</div>
 </aside>
 
 <style>

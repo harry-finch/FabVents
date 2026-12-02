@@ -20,6 +20,7 @@
   import { fmtLen, numTrim, pct } from '../lib/format';
   import { add, angleOf, dist, distSeg, dragPart, handles, insideImage, isField, outline, reachAnchor, round2, sub, distanceTo } from '../lib/geometry';
   import { rasterCanvas } from '../lib/image';
+  import { nextItem } from '../lib/keyboard';
   import type { Controller, CtrlGeometry, Feature, FrameData, Tab, Vec2 } from '../lib/types';
 
   type Hit = { key: ItemKey; part: string };
@@ -1071,6 +1072,22 @@
     }
   }
 
+  // Tab dans le canevas (R-042) : élément suivant (Maj : précédent) de
+  // l'onglet affiché ; après le dernier, le focus quitte le canevas.
+  function canvasKey(e: KeyboardEvent) {
+    if (e.key !== 'Tab' || e.altKey || e.metaKey || e.ctrlKey || draft) return;
+    const next = nextItem(
+      store.items.map((i) => i.key),
+      store.selection,
+      e.shiftKey,
+      (a, b) => same(a, b),
+    );
+    if (!next) return;
+    e.preventDefault();
+    menu = null;
+    store.select(next);
+  }
+
   function wheel(e: WheelEvent) {
     e.preventDefault();
     menu = null;
@@ -1116,7 +1133,7 @@
 
 <svelte:window onkeydown={keydown} />
 
-<div class="host" bind:this={host}>
+<div class="host" data-zone="canvas" bind:this={host}>
   <canvas
     bind:this={canvas}
     tabindex="0"
@@ -1135,6 +1152,7 @@
       }
     }}
     ondblclick={dblclick}
+    onkeydown={canvasKey}
     onwheel={wheel}
     oncontextmenu={contextmenu}
   ></canvas>
@@ -1167,6 +1185,12 @@
     display: block;
     outline: none;
     touch-action: none;
+  }
+
+  /* Focus au clavier : contour intérieur (le canevas touche les panneaux). */
+  canvas:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 
   .banner {

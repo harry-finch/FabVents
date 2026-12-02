@@ -11,6 +11,15 @@ const fr = {
     themes: { system: 'Thème du système', light: 'Thème clair', dark: 'Thème sombre' },
     help: 'Aide',
   },
+  input: {
+    unreadable: '« {text} » n’est pas un nombre : valeur inchangée.',
+    count: '{value} n’est pas accepté : entier positif ou nul attendu.',
+    range: '{value} n’est pas accepté : entre {min} et {max}.',
+  },
+  a11y: {
+    skipToCanvas: 'Aller au canevas',
+    issuesCleared: 'Plus aucun message du moteur.',
+  },
   file: {
     recent: 'Fichiers récents',
     menu: 'Fichier',
@@ -1199,9 +1208,12 @@ const fr = {
     title: 'Messages',
     value: {
       must_be_positive: '{field} : la valeur doit être supérieure à 0.',
+      must_be_positive_value: '{field} : {value} n’est pas accepté, la valeur doit être supérieure à 0.',
       must_be_non_negative: '{field} : la valeur ne peut pas être négative.',
+      must_be_non_negative_value: '{field} : {value} n’est pas accepté, la valeur ne peut pas être négative.',
       must_be_finite: '{field} : valeur invalide.',
       out_of_range: '{field} : valeur hors limites.',
+      out_of_range_value: '{field} : {value} n’est pas accepté, valeur hors limites.',
     },
     controller: {
       curve_too_short: '{field} : pas assez de nœuds ({count}).',
@@ -1223,7 +1235,9 @@ const fr = {
       layer_too_short: '{field} : au moins trois nœuds ({count}).',
       corner_limited: '{field} limité à {value}, le plus grand que la forme admet.',
       sides_out_of_range: '{field} : entre 3 et 64.',
+      sides_out_of_range_value: '{field} : {value} n’est pas accepté, entre 3 et 64.',
       ratio_out_of_range: '{field} : valeur hors limites.',
+      ratio_out_of_range_value: '{field} : {value} n’est pas accepté, valeur hors limites.',
       morph_multipart: 'L’anneau à ponts est fait de plusieurs pièces : il ne peut être ni la forme ni la cible du canal Forme. Choisissez « Aucune » comme forme cible.',
       bridges_too_wide: '{field} : les ponts mangent l’anneau ; au plus {value} à cette taille.',
       bridge_thin: 'Ponts de l’anneau plus étroits que la nervure mini ({value}) : ils risquent de casser.',
@@ -1498,12 +1512,16 @@ const fr = {
       zoom: 'Zoom centré sur le curseur',
       pan: 'Déplacer la vue',
       scrub: 'Faire défiler la valeur (Maj × 10, Alt ÷ 10)',
+      zones: 'Zone suivante / précédente : barre, motif, outils, canevas, inspecteur',
+      canvasTab: 'Dans le canevas : élément suivant / précédent de l’onglet',
+      groups: 'Dans un groupe (formes, segments, matières, calques) : parcourir ; Entrée ou Espace pour choisir',
     },
     wheel: 'Molette',
     space: 'Espace + glisser',
     scrub: 'Glisser un libellé',
     nodes: 'Double-clic / Alt + clic',
     context: 'Clic droit',
+    groups: '← ↑ → ↓ puis ⏎',
   },
 };
 

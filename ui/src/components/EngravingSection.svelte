@@ -20,6 +20,7 @@
   import { store } from '../lib/store.svelte';
   import { t } from '../lib/i18n.svelte';
   import { tip } from '../lib/tip';
+  import { roving } from '../lib/roving';
   import { CHANNELS, ENGRAVING_DEFAULT, generatorFollows, type Channel, type EngraveLayer, type MaskType } from '../lib/types';
 
   const layers = $derived(store.engraveLayers);
@@ -108,7 +109,8 @@
     <button class="btn quiet icon" type="button" aria-label={t('engrave.add')} use:tip={t('engrave.addHint')} onclick={() => store.addEngraveLayer()}><Plus size={14} /></button>
   {/snippet}
   {#if layers.length && layer}
-    <ul class="layers" aria-label={t('engrave.layers')}>
+    <!-- Une tabulation pour la liste : ↑ ↓ entre les calques, ← → vers l'œil (R-042). -->
+    <ul class="layers" aria-label={t('engrave.layers')} use:roving={{ items: '.row, .eye', cols: 2 }}>
       {#each layers as l, k (l.id)}
         {@const hidden = l.visible === false}
         <li class:on={l.id === layer.id} class:hidden>

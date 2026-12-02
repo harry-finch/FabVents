@@ -233,6 +233,7 @@ pub fn layout_seeds(
             return Ok(Seeds {
                 seeds: inside_extent(r.seeds, plate),
                 sliders: r.sliders,
+                issues: r.issues,
                 ..Seeds::default()
             });
         }
